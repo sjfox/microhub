@@ -1,0 +1,204 @@
+# Shared run provenance: every entry point uses the visible model settings.
+forecast_setting_ids <- c(
+  "forecast_date", "data_to_drop", "data_start_date", "limit_growth", "forecast_output", "country_select", "seasonality",
+  "forecast_horizon", "data_type", "forecast_uncertainty_parameter", "use_population_column",
+  "inla_interaction", "inla_seasonal", "recent_weeks_touse", "resp_week_range",
+  "copycat_share_groups", "copycat_weight_exponent", "copycat_poisson_noise",
+  "copycat_noise_dispersion", "copycat_points_per_knot", "copycat_max_matches",
+  "recent_weeks_touse_cal", "resp_week_range_cal", "calcopycat_share_groups", "calcopycat_level_matching",
+  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method"
+)
+current_forecast_signature <- reactive({
+  list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
+       graph = rv$neighbor_graph, seasons = rv$season_groups)
+})
+forecasts_current <- reactive({
+  !is.null(rv$forecast_signature) && identical(rv$forecast_signature, current_forecast_signature())
+})
+
+prepare_forecast_run <- function(model) {
+  if (!isTRUE(rv$batch_running)) rv$run_all_results <- NULL
+  req(isTRUE(rv$valid_data))
+  if (!isTRUE(forecasts_current())) {
+    clear_default_model_suite_outputs()
+    rv$outside_models <- list()
+    rv$outside_model_validations <- list()
+    rv$last_outside_model_validation <- NULL
+  }
+  # A member rerun invalidates the derived ensemble even if its settings match.
+  clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
+  rv$ensemble_members <- NULL
+  rv$ensemble_method <- NULL
+  clear_model_run_output(model, paste0(model, "_plots"), paste0(model, "_plot_download"))
+  rv$forecast_signature <- current_forecast_signature()
+}
+
+freshness_notice <- function() {
+  if (has_forecasts_in_memory(rv) && !forecasts_current()) {
+    return(div(class = "alert alert-warning", role = "status",
+      strong("Settings changed. "), "The displayed forecasts belong to the previous setup. Generate forecasts again before downloading or combining them."))
+  }
+  NULL
+}
+output$forecast_freshness_ui <- renderUI(freshness_notice())
+output$research_freshness_ui <- renderUI(freshness_notice())
+
+output$forecast_setup_summary_ui <- renderUI({
+  if (!isTRUE(rv$valid_data)) return(helpText("Upload a CSV or try example data to get started."))
+  tagList(tags$p(paste(length(target_groups()), "target groups ·", input$forecast_horizon, "weeks ahead")),
+    tags$details(tags$summary("Settings used for this forecast"),
+      tags$p(paste("INFLAenza:", input$inla_interaction, "/", input$inla_seasonal,
+                   "· population adjustment:", input$use_population_column)),
+      tags$p("Model settings in Research apply to both individual and combined runs.")))
+})
+output$forecast_has_results <- reactive(has_forecasts_in_memory(rv))
+outputOptions(output, "forecast_has_results", suspendWhenHidden = FALSE)
+output$forecast_result_summary_ui <- renderUI({
+  if (!has_forecasts_in_memory(rv)) return(div(class = "empty-state",
+    h3("Your forecast will appear here"), p("Start with Data & run. Upload your data and choose Generate forecast.")))
+  if (!forecasts_current()) return(NULL)
+  if (!has_forecast_rows(rv$ensemble)) return(div(class = "alert alert-info",
+    "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models."))
+  div(class = "alert alert-success", strong("Combined forecast ready. "),
+      paste("Members:", paste(rv$ensemble_members, collapse = ", ")),
+      tags$p(paste("Method:", rv$ensemble_method, "· Forecast date:", get_reference_date_label(rv$ensemble))),
+      actionButton("export_forecast_results", "Continue to export", class = "btn-primary"))
+})
+observeEvent(input$view_forecast_results, nav_select("forecast_nav", "results", session = session))
+observeEvent(input$export_forecast_results, nav_select("forecast_nav", "export", session = session))
+observeEvent(input$start_forecasting, {
+  nav_select("main_nav", "forecast", session = session)
+  nav_select("forecast_nav", "setup", session = session)
+})
+observeEvent(input$load_example_data, {
+  # Same replacement guard as a regular upload.
+  upload <- list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data", "microhub-template.csv"))
+  if (has_forecasts_in_memory(rv)) {
+    rv$pending_upload <- upload
+    showModal(modalDialog(title = "Replace current data with the example?",
+      "Current forecasts will be cleared. Download them first if you need to keep them.",
+      footer = tagList(modalButton("Keep current data"), actionButton("confirm_replace_data", "Use example"))))
+  } else {
+    process_uploaded_data(upload)
+  }
+})
+
+# Historical comparison can reuse the weekly dataset without another upload.
+output$comparison_has_results <- reactive(!is.null(retrospective$result))
+outputOptions(output, "comparison_has_results", suspendWhenHidden = FALSE)
+output$comparison_empty_ui <- renderUI({
+  if (is.null(retrospective$result)) div(class = "empty-state", h3("How did the models perform?"),
+    p("Choose data and a range of past forecast dates, then select Compare models. Scores and forecasts will appear here."))
+})
+use_weekly_comparison_data <- function() {
+  req(isTRUE(rv$valid_data), rv$active_upload_datapath)
+  process_retrospective_upload(list(datapath = rv$active_upload_datapath, name = rv$active_upload_name))
+  updateRadioButtons(session, "retrospective_data_type", selected = data_type())
+  updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
+}
+observeEvent(rv$active_upload_datapath, {
+  if (is.null(retrospective$raw_data) && isTRUE(rv$valid_data)) use_weekly_comparison_data()
+})
+observeEvent(input$use_forecast_data, {
+  if (!isTRUE(rv$valid_data)) {
+    showNotification("Upload data in Forecast first, or choose another dataset below.", type = "message")
+    return()
+  }
+  if (!is.null(retrospective$result)) {
+    retrospective$pending_upload <- list(datapath = rv$active_upload_datapath, name = rv$active_upload_name)
+    showModal(modalDialog(title = "Use the forecast dataset?",
+      "This replaces the comparison shown here. Save it first if you need to keep it.",
+      footer = tagList(modalButton("Keep comparison"), actionButton("confirm_retrospective_file_upload", "Use dataset"))))
+  } else use_weekly_comparison_data()
+})
+observeEvent(input$retrospective_research, {
+  choices <- if (isTRUE(input$retrospective_research)) retrospective_model_choices else
+    retrospective_model_choices[!retrospective_model_choices %in% retrospective_development_model_choices]
+  selected <- union("baseline_regular", intersect(input$retrospective_models, unname(choices)))
+  updateCheckboxGroupInput(session, "retrospective_models", choices = choices, selected = selected)
+  if (!isTRUE(input$retrospective_research)) {
+    reset_retrospective_configs_to_defaults(selected)
+    mark_retrospective_result_stale(time_period_changed = TRUE)
+  }
+}, ignoreInit = TRUE)
+
+observe({
+  req(forecasts_current())
+  models <- as.character(unique(combined_results()$model))
+  current <- isolate(input$forecast_result_model)
+  selected <- if ("Ensemble" %in% models) "Ensemble" else models[[1]]
+  if (!is.null(current) && current %in% models && !"Ensemble" %in% models) selected <- current
+  updateSelectInput(session, "forecast_result_model", choices = c(intersect("Ensemble", models), setdiff(models, "Ensemble")), selected = selected)
+})
+forecast_result_plot_obj <- reactive({
+  req(forecasts_current(), input$forecast_result_model)
+  forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
+  req(nrow(forecasts) > 0)
+  build_model_plot(forecasts, paste("Forecast:", input$forecast_result_model))
+})
+output$forecast_result_plot <- renderPlot(forecast_result_plot_obj())
+# The PNG download follows whichever model is on screen (Ensemble by default).
+observe({
+  toggleState("ensemble_plot_download",
+    condition = isTRUE(forecasts_current()) && !is.null(input$forecast_result_model) &&
+      nzchar(input$forecast_result_model))
+})
+output$ensemble_plot_download <- downloadHandler(
+  filename = function() {
+    forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
+    model_slug <- gsub("[^a-z0-9]+", "_", tolower(input$forecast_result_model))
+    paste0("plot-", model_slug, "_", get_reference_date_label(forecasts), ".png")
+  },
+  content = function(file) save_model_plot_png(file, forecast_result_plot_obj())
+)
+
+observeEvent(input$reset_research_settings, {
+  numeric_defaults <- c(recent_weeks_touse = 100, resp_week_range = 2,
+    copycat_weight_exponent = 2, copycat_noise_dispersion = 100, copycat_points_per_knot = 5,
+    copycat_max_matches = NA_real_, recent_weeks_touse_cal = 12, resp_week_range_cal = 2,
+    newgbqr_num_bags = 50)
+  for (id in names(numeric_defaults)) updateNumericInput(session, id, value = numeric_defaults[[id]])
+  radio_defaults <- c(copycat_share_groups = "shared", copycat_poisson_noise = "Yes",
+    calcopycat_share_groups = "shared", newgbqr_model_type = "global", newgbqr_fit_method = "fast")
+  for (id in names(radio_defaults)) updateRadioButtons(session, id, selected = radio_defaults[[id]])
+  updateCheckboxInput(session, "calcopycat_level_matching", value = FALSE)
+  updateRadioButtons(session, "use_population_column", selected =
+    if (!is.null(rv$raw_data$population) && identical(data_type(), "count")) "Yes" else "No")
+  updateSelectizeInput(session, "forecast_uncertainty_parameter", selected = "default")
+  updateSelectizeInput(session, "inla_interaction", selected = "exchangeable")
+  updateSelectizeInput(session, "inla_seasonal", selected = "shared")
+  showNotification("Model settings reset. Generate forecasts again to apply them.", type = "message")
+})
+
+observeEvent(input$data_start_post_pandemic, {
+  updateDateInput(session, "data_start_date", value = as.Date("2022-01-01"))
+})
+observeEvent(input$data_start_clear, {
+  updateDateInput(session, "data_start_date", value = NA)
+})
+
+# Plain-language checks on the current forecasts (R/forecast_checks.R).
+# Flags models for a person to look at; nothing is dropped automatically.
+output$forecast_warnings_ui <- renderUI({
+  req(forecasts_current())
+  checks <- tryCatch(forecast_warnings(combined_results(), fcast_data(), data_type()),
+                     error = function(e) NULL)
+  if (is.null(checks)) return(NULL)
+  if (nrow(checks) == 0) {
+    return(div(class = "alert alert-success", role = "status",
+      icon("circle-check"), " Automatic checks found nothing unusual in these forecasts."))
+  }
+  n_warn <- sum(checks$level == "warning")
+  card(
+    card_header(sprintf("Things to check (%d)", nrow(checks))),
+    tags$p(class = "plot-helper-text",
+      "These automatic checks flag forecasts worth a second look before you share them. They do not change any forecast."),
+    tags$ul(lapply(seq_len(nrow(checks)), function(i) {
+      tags$li(
+        tags$strong(if (checks$level[i] == "warning") "Check: " else "Note: "),
+        tags$em(paste0(checks$target_group[i], ", ", checks$model[i], ". ")),
+        checks$message[i]
+      )
+    }))
+  )
+})

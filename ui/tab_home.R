@@ -1,6 +1,11 @@
 nav_panel(
-  title = "Home",
+  title = "Help", value = "help",
   tagList(
+    div(class = "workflow-intro",
+      h3("Start with your weekly forecast"),
+      p("Use Forecast to upload data, generate a combined forecast, and download your results. Compare past performance evaluates models on historical data. Research contains model tuning and experimental models."),
+      actionButton("start_forecasting", "Start a forecast", class = "btn-primary")
+    ),
     # Banner Section
     tags$div(
       class = "banner-bg",

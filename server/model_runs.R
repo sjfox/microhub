@@ -24,11 +24,13 @@ default_model_settings <- function(has_population = FALSE) {
     calcopycat = list(
       recent_weeks_touse = 12,
       resp_week_range = 2,
-      share_groups = TRUE
+      share_groups = TRUE,
+      level_matching = FALSE
     ),
     newgbqr = list(
       model_type = "global",
-      num_bags = 50L
+      num_bags = 50L,
+      fit_method = "fast"
     ),
     fourcat = list(
       seeds = c(41L, 42L, 43L)
@@ -72,6 +74,7 @@ save_model_plot_png <- function(plot_path, plot_obj) {
   ggsave(
     filename = plot_path,
     plot = plot_obj,
+    device = "png",
     width = 8,
     height = 8,
     dpi = 300,
@@ -105,6 +108,8 @@ clear_default_model_suite_outputs <- function() {
   clear_model_run_output("copycat", "copycat_plots", "copycat_plot_download")
   clear_model_run_output("newgbqr", "newgbqr_plots", "newgbqr_plot_download")
   clear_model_run_output("starima", "starima_plots", "starima_plot_download")
+  clear_model_run_output("calcopycat", "calcopycat_plots", "calcopycat_plot_download")
+  clear_model_run_output("fourcat", "fourcat_plots", "fourcat_plot_download")
   clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
   rv$ensemble_members <- NULL
   rv$ensemble_method <- NULL
@@ -112,6 +117,7 @@ clear_default_model_suite_outputs <- function() {
 
 run_baseline_regular_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
+  prepare_forecast_run("baseline_regular")
   with_optional_model_progress("Regular Baseline", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
@@ -140,7 +146,7 @@ run_baseline_regular_model <- function(show_progress = TRUE) {
       "Forecast with the Regular Baseline model."
     )
     plot_path <- paste0(
-      "figures/plot-baseline_regular_",
+      session_plot_dir, "/plot-baseline_regular_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -152,8 +158,8 @@ run_baseline_regular_model <- function(show_progress = TRUE) {
     })
 
     output$baseline_regular_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -163,6 +169,7 @@ run_baseline_regular_model <- function(show_progress = TRUE) {
 
 run_baseline_seasonal_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
+  prepare_forecast_run("baseline_seasonal")
   with_optional_model_progress("Seasonal Baseline", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
@@ -192,7 +199,7 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
       "Forecast with the Seasonal Baseline model."
     )
     plot_path <- paste0(
-      "figures/plot-baseline_seasonal_",
+      session_plot_dir, "/plot-baseline_seasonal_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -204,8 +211,8 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
     })
 
     output$baseline_seasonal_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -215,6 +222,7 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
 
 run_baseline_opt_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
+  prepare_forecast_run("baseline_opt")
   with_optional_model_progress("Opt Baseline", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
@@ -244,7 +252,7 @@ run_baseline_opt_model <- function(show_progress = TRUE) {
       "Forecast with the Opt Baseline model."
     )
     plot_path <- paste0(
-      "figures/plot-baseline_opt_",
+      session_plot_dir, "/plot-baseline_opt_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -256,8 +264,8 @@ run_baseline_opt_model <- function(show_progress = TRUE) {
     })
 
     output$baseline_opt_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -273,6 +281,7 @@ run_inla_model <- function(
   show_progress = TRUE
 ) {
   req(rv$raw_data)
+  prepare_forecast_run("inla")
   with_optional_model_progress("INFLAenza", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
@@ -296,7 +305,8 @@ run_inla_model <- function(
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     # fit_process_inla() falls back to "exchangeable" when a spatial fit was
@@ -310,7 +320,7 @@ run_inla_model <- function(
         paste0(
           "INFLAenza: the uploaded seasonal grouping does not distinguish these ",
           "target groups, so '", seasonal, "' was replaced by '", seasonal_used,
-          "'. Upload a seasonal grouping on the Data tab to fit separate curves."
+          "'. Upload a seasonal grouping in Research → INFLAenza to fit separate curves."
         ),
         type = "warning",
         duration = 12
@@ -323,7 +333,7 @@ run_inla_model <- function(
         paste0(
           "INFLAenza: no usable neighbor graph for these target groups, so the ",
           "'", interaction, "' structure was replaced by '", interaction_used,
-          "'. Upload a neighbor graph on the Data tab to fit the spatial model."
+          "'. Upload a neighbor graph in Research → INFLAenza to fit the spatial model."
         ),
         type = "warning",
         duration = 12
@@ -338,7 +348,7 @@ run_inla_model <- function(
       "Forecast with the INFLAenza model."
     )
     plot_path <- paste0(
-      "figures/plot-inla_",
+      session_plot_dir, "/plot-inla_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -350,8 +360,8 @@ run_inla_model <- function(
     })
 
     output$inla_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -389,7 +399,8 @@ run_copycat_model <- function(
   }
 
   req(rv$raw_data)
-  with_optional_model_progress("Copycat", show_progress, {
+  prepare_forecast_run("copycat")
+  with_optional_model_progress("Spline Copycat", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
     results <- fit_process_copycat(
@@ -410,12 +421,13 @@ run_copycat_model <- function(
 
     formatted <- format_forecasts(
       forecast_df = results,
-      model_name = "Copycat",
+      model_name = "Spline Copycat",
       data_df = fcast_data(),
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     rv$copycat <- formatted
@@ -423,10 +435,10 @@ run_copycat_model <- function(
 
     plot_grid_obj <- build_model_plot(
       formatted,
-      "Forecast with the Copycat model."
+      "Forecast with the Spline Copycat model."
     )
     plot_path <- paste0(
-      "figures/plot-copycat_",
+      session_plot_dir, "/plot-copycat_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -438,8 +450,8 @@ run_copycat_model <- function(
     })
 
     output$copycat_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -451,10 +463,12 @@ run_calcopycat_model <- function(
   recent_weeks_touse = input_or_default(input$recent_weeks_touse_cal, 12),
   resp_week_range = input_or_default(input$resp_week_range_cal, 2),
   share_groups = input_or_default(input$calcopycat_share_groups, "shared") == "shared",
+  level_matching = isTRUE(input$calcopycat_level_matching),
   show_progress = TRUE
 ) {
   req(rv$raw_data)
-  with_optional_model_progress("CalCopycat", show_progress, {
+  prepare_forecast_run("calcopycat")
+  with_optional_model_progress("Copycat", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
     results <- fit_process_calcopycat(
@@ -464,17 +478,19 @@ run_calcopycat_model <- function(
       recent_weeks_touse = recent_weeks_touse,
       resp_week_range = resp_week_range,
       share_groups = isTRUE(share_groups),
+      level_matching = isTRUE(level_matching),
       data_type = data_type()
     )
 
     formatted <- format_forecasts(
       forecast_df = results,
-      model_name = "CalCopycat",
+      model_name = "Copycat",
       data_df = fcast_data(),
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     rv$calcopycat <- formatted
@@ -482,10 +498,10 @@ run_calcopycat_model <- function(
 
     plot_grid_obj <- build_model_plot(
       formatted,
-      "Forecast with the CalCopycat model."
+      "Forecast with the Copycat model."
     )
     plot_path <- paste0(
-      "figures/plot-calcopycat_",
+      session_plot_dir, "/plot-calcopycat_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -497,8 +513,8 @@ run_calcopycat_model <- function(
     })
 
     output$calcopycat_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -509,6 +525,7 @@ run_calcopycat_model <- function(
 run_newgbqr_model <- function(
   model_type = input_or_default(input$newgbqr_model_type, "global"),
   num_bags = input_or_default(input$newgbqr_num_bags, 50L),
+  fit_method = input_or_default(input$newgbqr_fit_method, "fast"),
   show_progress = TRUE
 ) {
   num_bags <- as.integer(num_bags)[1]
@@ -518,13 +535,15 @@ run_newgbqr_model <- function(
   num_bags <- min(max(num_bags, 10L), 100L)
 
   req(rv$raw_data)
-  with_optional_model_progress("newGBQR", show_progress, {
+  prepare_forecast_run("newgbqr")
+  with_optional_model_progress("flexGBQR", show_progress, {
     if (isTRUE(show_progress)) {
       setProgress(value = 0.05, detail = "Preparing features...")
     }
 
-    results <- fit_process_newgbqr(
+    results <- fit_process_flexgbqr(
       clean_data = fcast_data(),
+      fit_method = fit_method,
       fcast_horizon = fcast_horizon(),
       quantiles_needed = rv$quantiles_needed,
       num_bags = num_bags,
@@ -545,12 +564,13 @@ run_newgbqr_model <- function(
 
     formatted <- format_forecasts(
       forecast_df = results,
-      model_name = "newGBQR",
+      model_name = "flexGBQR",
       data_df = fcast_data(),
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     rv$newgbqr <- formatted
@@ -560,10 +580,10 @@ run_newgbqr_model <- function(
 
     plot_grid_obj <- build_model_plot(
       formatted,
-      "Forecast with the newGBQR model."
+      "Forecast with the flexGBQR model."
     )
     plot_path <- paste0(
-      "figures/plot-newgbqr_",
+      session_plot_dir, "/plot-newgbqr_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -575,8 +595,8 @@ run_newgbqr_model <- function(
     })
 
     output$newgbqr_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     if (isTRUE(show_progress)) {
@@ -586,91 +606,13 @@ run_newgbqr_model <- function(
   })
 }
 
-run_pargbqr_model <- function(
-  model_type = input_or_default(input$pargbqr_model_type, "global"),
-  num_bags = input_or_default(input$pargbqr_num_bags, 50L),
-  show_progress = TRUE
-) {
-  num_bags <- as.integer(num_bags)[1]
-  if (is.na(num_bags)) {
-    num_bags <- 50L
-  }
-  num_bags <- min(max(num_bags, 10L), 100L)
-
-  req(rv$raw_data)
-  with_optional_model_progress("parGBQR", show_progress, {
-    if (isTRUE(show_progress)) {
-      setProgress(value = 0.05, detail = "Preparing features...")
-    }
-
-    results <- fit_process_pargbqr(
-      clean_data = fcast_data(),
-      fcast_horizon = fcast_horizon(),
-      quantiles_needed = rv$quantiles_needed,
-      num_bags = num_bags,
-      bag_frac_samples = 0.7,
-      nrounds = 100,
-      seasonality = input$seasonality,
-      model_type = model_type,
-      data_type = data_type(),
-      progress_callback = function(completed, total, detail) {
-        if (isTRUE(show_progress) && total > 0) {
-          setProgress(
-            value = 0.05 + 0.7 * completed / total,
-            detail = detail
-          )
-        }
-      }
-    )
-
-    formatted <- format_forecasts(
-      forecast_df = results,
-      model_name = "parGBQR",
-      data_df = fcast_data(),
-      data_to_drop = input$data_to_drop,
-      forecast_date = input$forecast_date,
-      forecast_output = input$forecast_output,
-      data_type = data_type()
-    )
-
-    rv$pargbqr <- formatted
-    if (isTRUE(show_progress)) {
-      setProgress(value = 0.8, detail = "Plotting results...")
-    }
-
-    plot_grid_obj <- build_model_plot(
-      formatted,
-      "Forecast with the parGBQR model."
-    )
-    plot_path <- paste0(
-      "figures/plot-pargbqr_",
-      get_reference_date_label(formatted),
-      ".png"
-    )
-
-    output$pargbqr_plots <- renderPlot({
-      save_model_plot_png(plot_path, plot_grid_obj)
-      enable("pargbqr_plot_download")
-      plot_grid_obj
-    })
-
-    output$pargbqr_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
-    )
-
-    if (isTRUE(show_progress)) {
-      setProgress(value = 1, detail = "Done")
-    }
-    invisible(formatted)
-  })
-}
 
 run_fourcat_model <- function(
   seeds = default_model_settings()$fourcat$seeds,
   show_progress = TRUE
 ) {
   req(rv$raw_data)
+  prepare_forecast_run("fourcat")
   with_optional_model_progress("FourCAT", show_progress, {
     model_progress(0.1, "Wrangling data...", show_progress)
     model_progress(0.3, "Running inference (3 seeds)...", show_progress)
@@ -721,7 +663,8 @@ run_fourcat_model <- function(
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     rv$fourcat <- formatted
@@ -732,7 +675,7 @@ run_fourcat_model <- function(
       "Forecast with the FourCAT model."
     )
     plot_path <- paste0(
-      "figures/plot-fourcat_",
+      session_plot_dir, "/plot-fourcat_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -744,8 +687,8 @@ run_fourcat_model <- function(
     })
 
     output$fourcat_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -755,6 +698,7 @@ run_fourcat_model <- function(
 
 run_starima_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
+  prepare_forecast_run("starima")
   with_optional_model_progress("STArima", show_progress, {
     model_progress(0.2, "Decomposing seasonality...", show_progress)
 
@@ -776,7 +720,8 @@ run_starima_model <- function(show_progress = TRUE) {
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
       forecast_output = input$forecast_output,
-      data_type = data_type()
+      data_type = data_type(),
+      growth_cap = isTRUE(input$limit_growth)
     )
 
     rv$starima <- formatted
@@ -787,7 +732,7 @@ run_starima_model <- function(show_progress = TRUE) {
       "Forecast with the STArima model."
     )
     plot_path <- paste0(
-      "figures/plot-starima_",
+      session_plot_dir, "/plot-starima_",
       get_reference_date_label(formatted),
       ".png"
     )
@@ -799,8 +744,8 @@ run_starima_model <- function(show_progress = TRUE) {
     })
 
     output$starima_plot_download <- downloadHandler(
-      filename = function() plot_path,
-      content = function(file) file.copy(plot_path, file, overwrite = TRUE)
+      filename = function() basename(plot_path),
+      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
     )
 
     model_progress(1, "Done", show_progress)
@@ -810,74 +755,19 @@ run_starima_model <- function(show_progress = TRUE) {
 
 run_default_model_suite <- function() {
   req(rv$raw_data, isTRUE(rv$valid_data))
+  if (!is_valid_weeks_ahead(input$forecast_horizon)) {
+    showNotification(weeks_ahead_message, type = "error")
+    return(invisible(NULL))
+  }
 
-  defaults <- default_model_settings(has_population = "population" %in% names(rv$raw_data))
   model_steps <- list(
     list(id = "baseline_regular", name = "Regular Baseline", run = function() run_baseline_regular_model(show_progress = FALSE)),
     list(id = "baseline_seasonal", name = "Seasonal Baseline", run = function() run_baseline_seasonal_model(show_progress = FALSE)),
     list(id = "baseline_opt", name = "Opt Baseline", run = function() run_baseline_opt_model(show_progress = FALSE)),
-    list(
-      id = "inla",
-      name = "INFLAenza",
-      run = function() run_inla_model(
-        forecast_uncertainty = defaults$inla$forecast_uncertainty,
-        use_offset = defaults$inla$use_offset,
-        interaction = defaults$inla$interaction,
-        seasonal = defaults$inla$seasonal,
-        show_progress = FALSE
-      )
-    ),
-    list(
-      id = "copycat",
-      name = "Copycat",
-      run = function() run_copycat_model(
-        recent_weeks_touse = defaults$copycat$recent_weeks_touse,
-        resp_week_range = defaults$copycat$resp_week_range,
-        share_groups = defaults$copycat$share_groups,
-        show_progress = FALSE
-      )
-    ),
-    list(
-      id = "newgbqr",
-      name = "newGBQR",
-      run = function() run_newgbqr_model(
-        model_type = defaults$newgbqr$model_type,
-        num_bags = defaults$newgbqr$num_bags,
-        show_progress = FALSE
-      )
-    ),
-    list(
-      id = "starima",
-      name = "STArima",
-      run = function() run_starima_model(show_progress = FALSE)
-    ),
-    list(
-      id = "calcopycat",
-      name = "CalCopycat",
-      run = function() run_calcopycat_model(
-        recent_weeks_touse = defaults$calcopycat$recent_weeks_touse,
-        resp_week_range = defaults$calcopycat$resp_week_range,
-        share_groups = defaults$calcopycat$share_groups,
-        show_progress = FALSE
-      )
-    ),
-    list(
-      id = "pargbqr",
-      name = "parGBQR",
-      run = function() run_pargbqr_model(
-        model_type = defaults$newgbqr$model_type,
-        num_bags = defaults$newgbqr$num_bags,
-        show_progress = FALSE
-      )
-    ),
-    list(
-      id = "fourcat",
-      name = "FourCAT",
-      run = function() run_fourcat_model(
-        seeds = defaults$fourcat$seeds,
-        show_progress = FALSE
-      )
-    ),
+    list(id = "inla", name = "INFLAenza", run = function() run_inla_model(show_progress = FALSE)),
+    list(id = "calcopycat", name = "Copycat", run = function() run_calcopycat_model(show_progress = FALSE)),
+    list(id = "newgbqr", name = "flexGBQR", run = function() run_newgbqr_model(show_progress = FALSE)),
+    list(id = "starima", name = "STArima", run = function() run_starima_model(show_progress = FALSE)),
     list(
       id = "ensemble",
       name = "Ensemble",
@@ -897,7 +787,8 @@ run_default_model_suite <- function() {
         # forecast this run, excluding baselines -- same "selectable, just not
         # the default" policy as the live Ensemble tab and the retrospective
         # panel. Method defaults to median.
-        default_members <- all_models[!grepl("Baseline", all_models, ignore.case = TRUE)]
+        default_members <- intersect(all_models[!grepl("Baseline", all_models, ignore.case = TRUE)],
+          rv$run_all_results$model[rv$run_all_results$status == "Complete"])
 
         if (length(default_members) < 2) {
           stop("At least two non-baseline models must succeed before a default ensemble can be built.")
@@ -924,7 +815,12 @@ run_default_model_suite <- function() {
   # Keep only what the user ticked. Filtering rather than reordering preserves
   # the declaration order, which matters: the Ensemble is declared last because
   # it combines whatever the earlier steps produced.
-  selected_ids <- input_or_default(input$run_all_models, run_all_default_model_choices)
+  selected_ids <- input$run_all_models
+  if (length(selected_ids) == 0) {
+    showNotification("Choose at least one model under Customize models.", type = "warning")
+    return(invisible(NULL))
+  }
+  selected_ids <- c(selected_ids, "ensemble")
   model_steps <- Filter(function(step) step$id %in% selected_ids, model_steps)
 
   if (length(model_steps) == 0) {
@@ -932,6 +828,8 @@ run_default_model_suite <- function() {
     return(invisible(NULL))
   }
 
+  rv$batch_running <- TRUE
+  on.exit({ rv$batch_running <- FALSE }, add = TRUE)
   rv$run_all_results <- tibble(
     model = vapply(model_steps, `[[`, character(1), "name"),
     status = "Pending",
@@ -942,22 +840,33 @@ run_default_model_suite <- function() {
   disable("run_all_default_models")
   on.exit(enable("run_all_default_models"), add = TRUE)
 
-  withProgress(message = "Running all default models", value = 0, {
+  withProgress(message = "Generating forecast", value = 0, {
     total <- length(model_steps)
 
     for (i in seq_along(model_steps)) {
       step <- model_steps[[i]]
       rv$run_all_results$status[i] <- "Running"
       rv$run_all_results$message[i] <- ""
-      incProgress(0, detail = paste("Running", step$name))
+      incProgress(0, detail = sprintf("Running %s (model %d of %d)", step$name, i, total))
 
+      if (identical(step$id, "ensemble") && sum(rv$run_all_results$status == "Complete" &
+          !grepl("Baseline", rv$run_all_results$model, ignore.case = TRUE)) < 2L) {
+        rv$run_all_results$status[i] <- "Not available"
+        rv$run_all_results$message[i] <- "Needs at least two successful non-baseline models. Individual forecasts remain available."
+        incProgress(1 / total)
+        next
+      }
       result <- tryCatch(
         {
           step$run()
           list(status = "Complete", message = "")
         },
         error = function(e) {
-          list(status = "Failed", message = conditionMessage(e))
+          msg <- conditionMessage(e)
+          if (inherits(e, "shiny.silent.error") || !nzchar(msg)) {
+            msg <- "A required setting or input was missing. Check the model's settings under Research and try again."
+          }
+          list(status = "Failed", message = msg)
         }
       )
 
@@ -967,6 +876,7 @@ run_default_model_suite <- function() {
     }
   })
 
+  bslib::nav_select("forecast_nav", "results", session = session)
   invisible(rv$run_all_results)
 }
 
@@ -974,7 +884,7 @@ observeEvent(input$run_all_default_models, {
   run_default_model_suite()
 })
 
-output$run_all_status_ui <- renderUI({
+run_status_markup <- function() {
   results <- rv$run_all_results
   if (is.null(results) || nrow(results) == 0) {
     return(NULL)
@@ -991,7 +901,7 @@ output$run_all_status_ui <- renderUI({
   tags$div(
     class = status_class,
     style = "padding:8px 12px; margin-top:8px; margin-bottom:8px;",
-    tags$strong("Run-all status"),
+    tags$strong("Forecast progress"),
     tags$ul(
       style = "margin-bottom:0; padding-left:18px;",
       lapply(seq_len(nrow(results)), function(i) {
@@ -1005,7 +915,10 @@ output$run_all_status_ui <- renderUI({
       })
     )
   )
-})
+}
+output$run_all_status_ui <- renderUI(run_status_markup())
+output$forecast_run_status_ui <- renderUI(run_status_markup())
+
 
 # Select All / Clear All for the Data tab's model picker, mirroring the
 # equivalent buttons on the retrospective tab.

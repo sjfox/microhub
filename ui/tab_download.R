@@ -1,5 +1,5 @@
 nav_panel(
-  title = "Download",
+  title = "3. Export", value = "export",
   tags$div(
     class = "page-section",
     tags$div(
@@ -18,6 +18,17 @@ nav_panel(
           class = "plot-helper-text",
           "Choose which forecast models to include, then export the filtered results."
         ),
+        tags$details(tags$summary("More export options"),
+        tags$hr(),
+        tags$p(
+          class = "plot-helper-text",
+          "Export every generated app plot as a multi-page PDF, one model per page."
+        ),
+        downloadButton(
+          "download_plots_pdf",
+          "Download Plots (.pdf)"
+        ),
+
         selectizeInput(
           "download_models",
           "Models to include:",
@@ -43,19 +54,11 @@ nav_panel(
             "Separate file per model (.zip)" = "individual"
           ),
           selected = "single"
+        )
         ),
         downloadButton(
           "download_results",
-          "Download Results"
-        ),
-        tags$hr(),
-        tags$p(
-          class = "plot-helper-text",
-          "Export every generated app plot as a multi-page PDF, one model per page."
-        ),
-        downloadButton(
-          "download_plots_pdf",
-          "Download Plots (.pdf)"
+          "Download forecast data"
         ),
         tags$hr(),
         tags$p(
@@ -73,7 +76,9 @@ nav_panel(
           "Download Report (.pdf)"
         )
       ),
-      card(
+      tags$details(
+        tags$summary("Preview forecast data"),
+        card(
         class = "app-card plot-card",
         card_header("Results Preview"),
         tags$p(
@@ -81,7 +86,7 @@ nav_panel(
           "Preview the combined output table before downloading."
         ),
         DTOutput("results_preview")
-      )
+      ))
     )
   )
 ) # end nav_panel Download

@@ -1,8 +1,8 @@
-The **CalCopycat** model is Copycat's method of analogues approach
+The **Copycat** model (formerly Copycat) is Copycat's method of analogues approach
 [[1]](https://pubmed.ncbi.nlm.nih.gov/14607808/), run without first building a
 season-indexed trajectory database. Where Copycat buckets historical data into
 discrete seasons, fits a smoothed growth-rate spline per season, and matches
-against that database, CalCopycat matches directly against real historical
+against that database, Copycat matches directly against real historical
 dates, so no season boundary ever has to be defined.
 
 Let $C_{w,y,a}$ be the raw hospitalization count for epiweek $w$, year $y$,
@@ -18,7 +18,7 @@ group -- there is no per-season restart of this series.
 
 **Matching.** For the current date, we take the last "Recent Weeks to Use"
 real growth-rate values. Rather than scoring every date in the historical
-record, CalCopycat assumes the data is weekly and compares today against the
+record, Copycat assumes the data is weekly and compares today against the
 same calendar position 1 year back, 2 years back, 3 years back, and so on --
 exact 52-week multiples. Each of those anchors is widened into a ring of
 neighboring weeks by the "Respiratory Week Range" setting (default 2 weeks,
@@ -43,7 +43,7 @@ candidate whose own recorded history doesn't reach back far enough (or whose
 window straddles a data gap) is simply left out. The same standard applies
 looking forward: a candidate's real data must actually reach every week the
 forecast horizon needs, and its own matching window must be far enough from
-today's that it cannot simply be matching against itself. CalCopycat never
+today's that it cannot simply be matching against itself. Copycat never
 extends a short run of historical data with an estimated or interpolated
 growth rate to make it reach further than it really does, in either
 direction.
@@ -101,3 +101,9 @@ according to the specified quantile levels.
 1.  Viboud C, Boëlle P-Y, Carrat F, Valleron A-J, Flahault A. Prediction of the
     spread of influenza epidemics by the method of analogues. Am J Epidemiol.
     2003;158: 996–1006.
+
+**Calendar anchors.** Earlier years are found by going back round(52.1775 × k) weeks, so the matched weeks stay at the same time of year instead of drifting about a day per year.
+
+**Missing weeks.** A candidate period is never used if it spans a missing week.
+
+**Optional: match on season size.** When turned on, Copycat also prefers past weeks whose level, relative to that series' typical peak in earlier seasons, is close to today's. This helped influenza in the lab's US backtests but did not help RSV or MicroHub's example data, so it is off by default.

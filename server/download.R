@@ -74,7 +74,7 @@ write_forecast_exports_by_model <- function(df, output_zip, format, reference_da
 
 # Combine all model results into one data frame
 combined_results <- reactive({
-  req(rv$raw_data)
+  req(rv$raw_data, forecasts_current())
 
   combined <- bind_rows(
     rv$baseline_regular,
@@ -85,7 +85,6 @@ combined_results <- reactive({
     rv$calcopycat,
     rv$fourcat,
     rv$newgbqr,
-    rv$pargbqr,
     rv$starima,
     if (length(rv$outside_models) > 0) bind_rows(rv$outside_models) else NULL,
     rv$ensemble
@@ -98,15 +97,8 @@ combined_results <- reactive({
       model           = factor(model),
       reference_date  = format(reference_date, "%Y-%m-%d"),
       horizon         = round(horizon, 0),
-      target_end_date = format(target_end_date, "%Y-%m-%d"),
-      # Every model's `value` column has already been correctly clipped/
-      # rounded by finalize_forecast_value() inside format_forecasts() --
-      # re-rounding to 0 decimals here unconditionally used to silently
-      # destroy proportion forecasts (e.g. 0.15 -> 0) right before download.
-      # Route through the same data-type-aware helper instead of a bare
-      # round() so the exported/previewed value matches what every model
-      # actually produced.
-      value           = finalize_forecast_value(value, data_type())
+      target_end_date = format(target_end_date, "%Y-%m-%d")
+
     )
 })
 
@@ -118,19 +110,21 @@ available_download_models <- reactive({
     as.character()
 })
 
-# Keep the download model selector in sync with available forecasts
+# Keep intentional exclusions when a model is rerun. Only genuinely new models are added.
+download_models_seen <- NULL
 observe({
   choices <- available_download_models()
   current_selection <- isolate(input$download_models)
 
-  if (is.null(current_selection) || length(current_selection) == 0) {
+  if (is.null(download_models_seen)) {
     selected <- choices
   } else {
     selected <- intersect(current_selection, choices)
-    newly_available <- setdiff(choices, current_selection)
+    newly_available <- setdiff(choices, download_models_seen)
     selected <- c(selected, newly_available)
   }
 
+  download_models_seen <<- choices
   updateSelectizeInput(
     session,
     "download_models",
@@ -149,6 +143,7 @@ selected_download_results <- reactive({
 })
 
 available_model_plot_results <- reactive({
+  if (!forecasts_current()) return(list())
   plot_results <- list(
     list(
       name = "Regular Baseline",
@@ -172,13 +167,13 @@ available_model_plot_results <- reactive({
     ),
     list(
       name = "Copycat",
-      forecast_df = rv$copycat,
+      forecast_df = rv$calcopycat,
       caption = "Forecast with the Copycat model."
     ),
     list(
-      name = "CalCopycat",
-      forecast_df = rv$calcopycat,
-      caption = "Forecast with the CalCopycat model."
+      name = "Spline Copycat",
+      forecast_df = rv$copycat,
+      caption = "Forecast with the Spline Copycat model (legacy)."
     ),
     list(
       name = "FourCAT",
@@ -186,14 +181,9 @@ available_model_plot_results <- reactive({
       caption = "Forecast with the FourCAT model."
     ),
     list(
-      name = "newGBQR",
+      name = "flexGBQR",
       forecast_df = rv$newgbqr,
-      caption = "Forecast with the newGBQR model."
-    ),
-    list(
-      name = "parGBQR",
-      forecast_df = rv$pargbqr,
-      caption = "Forecast with the parGBQR model."
+      caption = "Forecast with the flexGBQR model."
     ),
     list(
       name = "STArima",
@@ -221,7 +211,7 @@ build_download_plot_specs <- function(plot_results) {
 
 # Enable download button when results are available
 observe({
-  if (!is.null(selected_download_results()) && nrow(selected_download_results()) > 0) {
+  if (forecasts_current() && length(input$download_models) > 0 && has_forecasts_in_memory(rv)) {
     enable("download_results")
   } else {
     disable("download_results")
@@ -307,7 +297,7 @@ output$download_plots_pdf <- downloadHandler(
 
 # Enable the report button once an Ensemble has been generated
 observe({
-  if (has_forecast_rows(rv$ensemble)) {
+  if (forecasts_current() && has_forecast_rows(rv$ensemble)) {
     enable("download_report_pdf")
   } else {
     disable("download_report_pdf")
@@ -321,12 +311,10 @@ output$download_report_pdf <- downloadHandler(
            input$report_language %||% "en", ".pdf")
   },
   content = function(filename) {
-    req(has_forecast_rows(rv$ensemble), rv$raw_data)
+    req(forecasts_current(), has_forecast_rows(rv$ensemble), rv$raw_data)
     lang <- input$report_language %||% "en"
     tryCatch({
-      country <- country_from_upload_filename(
-        rv$active_upload_name, epizone_data, default = "Country"
-      )
+      country <- input$country_select
       report <- build_forecast_report(
         country         = country,
         raw_data        = rv$raw_data,

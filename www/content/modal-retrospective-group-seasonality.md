@@ -1,8 +1,8 @@
-Each value of `retrospective_group` gets its own **Zone** dropdown (A–E) instead of the single country search box used elsewhere in the app. That's because a `retrospective_group` value doesn't have to be a real, lookup-able country name — it can be any label you chose (a country, a region, a hospital network, a code name) — so the app can't auto-assign a zone for it the way it can for a country typed into **Local Seasonality** on the Data tab.
+Each value of `retrospective_group` gets its own **Zone** dropdown (A–E) instead of the single country search box used elsewhere in the app. That's because a `retrospective_group` value doesn't have to be a real, lookup-able country name — it can be any label you chose (a country, a region, a hospital network, a code name) — so the app can't auto-assign a zone for it the way it can for a country typed into **Country** on the Forecast tab.
 
 #### How to pick a zone for each group
 
-1.  If the group *is* a real country (or a region within one), the fastest way is to type that country's name into the **Local Seasonality** selector on the Data tab and read off the zone badge it's assigned — then come back here and pick that same letter for the matching group.
+1.  If the group *is* a real country (or a region within one), the fastest way is to type that country's name into the **Country** selector on the Forecast tab and read off the zone badge it's assigned — then come back here and pick that same letter for the matching group.
 
 2.  Otherwise, match the group's typical respiratory season to the closest description below:
 

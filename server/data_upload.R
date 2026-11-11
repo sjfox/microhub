@@ -528,7 +528,7 @@ process_uploaded_data <- function(file_info) {
     updateDateInput(
       session,
       "forecast_date",
-      value = Sys.Date()
+      value = if (identical(file_info$name, "Paraguay-example.csv")) max(rv$raw_data$date) + 4L else Sys.Date()
     )
   } else {
     rv$valid_data <- FALSE
@@ -711,7 +711,7 @@ output$active_dataset_ui <- renderUI({
 
 # Enable/disable run model buttons based on whether data is loaded and valid
 observe({
-  if (!is.null(input$dataframe) & isTRUE(rv$valid_data)) {
+  if (!is.null(rv$raw_data) && isTRUE(rv$valid_data)) {
     enable("run_baseline_regular")
     enable("run_baseline_opt")
     enable("run_baseline_seasonal")
@@ -720,7 +720,6 @@ observe({
     enable("run_calcopycat")
     enable("run_fourcat")
     enable("run_newgbqr")
-    enable("run_pargbqr")
     enable("run_starima")
     enable("run_all_default_models")
 
@@ -747,7 +746,6 @@ observe({
     disable("run_calcopycat")
     disable("run_fourcat")
     disable("run_newgbqr")
-    disable("run_pargbqr")
     disable("run_starima")
     disable("run_all_default_models")
     disable("use_population_column")

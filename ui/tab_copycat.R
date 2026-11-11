@@ -1,5 +1,5 @@
 nav_panel(
-  title = "Copycat",
+  title = "Spline Copycat (legacy)",
   model_tab_shell(
     summary_text = ui_summary("copycat"),
     methodology_link_id = "modal_copycat_methodology",
@@ -8,11 +8,11 @@ nav_panel(
         "Run Model",
         actionButton(
           "run_copycat",
-          "Run Copycat"
+          "Run Spline Copycat"
         )
       ),
-      control_section(
-        "Model Settings",
+      tags$details(
+        tags$summary("Advanced model settings"),
         numericInput(
           "recent_weeks_touse",
           label = tagList(

@@ -1,7 +1,16 @@
 # Initialize app ==============================================================
 
+# Plot PNGs are per session (no cross-user overwrites on a shared server) and
+# live in the R temp dir, so they are cleaned up and never written into the app
+# folder (read-only inside the signed macOS desktop bundle).
+session_plot_dir <- file.path(tempdir(), paste0("plots-", session$token))
+dir.create(session_plot_dir, recursive = TRUE, showWarnings = FALSE)
+session$onSessionEnded(function() unlink(session_plot_dir, recursive = TRUE))
+
 # Reactive values to store data and forecasts
 rv <- reactiveValues(
+  batch_running = FALSE,
+  forecast_signature = NULL,
   raw_data = NULL,
   valid_data = NULL,
   pending_upload = NULL,
@@ -17,7 +26,6 @@ rv <- reactiveValues(
   calcopycat = NULL,
   fourcat = NULL,
   newgbqr = NULL,
-  pargbqr = NULL,
   starima = NULL,
   ensemble = NULL,
   ensemble_members = NULL,
@@ -48,8 +56,6 @@ disable("run_fourcat")
 disable("fourcat_plot_download")
 disable("run_newgbqr")
 disable("newgbqr_plot_download")
-disable("run_pargbqr")
-disable("pargbqr_plot_download")
 disable("run_starima")
 disable("starima_plot_download")
 disable("run_all_default_models")
@@ -89,7 +95,6 @@ has_forecasts_in_memory <- function(rv) {
     has_forecast_rows(rv$calcopycat),
     has_forecast_rows(rv$fourcat),
     has_forecast_rows(rv$newgbqr),
-    has_forecast_rows(rv$pargbqr),
     has_forecast_rows(rv$starima),
     has_forecast_rows(rv$ensemble),
     length(rv$outside_models) > 0,
@@ -99,6 +104,8 @@ has_forecasts_in_memory <- function(rv) {
 }
 
 reset_forecast_state <- function(rv, session) {
+  rv$forecast_signature <- NULL
+  if (exists("download_models_seen", inherits = TRUE)) download_models_seen <<- NULL
   rv$baseline_regular <- NULL
   rv$baseline_seasonal <- NULL
   rv$baseline_opt <- NULL
@@ -107,7 +114,6 @@ reset_forecast_state <- function(rv, session) {
   rv$calcopycat <- NULL
   rv$fourcat <- NULL
   rv$newgbqr <- NULL
-  rv$pargbqr <- NULL
   rv$starima <- NULL
   rv$ensemble <- NULL
   rv$ensemble_members <- NULL
@@ -135,7 +141,6 @@ reset_forecast_state <- function(rv, session) {
   output$calcopycat_plots <- renderPlot(NULL)
   output$fourcat_plots <- renderPlot(NULL)
   output$newgbqr_plots <- renderPlot(NULL)
-  output$pargbqr_plots <- renderPlot(NULL)
   output$starima_plots <- renderPlot(NULL)
   output$ensemble_plots <- renderPlot(NULL)
 
@@ -147,7 +152,6 @@ reset_forecast_state <- function(rv, session) {
   disable("calcopycat_plot_download")
   disable("fourcat_plot_download")
   disable("newgbqr_plot_download")
-  disable("pargbqr_plot_download")
   disable("starima_plot_download")
   disable("run_all_default_models")
   disable("ensemble_plot_download")
@@ -169,9 +173,13 @@ target_groups <- reactive({
 fcast_data <- reactive({
   ## Removes the appropriate weeks of data; primary data input for every model
   req(rv$raw_data, input$forecast_date, input$data_to_drop)
-  get_fcast_data(df = rv$raw_data,
+  out <- get_fcast_data(df = rv$raw_data,
                  forecast_date = input$forecast_date,
-                 data_to_drop = input$data_to_drop)
+                 data_to_drop = input$data_to_drop,
+                 data_start_date = input$data_start_date)
+  validate(need(dplyr::n_distinct(out$date) >= 52,
+    "Fewer than 52 weeks of data remain after the 'Use data starting from' date. Choose an earlier date."))
+  out
 })
 
 plot_data <- reactive({
@@ -185,6 +193,7 @@ plot_data <- reactive({
 fcast_horizon <- reactive({
   ## Calculates how many weeks ahead need to be forecasted
   req(fcast_data(), input$forecast_date, input$forecast_horizon)
+  validate(need(is_valid_weeks_ahead(input$forecast_horizon), weeks_ahead_message))
   get_fcast_horizon(fcast_horizon = input$forecast_horizon,
                     data_df = fcast_data(),
                     forecast_date = input$forecast_date)

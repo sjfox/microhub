@@ -1,5 +1,11 @@
 nav_panel(
-  title = "Data",
+  title = "1. Data & run", value = "setup",
+  tags$p(class = "workflow-intro", "Upload weekly data, review the settings, then generate your forecast. Model tuning is available in Research."),
+  div(class = "forecast-actions",
+      actionButton("run_all_default_models", "Generate forecast", class = "btn-primary btn-lg"),
+      actionButton("view_forecast_results", "View results", class = "btn-outline-primary")
+  ),
+  uiOutput("run_all_status_ui"),
   layout_columns(
     col_widths = c(4, 8),
     card(
@@ -13,6 +19,31 @@ nav_panel(
           ".csv"
         )
       ),
+      tags$details(tags$summary("Need a template?"),
+      tags$hr(),
+      strong("Download Data Template"),
+      helpText(HTML("Download the template and replace the example data with your target data.")),
+      modal_info_link(
+        "modal_template",
+        label = " See instructions for using the data template.",
+        icon = icon("circle-info"),
+        style = "font-size: .875em;"
+      ),
+      radioButtons(
+        "template_choice",
+        label = NULL,
+        choices = c(
+          "Without population" = "microhub-template.csv",
+          "With population"    = "microhub-template-population.csv"
+        ),
+        selected = "microhub-template.csv"
+      ),
+      downloadButton(
+        "download_template",
+        label = "Download Template (.csv)"
+      )
+      ),
+      actionButton("load_example_data", "Try example data", class = "btn-outline-secondary btn-sm"),
       uiOutput("active_dataset_ui"),
       div(id = "error_message"),
       tags$hr(),
@@ -37,7 +68,7 @@ nav_panel(
       selectInput(
         "data_to_drop",
         label = tagList(
-          "Data to Drop",
+          "Exclude recent incomplete weeks",
           modal_info_link("modal_data_drop")
         ),
         choices = c("0 weeks",
@@ -47,20 +78,11 @@ nav_panel(
                     "4 weeks" = "4 week"),
         selected = "0 weeks"
       ),
-      selectInput(
-        "forecast_output",
-        label = "Forecast output",
-        choices = c(
-          "All" = "all",
-          "Horizon >= 0" = "horizon_gte_0"
-        ),
-        selected = "all"
-      ),
       # Country selector — drives the hidden seasonality radio below
       selectizeInput(
         inputId  = "country_select",
         label = tagList(
-          "Local Seasonality",
+          "Country / seasonal pattern",
           modal_info_link("modal_seasonality")
         ),
         choices  = epizone_choices,
@@ -85,7 +107,7 @@ nav_panel(
       numericInput(
         "forecast_horizon",
         label = tagList(
-          "Forecast Horizon (Weeks)",
+          "Weeks ahead",
           modal_info_link("modal_forecast_horizon")
         ),
         value = 4,
@@ -93,85 +115,39 @@ nav_panel(
         max = 6
       ),
       tags$hr(),
-      strong("Run Models"),
-      helpText(HTML("Pick the models to run with their default settings and the shared data settings above. The Ensemble combines whichever non-baseline models succeed, so it runs last.")),
-      # Development models are ordered last in run_all_model_choices
-      # (R/utils.R); a plain list preserves that without a heading.
-      checkboxGroupInput(
-        "run_all_models",
-        label = NULL,
-        choices = run_all_model_choices,
-        selected = run_all_default_model_choices
+      uiOutput("forecast_setup_summary_ui"),
+      tags$details(
+        tags$summary("Customize models"),
+        helpText("All selected models use the settings shown in Research. The combined forecast is built automatically when at least two non-baseline models succeed."),
+        checkboxGroupInput("run_all_models", NULL,
+          choices = run_all_model_choices[!run_all_model_choices %in% c("copycat", "fourcat", "ensemble")],
+          selected = setdiff(run_all_default_model_choices, "ensemble"))
       ),
-      div(
-        style = "display:flex; gap:8px; margin-bottom:10px;",
-        actionButton("select_all_run_models", "Select All", class = "btn-sm btn-outline-secondary", style = "flex:1;"),
-        actionButton("clear_all_run_models", "Clear All", class = "btn-sm btn-outline-secondary", style = "flex:1;")
+      tags$details(tags$summary("Advanced settings"),
+      dateInput(
+        "data_start_date",
+        label = "Use data starting from",
+        value = NA
       ),
-      actionButton(
-        "run_all_default_models",
-        "Run Selected Models"
-      ),
-      uiOutput("run_all_status_ui"),
+      helpText("Leave blank to use all uploaded data. Set a later date to ignore early years whose reporting differs from today's, for example the COVID-19 pandemic years."),
+      actionLink("data_start_post_pandemic", "Ignore data before 2022 (skip the main COVID-19 pandemic years)"),
+      tags$span(" · "),
+      actionLink("data_start_clear", "Use all data"),
       tags$hr(),
-      strong("Neighbor Graph (optional)"),
-      helpText(
-        HTML(
-          "A two-column CSV naming which target groups border each other. ",
-          "Upload one to make the spatial structure available to INFLAenza."
-        )
-      ),
-      uiOutput("neighbor_graph_template_ui"),
-      fileInput(
-        "neighbor_graph_file",
-        label = NULL,
-        buttonLabel = "Browse...",
-        placeholder = "Upload neighbor graph (.csv)",
-        accept = ".csv",
-        width = "100%"
-      ),
-      uiOutput("neighbor_graph_status_ui"),
+      checkboxInput("limit_growth", "Limit implausibly fast growth (recommended)", value = TRUE),
+      helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in your own data (99th percentile). Baseline models are left unchanged."),
       tags$hr(),
-      strong("Seasonal Groups (optional)"),
-      helpText(
-        HTML(
-          "A two-column CSV assigning target groups to seasonal groups, for ",
-          "regions whose seasonality differs from the majority. List only the ",
-          "exceptions; everything else shares one curve."
-        )
-      ),
-      uiOutput("season_groups_template_ui"),
-      fileInput(
-        "season_groups_file",
-        label = NULL,
-        buttonLabel = "Browse...",
-        placeholder = "Upload seasonal groups (.csv)",
-        accept = ".csv",
-        width = "100%"
-      ),
-      uiOutput("season_groups_status_ui"),
-      tags$hr(),
-      strong("Download Data Template"),
-      helpText(HTML("Download the template and replace the example data with your target data.")),
-      modal_info_link(
-        "modal_template",
-        label = " See instructions for using the data template.",
-        icon = icon("circle-info"),
-        style = "font-size: .875em;"
-      ),
-      radioButtons(
-        "template_choice",
-        label = NULL,
+      selectInput(
+        "forecast_output",
+        label = "Forecast output",
         choices = c(
-          "Without population" = "microhub-template.csv",
-          "With population"    = "microhub-template-population.csv"
+          "All" = "all",
+          "Forecast week and later" = "horizon_gte_0"
         ),
-        selected = "microhub-template.csv"
-      ),
-      downloadButton(
-        "download_template",
-        label = "Download Template (.csv)"
+        selected = "all"
       )
+      )
+
     ), # end card
     tags$div(
       class = "data-tab-scroll-panel",

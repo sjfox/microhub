@@ -9,18 +9,17 @@ retrospective_model_choices <- c(
   "Seasonal Baseline" = "baseline_seasonal",
   "Opt Baseline" = "baseline_opt",
   "INFLAenza" = "inla",
-  "Copycat" = "copycat",
-  "newGBQR" = "newgbqr",
+  "Copycat" = "calcopycat",
+  "flexGBQR" = "newgbqr",
   "STArima" = "starima",
-  "CalCopycat" = "calcopycat",
-  "parGBQR" = "pargbqr",
+  "Spline Copycat (legacy)" = "copycat",
   "FourCAT" = "fourcat"
 )
 
 # CalCopycat is grouped with the other still-maturing models below (it was
 # recently rebuilt around a season-free date-indexed matching engine -- see
 # R/CalCopycat.R).
-retrospective_development_model_choices <- c("calcopycat", "pargbqr", "fourcat")
+retrospective_development_model_choices <- c("copycat", "fourcat")
 
 retrospective_default_model_choices <- retrospective_model_choices[
   !(retrospective_model_choices %in% retrospective_development_model_choices)
@@ -146,9 +145,20 @@ retrospective_parameter_specs <- function(has_population = FALSE) {
         label = "Share target groups",
         type = "logical",
         default = TRUE
+      ),
+      level_matching = list(
+        label = "Also match on season size",
+        type = "logical",
+        default = FALSE
       )
     ),
     newgbqr = list(
+      fit_method = list(
+        label = "Fitting speed",
+        type = "choice",
+        default = "fast",
+        choices = c("fast", "full")
+      ),
       model_type = list(
         label = "Model type",
         type = "choice",
@@ -224,8 +234,11 @@ retrospective_default_settings <- function(has_population = FALSE) {
 }
 
 retrospective_model_label <- function(model_id) {
-  labels <- stats::setNames(names(retrospective_model_choices), retrospective_model_choices)
-  label <- unname(labels[[model_id]])
+  # parGBQR is no longer offered (it is flexGBQR's "fast" fitting speed) but
+  # saved comparisons may still contain it.
+  labels <- c(stats::setNames(names(retrospective_model_choices), retrospective_model_choices),
+              pargbqr = "parGBQR")
+  label <- if (model_id %in% names(labels)) unname(labels[[model_id]]) else NULL
   if (is.null(label) || is.na(label)) model_id else label
 }
 
@@ -739,6 +752,40 @@ write_retrospective_run_settings <- function(output_dir, horizon, seasonality, g
   invisible(settings)
 }
 
+#' Record the forecast safeguards a comparison ran with (growth cap on/off and
+#' the "Use data starting from" date) in retrospective_run_settings.csv, so a
+#' reopened comparison can show them and is never extended under different
+#' settings. Fields are replaced if already present.
+write_retrospective_safeguards <- function(output_dir, safeguards) {
+  path <- file.path(output_dir, "retrospective_run_settings.csv")
+  existing <- if (file.exists(path)) {
+    readr::read_csv(path, show_col_types = FALSE, col_types = readr::cols(.default = "c"))
+  } else {
+    tibble::tibble(field = character(), value = character())
+  }
+  start <- safeguards$data_start_date
+  new_rows <- tibble::tibble(
+    field = c("growth_cap", "data_start_date"),
+    value = c(as.character(isTRUE(safeguards$growth_cap)),
+              if (length(start) == 1 && !is.na(start)) format(as.Date(start), "%Y-%m-%d") else NA_character_)
+  )
+  out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% new_rows$field), new_rows)
+  readr::write_csv(out, path, na = "")
+  invisible(out)
+}
+
+#' Safeguards recorded with a saved comparison. Comparisons saved before these
+#' were recorded had no growth cap and used all data, so that is the default.
+read_retrospective_safeguards <- function(run_settings) {
+  start <- retrospective_null_coalesce(run_settings$data_start_date, NA)
+  start <- if (length(start) == 1 && !is.na(start) && nzchar(as.character(start))) as.Date(as.character(start)) else as.Date(NA)
+  list(
+    growth_cap = identical(toupper(as.character(retrospective_null_coalesce(run_settings$growth_cap, "FALSE"))), "TRUE"),
+    data_start_date = start,
+    recorded = !is.null(run_settings$growth_cap)
+  )
+}
+
 #' Read a field/value metadata CSV (as written by
 #' [write_retrospective_analysis_metadata()] or
 #' [write_retrospective_run_settings()]) into a plain named list, so callers
@@ -1086,6 +1133,7 @@ load_retrospective_run <- function(source_dir) {
       groups = manifest$group
     )
   }
+  result$safeguards <- read_retrospective_safeguards(run_settings)
 
   list(
     result = result,
@@ -2314,7 +2362,7 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
       }
     ),
     copycat = list(
-      label = "Copycat",
+      label = "Spline Copycat",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
         params <- utils::modifyList(settings$copycat, params)
         fit_process_copycat(
@@ -2334,7 +2382,7 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
       }
     ),
     calcopycat = list(
-      label = "CalCopycat",
+      label = "Copycat",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
         params <- utils::modifyList(settings$calcopycat, params)
         fit_process_calcopycat(
@@ -2344,16 +2392,18 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
           recent_weeks_touse = params$recent_weeks_touse,
           resp_week_range = params$resp_week_range,
           share_groups = params$share_groups,
+          level_matching = isTRUE(params$level_matching),
           data_type = data_type
         )
       }
     ),
     newgbqr = list(
-      label = "newGBQR",
+      label = "flexGBQR",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
         params <- utils::modifyList(settings$newgbqr, params)
-        fit_process_newgbqr(
+        fit_process_flexgbqr(
           clean_data = train_data,
+          fit_method = retrospective_null_coalesce(params$fit_method, "fast"),
           fcast_horizon = horizon,
           quantiles_needed = quantiles_needed,
           num_bags = params$num_bags,
@@ -2539,8 +2589,10 @@ run_retrospective_forecasts_single <- function(data,
   failure_rows <- list()
   file_rows <- list()
   forecast_rows <- list()
+  ensemble_members_used <- character()
 
   for (reference_date_index in seq_along(reference_dates)) {
+    if (isTRUE(getOption("microhub.cancel_requested", function() FALSE)())) break
     reference_date <- reference_dates[[reference_date_index]]
     if (is.function(progress_callback)) {
       progress_callback(reference_date_index, length(reference_dates), reference_date)
@@ -2551,6 +2603,7 @@ run_retrospective_forecasts_single <- function(data,
     weekly_results <- list()
 
     for (config_index in seq_len(nrow(run_configs))) {
+      if (isTRUE(getOption("microhub.cancel_requested", function() FALSE)())) break
       run_config <- run_configs[config_index, ]
       model_id <- run_config$model_id[[1]]
       runner <- runners[[model_id]]
@@ -2568,6 +2621,11 @@ run_retrospective_forecasts_single <- function(data,
             seasonality = seasonality,
             params = params
           )
+          # Same safeguard as the weekly forecast's "Limit implausibly fast
+          # growth" setting (R/forecast_checks.R); baselines stay untouched.
+          if (isTRUE(getOption("microhub.growth_cap", TRUE)) && !startsWith(model_id, "baseline")) {
+            raw_forecast <- apply_growth_cap(raw_forecast, train_data, data_type)
+          }
 
           formatted <- format_retrospective_forecasts(
             forecast_df = raw_forecast,
@@ -2615,6 +2673,10 @@ run_retrospective_forecasts_single <- function(data,
       )
     }
     if (!is.null(ensemble_result) && nrow(ensemble_result) > 0) {
+      if (isTRUE(auto_ensemble)) {
+        ensemble_members_used <- union(ensemble_members_used,
+          unique(weekly_output$model[!is_retrospective_baseline_model(weekly_output$model)]))
+      }
       weekly_results[["ensemble"]] <- ensemble_result
       success_rows[[length(success_rows) + 1]] <- tibble::tibble(
         reference_date = reference_date,
@@ -2694,6 +2756,7 @@ run_retrospective_forecasts_single <- function(data,
   config_metadata <- retrospective_run_config_metadata(run_configs)
   readr::write_csv(config_metadata, file.path(output_dir, "retrospective_run_configs.csv"))
 
+  if (isTRUE(auto_ensemble)) ensemble_models <- ensemble_members_used
   ensemble_metadata <- tibble::tibble(
     model = retrospective_null_coalesce(ensemble_models, character())
   )
@@ -3183,7 +3246,9 @@ combine_retrospective_group_results <- function(group_results, output_dir, group
   # resolved scoring reference can legitimately differ per group, e.g. if a
   # model failed for one group but not another.
   run_configs <- group_results[[1]]$run_configs
-  ensemble_models <- group_results[[1]]$ensemble_models
+  # Automatic membership can vary when groups have different successful models.
+  ensemble_models <- unique(unlist(lapply(group_results, function(x) x$ensemble_models), use.names = FALSE))
+  if (is.null(ensemble_models)) ensemble_models <- character()
   ensemble_method <- group_results[[1]]$ensemble_method
   scoring_reference <- purrr::map_chr(group_results, function(x) {
     retrospective_null_coalesce(x$scoring_reference, NA_character_)

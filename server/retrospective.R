@@ -586,27 +586,6 @@ mark_retrospective_result_stale <- function(time_period_changed = FALSE) {
     retrospective$time_period_stale <- TRUE
   }
 
-  if (!isTRUE(retrospective$stale_modal_shown)) {
-    retrospective$stale_modal_shown <- TRUE
-    body <- if (isTRUE(time_period_changed)) {
-      tags$p(
-        "Download the retrospective ZIP before starting a new run if you want to keep those results. Running again will start a fresh run over the new time period and replace the current tables and plots."
-      )
-    } else {
-      tags$p(
-        "Running again will add the newly configured model(s) to these results (and drop any you removed) without starting over -- the current tables and plots will update in place rather than being replaced."
-      )
-    }
-    showModal(modalDialog(
-      title = "Current retrospective results are still visible",
-      tags$p(
-        "This setup change does not match the completed retrospective results currently shown."
-      ),
-      body,
-      footer = modalButton("OK"),
-      easyClose = TRUE
-    ))
-  }
 
   invisible(TRUE)
 }
@@ -643,6 +622,8 @@ output$retrospective_zone_badge_ui <- renderUI({
 })
 
 process_retrospective_upload <- function(upload_info) {
+  comparison_job$message <- NULL
+  comparison_job$cancelled <- FALSE
   # A file with a `retrospective_group` column can assign different Data
   # Types to different groups (set per-group after upload, once the group
   # values are known -- see retrospective_group_seasonality_ui and the
@@ -764,7 +745,7 @@ process_retrospective_upload <- function(upload_info) {
     session,
     "retrospective_start_week",
     choices = date_choices,
-    selected = date_choices[[1]]
+    selected = date_choices[[max(1L, length(date_choices) - 25L)]]
   )
   updateSelectInput(
     session,
@@ -784,9 +765,8 @@ process_retrospective_upload <- function(upload_info) {
 
 # Somewhere to point the folder browser by default; created defensively
 # since it may not exist yet on a totally fresh checkout with no runs yet.
-dir.create(file.path("output", "retrospective"), recursive = TRUE, showWarnings = FALSE)
 retrospective_load_run_roots <- c(
-  `Retrospective Output` = normalizePath(file.path("output", "retrospective"), mustWork = FALSE),
+  `Retrospective Output` = normalizePath(microhub_data_dir("output", "retrospective"), mustWork = FALSE),
   Home = normalizePath("~", mustWork = FALSE)
 )
 shinyFiles::shinyDirChoose(
@@ -970,6 +950,11 @@ process_retrospective_load <- function(source_dir) {
     return(invisible(NULL))
   }
 
+  completion_path <- file.path(source_dir, "comparison_completion.csv")
+  completion <- if (file.exists(completion_path)) readr::read_csv(completion_path, show_col_types = FALSE) else NULL
+  was_stopped <- !is.null(completion) && any(completion$status == "stopped")
+  saved_dates <- if (!is.null(completion)) as.Date(completion$reference_date) else
+    sort(unique(as.Date(c(loaded$result$successes$reference_date, loaded$result$failures$reference_date))))
   data <- read_raw_data(loaded$source_data_path)
   reference_dates <- available_retrospective_reference_dates(data)
   if (length(reference_dates) == 0) {
@@ -990,6 +975,7 @@ process_retrospective_load <- function(source_dir) {
   # tryCatch means a failure here clears the guard immediately and reports
   # as an ordinary load error instead.
   load_setup_result <- tryCatch({
+    updateCheckboxInput(session, "retrospective_research", value = TRUE)
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
     retrospective$run_name <- retrospective_null_coalesce(loaded$run_name, "")
@@ -1025,8 +1011,8 @@ process_retrospective_load <- function(source_dir) {
     }
 
     date_choices <- setNames(format(reference_dates, "%Y-%m-%d"), format(reference_dates, "%Y-%m-%d"))
-    updateSelectInput(session, "retrospective_start_week", choices = date_choices, selected = date_choices[[1]])
-    updateSelectInput(session, "retrospective_end_week", choices = date_choices, selected = date_choices[[length(date_choices)]])
+    updateSelectInput(session, "retrospective_start_week", choices = date_choices, selected = if (length(saved_dates)) format(min(saved_dates), "%Y-%m-%d") else date_choices[[1]])
+    updateSelectInput(session, "retrospective_end_week", choices = date_choices, selected = if (length(saved_dates)) format(max(saved_dates), "%Y-%m-%d") else date_choices[[length(date_choices)]])
     updateNumericInput(session, "retrospective_horizon", value = loaded$horizon)
     updateRadioButtons(session, "retrospective_data_type", selected = retrospective_null_coalesce(loaded$data_type, "count"))
     # Restore the name into the input box too, so it carries forward if the
@@ -1059,8 +1045,20 @@ process_retrospective_load <- function(source_dir) {
     # that sync is a no-op pass-through rather than something to race against.
     retrospective$configs <- loaded$result$run_configs
     retrospective$result <- loaded$result
-    retrospective$result_stale <- FALSE
-    retrospective$time_period_stale <- FALSE
+    # A saved comparison made under different safeguards (growth limit, data
+    # start date) than the current Forecast settings can be reviewed but not
+    # extended: the next run starts fresh.
+    saved_sg <- loaded$result$safeguards
+    current_sg <- isolate(comparison_safeguards())
+    safeguards_differ <- !is.null(saved_sg) && (
+      !identical(isTRUE(saved_sg$growth_cap), isTRUE(current_sg$growth_cap)) ||
+      !identical(is.na(saved_sg$data_start_date), is.na(current_sg$data_start_date)) ||
+      (!is.na(saved_sg$data_start_date) && !is.na(current_sg$data_start_date) &&
+         saved_sg$data_start_date != current_sg$data_start_date))
+    retrospective$result_stale <- safeguards_differ
+    retrospective$time_period_stale <- was_stopped || safeguards_differ
+    comparison_job$cancelled <- was_stopped
+    comparison_job$message <- if (was_stopped) "Opened an incomplete comparison. Completed forecasts are shown; run again for a full comparison." else "Saved comparison opened."
     retrospective$stale_modal_shown <- FALSE
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(loaded$result)
 
@@ -1138,7 +1136,7 @@ output$download_retrospective_template <- downloadHandler(
     paste0("microhub-template-retrospective-groups_", Sys.Date(), ".csv")
   },
   content = function(file) {
-    file.copy(file.path("data", "microhub-template-retrospective-groups.csv"), file)
+    file.copy(file.path("data", if (isTRUE(input$retrospective_research)) "microhub-template-retrospective-groups.csv" else "microhub-template.csv"), file)
   }
 )
 
@@ -1238,7 +1236,13 @@ observeEvent(input$clear_retrospective_models, {
 })
 
 observeEvent(input$retrospective_models, {
-  sync_retrospective_configs_to_models(input$retrospective_models)
+  if (isTRUE(input$retrospective_research)) {
+    sync_retrospective_configs_to_models(input$retrospective_models)
+  } else {
+    models <- union("baseline_regular", intersect(input$retrospective_models,
+      setdiff(unname(retrospective_model_choices), retrospective_development_model_choices)))
+    reset_retrospective_configs_to_defaults(models)
+  }
   mark_retrospective_result_stale()
 }, ignoreInit = FALSE)
 
@@ -1467,11 +1471,12 @@ selected_retrospective_reference_dates <- reactive({
   req(retrospective$raw_data)
   req(input$retrospective_start_week, input$retrospective_end_week)
 
-  retrospective_reference_range(
+  dates <- retrospective_reference_range(
     retrospective$raw_data,
     input$retrospective_start_week,
     input$retrospective_end_week
   )
+  dates[as.Date(dates) >= comparison_min_reference_date()]
 })
 
 #' Every reason "Run Retrospective" is currently unavailable, as user-facing
@@ -1499,18 +1504,26 @@ retrospective_run_blockers <- reactive({
     n_dates <- if (!have_weeks) {
       0L
     } else {
-      length(tryCatch(
+      dates <- tryCatch(
         retrospective_reference_range(retrospective$raw_data, start_week, end_week),
         error = function(e) character()
-      ))
+      )
+      length(dates[as.Date(dates) >= comparison_min_reference_date()])
     }
 
     if (n_dates == 0) {
       blockers <- c(
         blockers,
-        "the First/Last Reference Week range covers no forecastable weeks"
+        if (is.na(comparison_safeguards()$data_start_date))
+          "the First/Last Reference Week range covers no forecastable weeks"
+        else paste0("the date range has no forecast dates at least a year after the 'Use data starting from' date (",
+                    format(comparison_safeguards()$data_start_date, "%d %b %Y"), "), set under Forecast > Advanced settings")
       )
     }
+  }
+
+  if (!is_valid_weeks_ahead(input$retrospective_horizon)) {
+    blockers <- c(blockers, "weeks ahead must be a whole number from 1 to 6")
   }
 
   n_configs <- if (is.null(retrospective$configs)) 0L else nrow(retrospective$configs)
@@ -1530,7 +1543,7 @@ retrospective_run_blockers <- reactive({
 observe({
   toggleState(
     "run_retrospective",
-    condition = length(retrospective_run_blockers()) == 0
+    condition = !isTRUE(comparison_job$busy) && length(retrospective_run_blockers()) == 0
   )
 })
 
@@ -1552,169 +1565,8 @@ output$retrospective_run_blockers_ui <- renderUI({
 observeEvent(input$run_retrospective, {
   req(retrospective$raw_data, isTRUE(retrospective$valid_data))
   req(retrospective$configs, nrow(retrospective$configs) > 0)
-
-  reference_dates <- selected_retrospective_reference_dates()
-  req(length(reference_dates) > 0)
-
-  # A result already exists for exactly this time period (reference dates,
-  # horizon, seasonality all unchanged -- see time_period_stale) -> this
-  # click adds/drops model configuration(s) to/from that SAME result and
-  # SAME output_dir rather than starting a brand-new run from scratch. Only
-  # when there's no existing result yet, or the time period itself changed,
-  # does this fall back to today's full-fresh-run behavior below. This is
-  # what "start a session" means for the Retrospective tab: the on-disk
-  # folder/zip a user already has keeps accumulating models across repeated
-  # "Run Retrospective" clicks instead of each click discarding it.
-  incremental <- !is.null(retrospective$result) && !isTRUE(retrospective$time_period_stale)
-
-  disable("run_retrospective")
-  disable("download_retrospective_zip")
-  retrospective$result_stale <- FALSE
-  retrospective$time_period_stale <- FALSE
-  retrospective$stale_modal_shown <- FALSE
-  on.exit(enable("run_retrospective"), add = TRUE)
-
-  progress_message <- if (incremental) {
-    "Adding model(s) to the current retrospective results"
-  } else {
-    "Running retrospective forecasts"
-  }
-
-  withProgress(message = progress_message, value = 0, {
-    setProgress(value = 0, detail = "Preparing run...")
-    last_progress_bucket <- -1L
-
-    # reference_date_index/total_reference_dates describe progress through
-    # ONE group's own date loop; group_index/total_groups (NULL when the
-    # run isn't grouped) place that within the overall multi-group run so
-    # the bar climbs monotonically across the whole run instead of
-    # completing and restarting once per group.
-    progress_callback <- function(reference_date_index, total_reference_dates, reference_date,
-                                  group = NULL, group_index = NULL, total_groups = NULL) {
-      within_group_fraction <- reference_date_index / total_reference_dates
-      overall_fraction <- if (!is.null(group_index) && !is.null(total_groups) && total_groups > 0) {
-        ((group_index - 1) + within_group_fraction) / total_groups
-      } else {
-        within_group_fraction
-      }
-      progress_bucket <- floor(overall_fraction * 100 / 10) * 10
-
-      if (progress_bucket > last_progress_bucket) {
-        group_detail <- if (!is.null(group) && !is.null(total_groups)) {
-          paste0("group ", group, " (", group_index, " of ", total_groups, "), ")
-        } else {
-          ""
-        }
-        setProgress(
-          value = overall_fraction,
-          detail = paste0(
-            progress_bucket,
-            "% complete; ",
-            group_detail,
-            "running reference date ",
-            format(reference_date, "%Y-%m-%d"),
-            " (",
-            reference_date_index,
-            " of ",
-            total_reference_dates,
-            ")"
-          )
-        )
-        last_progress_bucket <<- progress_bucket
-      }
-    }
-
-    result <- if (incremental) {
-      add_retrospective_run_configs(
-        existing_result = retrospective$result,
-        data = retrospective$raw_data,
-        reference_dates = reference_dates,
-        horizon = input$retrospective_horizon,
-        seasonality = input$retrospective_seasonality,
-        quantiles_needed = rv$quantiles_needed,
-        run_configs = retrospective$configs,
-        neighbor_graph = retrospective$neighbor_graph,
-        season_groups = retrospective$season_groups,
-        group_col = retrospective_group_col_name,
-        group_seasonality = current_retrospective_group_seasonality(),
-        group_data_type = current_retrospective_group_data_type(),
-        progress_callback = progress_callback,
-        data_type = retrospective_data_type()
-      )
-    } else {
-      run_stamp <- retrospective_run_folder_stamp(input$retrospective_run_name)
-      output_dir <- file.path("output", "retrospective", run_stamp)
-
-      run_retrospective_forecasts(
-        data = retrospective$raw_data,
-        reference_dates = reference_dates,
-        horizon = input$retrospective_horizon,
-        seasonality = input$retrospective_seasonality,
-        quantiles_needed = rv$quantiles_needed,
-        output_dir = output_dir,
-        run_configs = retrospective$configs,
-        neighbor_graph = retrospective$neighbor_graph,
-        season_groups = retrospective$season_groups,
-        ensemble_models = NULL,
-        auto_ensemble = FALSE,
-        group_col = retrospective_group_col_name,
-        group_seasonality = current_retrospective_group_seasonality(),
-        group_data_type = current_retrospective_group_data_type(),
-        progress_callback = progress_callback,
-        data_type = retrospective_data_type(),
-        run_name = input$retrospective_run_name
-      )
-    }
-
-    setProgress(value = 1, detail = "100% complete")
-    retrospective$result <- result
-    retrospective$result_stale <- FALSE
-    retrospective$time_period_stale <- FALSE
-    retrospective$stale_modal_shown <- FALSE
-
-    if (incremental) {
-      # add_retrospective_run_configs() already carried the user's true
-      # global scoring-reference choice forward correctly -- it re-resolves
-      # each group starting from THAT GROUP's OWN previously-resolved value,
-      # not from the global choice. That means retrospective_initial_
-      # scoring_reference(result) (which just reads back whichever value
-      # group 1 happens to have) is NOT a safe stand-in for "the global
-      # choice" here the way it is right after a fresh run: if group 1 had
-      # already fallen back to a different model than the user's real pick
-      # (e.g. because the user's chosen baseline wasn't fit for that one
-      # group), reseeding from it would silently overwrite the user's actual
-      # global choice with group 1's fallback -- and the "Except: ..."
-      # caveat built from the mismatch would then name the wrong group(s).
-      # Leaving retrospective$scoring_reference_choice untouched keeps the
-      # user's real choice (or the very first fresh-run default, if they
-      # never touched the selector) intact across incremental runs.
-    } else {
-      # A fresh run has no prior global choice to preserve -- every group
-      # was just resolved from scratch against the same (absent) requested
-      # reference, so seeding from the actual result here is exactly what
-      # "no explicit choice yet" should show.
-      retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(result)
-      # Same reasoning as the run_stamp/run_name passed into
-      # run_retrospective_forecasts() above: a fresh run's name is whatever
-      # was typed in the box just now. An incremental run keeps whatever
-      # retrospective$run_name already was -- it's still the same run. Kept
-      # as the user's own original text here (not the folder-safe slug) --
-      # this copy is only ever displayed, never used as a path.
-      retrospective$run_name <- trimws(retrospective_null_coalesce(input$retrospective_run_name, ""))
-      # Likewise, any previously-selected ensemble members belonged to the
-      # PRIOR result (different run_configs, possibly different models
-      # available) and are not carried forward by run_retrospective_
-      # forecasts() the way add_retrospective_run_configs() carries them
-      # forward for an incremental run -- reset them so the Summary card
-      # can't show stale members alongside a "no ensemble built yet" state.
-      retrospective$ensemble_members <- character()
-    }
-  })
-
-  if (!is.null(retrospective$result$zip_path) &&
-      file.exists(retrospective$result$zip_path)) {
-    enable("download_retrospective_zip")
-  }
+  req(length(selected_retrospective_reference_dates()) > 0)
+  start_comparison_job()
 })
 
 # Pull out the scoring reference relevant to one group -- the currently
@@ -2290,6 +2142,17 @@ output$retrospective_run_summary_ui <- renderUI({
           tags$dt("Retrospective groups"),
           tags$dd(style = "margin:0;", length(all_groups))
         ),
+        tags$dt("Growth limit"),
+        tags$dd(style = "margin:0;", {
+          sg <- result$safeguards
+          if (is.null(sg) || !isTRUE(sg$recorded)) "Off (not recorded: saved before this setting existed)"
+          else if (isTRUE(sg$growth_cap)) "On (implausibly fast growth limited)" else "Off"
+        }),
+        tags$dt("Data used from"),
+        tags$dd(style = "margin:0;", {
+          start <- result$safeguards$data_start_date
+          if (length(start) == 1 && !is.na(start)) format(as.Date(start), "%d %b %Y") else "Start of the uploaded data"
+        }),
         tags$dt("Forecast dates run"),
         tags$dd(style = "margin:0;", forecast_date_label),
         tags$dt("Target dates predicted"),
@@ -2504,10 +2367,11 @@ format_retrospective_score_summary <- function(score_tbl, data_type = "count") {
 # across the whole table -- those columns are detected automatically from
 # `score_tbl`'s own shape, so this one function serves the Overall table,
 # the pooled all-groups table, and both of the other two tabs.
-retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, data_type = "count") {
+retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, data_type = "count", detailed = TRUE) {
   subgroup_vars <- intersect(c("target_group", "reference_date"), names(score_tbl))
   best_col <- if (all(is.na(score_tbl$mean_relative_wis))) "mean_wis" else "mean_relative_wis"
 
+  highlight_best <- isTRUE(highlight_best) && dplyr::n_distinct(score_tbl$n_forecast_targets) == 1L
   if (highlight_best) {
     scored <- if (length(subgroup_vars) > 0) {
       score_tbl |> dplyr::group_by(dplyr::across(dplyr::all_of(subgroup_vars)))
@@ -2525,6 +2389,9 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
   }
 
   display_tbl <- format_retrospective_score_summary(score_tbl |> dplyr::select(-is_best), data_type = data_type)
+  if (!isTRUE(detailed)) {
+    display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast date", "Relative WIS", "95% coverage", "Forecast targets")))
+  }
   display_tbl$is_best <- score_tbl$is_best
   is_best_col_index <- which(names(display_tbl) == "is_best") - 1L
 
@@ -2558,7 +2425,7 @@ output$retrospective_score_overall_table <- renderDT({
   score_tbl <- group_scoped_drop(retrospective$result$scores$overall)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
 })
 
 # Wraps the whole "Overall Score Summary (All Groups)" card -- hidden
@@ -2624,7 +2491,7 @@ output$retrospective_score_overall_pooled_table <- renderDT({
   score_tbl <- summarize_retrospective_scores_pooled_across_groups(result$scores$rows, reference_model)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
 })
 
 # Small caption for the Individual Group section: the Scoring Reference is
@@ -2658,7 +2525,7 @@ output$retrospective_score_target_group_table <- renderDT({
   score_tbl <- group_scoped_drop(retrospective$result$scores$by_target_group)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
 })
 
 output$retrospective_score_forecast_date_table <- renderDT({
@@ -2666,7 +2533,7 @@ output$retrospective_score_forecast_date_table <- renderDT({
   score_tbl <- group_scoped_drop(retrospective$result$scores$by_forecast_date)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
 })
 
 output$retrospective_score_target_group_plot <- renderPlot({

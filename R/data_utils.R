@@ -139,7 +139,8 @@ get_weeks_to_drop <- function(data_to_drop){
 
 get_fcast_data <- function(df,
                            forecast_date,
-                           data_to_drop){
+                           data_to_drop,
+                           data_start_date = NULL){
   ## This takes the raw data and makes sure that:
   ## the most recent data are set before the forecast data and
   ## removes the correct number of recent weeks
@@ -149,6 +150,11 @@ get_fcast_data <- function(df,
   ## You could produce the data and make your forecast for the future on the same day
   df <-   df |>
     filter(date <= forecast_date)
+
+  ## Optionally ignore older history (e.g. pandemic years or a reporting change)
+  if (length(data_start_date) == 1 && !is.na(data_start_date)) {
+    df <- df |> filter(date >= as.Date(data_start_date))
+  }
 
 
 
@@ -323,6 +329,12 @@ validate_data <- function(file, data_type = "count") {
       if (any(df$value < 0, na.rm = TRUE)) {
         error_list$check3b <-
           "The 'value' column contains negative values. Counts must be zero or positive."
+      } else if (all(df$value <= 1, na.rm = TRUE) &&
+                 any(abs(df$value - round(df$value)) > 1e-8, na.rm = TRUE)) {
+        # Counts models round forecasts to whole numbers, which would turn
+        # proportions like 0.04 into 0. Refuse rather than silently do that.
+        error_list$check3b <-
+          "Every value is between 0 and 1 and some are fractions, so this looks like proportion data. Choose \"Proportion (0-1)\" as the data type, or upload counts."
       }
     }
 
@@ -508,7 +520,14 @@ format_forecasts <- function(forecast_df,
                              data_to_drop,
                              forecast_date,
                              forecast_output = "all",
-                             data_type = "count"){
+                             data_type = "count",
+                             growth_cap = FALSE){
+
+  ## Optional safeguard: cap implausibly fast growth (R/forecast_checks.R).
+  ## data_df is the training data the model saw, so its last week anchors k.
+  if (isTRUE(growth_cap)) {
+    forecast_df <- apply_growth_cap(forecast_df, data_df, data_type)
+  }
 
   reference_date <- get_reference_date(
     data_df = data_df,

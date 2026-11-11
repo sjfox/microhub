@@ -8,7 +8,7 @@ Every option below fits all target groups in a single model with a shared season
 
 **None (shared trend)** fits a single short-term trend for all groups at once, with groups differing only by an overall level. This is the most heavily pooled option. It can help when individual groups have very little data, and it is the natural comparison point for asking whether group-specific dynamics are earning their keep at all.
 
-**Spatial (neighbor graph)** uses an uploaded neighbor graph so that groups sharing a border are correlated and distant groups are not. This is the most realistic structure when your target groups are places, because an epidemic in one region genuinely does spread to its neighbors before it reaches the far side of the map. It requires a neighbor graph uploaded on the Data tab; without one, the model falls back to Exchangeable and records a warning.
+**Spatial (neighbor graph)** uses an uploaded neighbor graph so that groups sharing a border are correlated and distant groups are not. This is the most realistic structure when your target groups are places, because an epidemic in one region genuinely does spread to its neighbors before it reaches the far side of the map. It requires a neighbor graph uploaded under Research → INFLAenza; without one, the model falls back to Exchangeable and records a warning.
 
 ### Which should I choose?
 

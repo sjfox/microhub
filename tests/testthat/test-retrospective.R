@@ -25,9 +25,12 @@ test_that("retrospective model choices exclude removed GBQR", {
   expect_false("GBQR" %in% names(retrospective_model_choices))
 })
 
-test_that("retrospective model choices include parGBQR without defaulting it on", {
-  expect_equal(unname(retrospective_model_choices["parGBQR"]), "pargbqr")
-  expect_false("pargbqr" %in% unname(retrospective_default_model_choices))
+test_that("parGBQR is offered only through flexGBQR's fitting speed", {
+  expect_false("pargbqr" %in% unname(retrospective_model_choices))
+  expect_equal(unname(retrospective_model_choices["flexGBQR"]), "newgbqr")
+  expect_equal(unname(retrospective_model_choices["Copycat"]), "calcopycat")
+  expect_true("calcopycat" %in% unname(retrospective_default_model_choices))
+  expect_false("copycat" %in% unname(retrospective_default_model_choices))
 })
 
 test_that("retrospective formatter converts model horizons to hub horizons", {
@@ -261,6 +264,9 @@ test_that("retrospective runner automatically ensembles successful non-baseline 
 
   expect_equal(nrow(ensemble_forecast), 1)
   expect_equal(ensemble_forecast$value, 20)
+  expect_setequal(result$ensemble_models, c("Model A", "Model B"))
+  loaded <- load_retrospective_run(output_dir)
+  expect_setequal(loaded$result$ensemble_models, c("Model A", "Model B"))
 
   weekly_csv <- readr::read_csv(
     file.path(output_dir, "retrospective_2026-01-17.csv"),
@@ -333,7 +339,7 @@ test_that("retrospective default settings exactly match model-specific tab param
   expect_length(settings$baseline_regular, 0)
   expect_length(settings$baseline_seasonal, 0)
   expect_length(settings$baseline_opt, 0)
-  expect_equal(names(settings$inla), c("forecast_uncertainty", "use_offset"))
+  expect_equal(names(settings$inla), c("forecast_uncertainty", "use_offset", "seasonal", "interaction"))
   expect_equal(names(settings$copycat), c(
     "recent_weeks_touse",
     "resp_week_range",
@@ -346,9 +352,10 @@ test_that("retrospective default settings exactly match model-specific tab param
   expect_equal(names(settings$calcopycat), c(
     "recent_weeks_touse",
     "resp_week_range",
-    "share_groups"
+    "share_groups",
+    "level_matching"
   ))
-  expect_equal(names(settings$newgbqr), c("model_type", "num_bags", "nrounds", "num_leaves"))
+  expect_equal(names(settings$newgbqr), c("fit_method", "model_type", "num_bags", "nrounds", "num_leaves"))
   expect_equal(names(settings$pargbqr), c("model_type", "num_bags", "nrounds", "num_leaves"))
   expect_length(settings$starima, 0)
   expect_length(settings$fourcat, 0)
@@ -468,8 +475,9 @@ test_that("retrospective newGBQR runner forwards only tab-configured parameters"
   settings$newgbqr$num_leaves <- 21L
 
   captured <- NULL
-  original_fit_process_newgbqr <- fit_process_newgbqr
-  fit_process_newgbqr <<- function(clean_data,
+  original_fit_process_flexgbqr <- fit_process_flexgbqr
+  fit_process_flexgbqr <<- function(clean_data,
+                                   fit_method = "full",
                                    fcast_horizon = NULL,
                                    quantiles_needed = NULL,
                                    seasonality = NULL,
@@ -488,6 +496,7 @@ test_that("retrospective newGBQR runner forwards only tab-configured parameters"
                                    feature_fraction = 0.8,
                                    ...) {
     captured <<- list(
+      fit_method = fit_method,
       fcast_horizon = fcast_horizon,
       quantiles_needed = quantiles_needed,
       seasonality = seasonality,
@@ -513,7 +522,7 @@ test_that("retrospective newGBQR runner forwards only tab-configured parameters"
       value = 1
     )
   }
-  on.exit(fit_process_newgbqr <<- original_fit_process_newgbqr, add = TRUE)
+  on.exit(fit_process_flexgbqr <<- original_fit_process_flexgbqr, add = TRUE)
 
   runner <- retrospective_model_runners(settings)$newgbqr$run
   runner(
@@ -540,6 +549,7 @@ test_that("retrospective newGBQR runner forwards only tab-configured parameters"
   expect_equal(captured$num_leaves, 21L)
   expect_equal(captured$min_data_in_leaf, 8)
   expect_equal(captured$feature_fraction, 0.8)
+  expect_equal(captured$fit_method, "fast")
 })
 
 test_that("parameterized regular baseline is used as default scoring reference", {

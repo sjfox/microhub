@@ -57,7 +57,9 @@ model_tab_shell <- function(
   methodology_link_id,
   controls,
   plot_output,
-  download_button
+  download_button,
+  controls_title = "Run & Settings",
+  plot_help = "Run the model to generate forecast plots."
 ) {
   tagList(
     tags$div(
@@ -77,7 +79,7 @@ model_tab_shell <- function(
       col_widths = c(4, 8),
       card(
         class = "app-card controls-card",
-        card_header("Run & Settings"),
+        card_header(controls_title),
         controls
       ),
       tags$div(
@@ -87,7 +89,7 @@ model_tab_shell <- function(
           card_header("Forecast Plot"),
           tags$p(
             class = "plot-helper-text",
-            "Run the model to generate forecast plots. The plot area stays fixed so results remain easy to compare across tabs."
+            plot_help
           ),
           plot_output,
           download_button

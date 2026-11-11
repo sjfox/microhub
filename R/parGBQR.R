@@ -1,3 +1,7 @@
+# parGBQR / flexGBQR "fast" runners: one median LightGBM model per bag, with
+# quantiles built from out-of-bag residual offsets by horizon and season week.
+# The shared pipeline lives in fit_process_flexgbqr() (R/newGBQR_main_fxns.R).
+
 pargbqr_lgb_params <- function(seed, learning_rate, num_leaves,
                                min_data_in_leaf, feature_fraction) {
   list(
@@ -140,7 +144,7 @@ run_pargbqr_multi_group <- function(split_data_list,
     for (b in seq_len(num_bags)) {
       bag_n <- max(1L, floor(length(train_seasons) * bag_frac_samples))
       bag_n <- min(bag_n, length(train_seasons))
-      bag_seasons <- sample(train_seasons, size = bag_n, replace = FALSE)
+      bag_seasons <- train_seasons[sample.int(length(train_seasons), size = bag_n, replace = FALSE)]
       bag_obs_inds <- df_train$season %in% bag_seasons
 
       dtrain <- lgb_dataset_fn(
@@ -255,7 +259,7 @@ run_pargbqr_global <- function(split_data_list,
 
   for (b in seq_len(num_bags)) {
     bag_n <- max(1L, min(floor(length(train_seasons) * bag_frac_samples), length(train_seasons)))
-    bag_seasons <- sample(train_seasons, size = bag_n, replace = FALSE)
+    bag_seasons <- train_seasons[sample.int(length(train_seasons), size = bag_n, replace = FALSE)]
     bag_idx <- all_df_train$season %in% bag_seasons
 
     dtrain <- lgb_dataset_fn(
@@ -314,150 +318,5 @@ run_pargbqr_global <- function(split_data_list,
   all_preds
 }
 
-fit_process_pargbqr <- function(clean_data,
-                                fcast_horizon = NULL,
-                                quantiles_needed = NULL,
-                                seasonality = NULL,
-                                forecast_horizon = NULL,
-                                q_levels = NULL,
-                                country = "Paraguay",
-                                peak_week_method = c("empirical", "zone", "fixed"),
-                                peak_week = NULL,
-                                num_bags = 50,
-                                bag_frac_samples = 0.7,
-                                nrounds = 100,
-                                model_type = "individual",
-                                rate_per = 100000,
-                                min_train_rows = 12,
-                                learning_rate = 0.05,
-                                num_leaves = 11,
-                                min_data_in_leaf = 8,
-                                feature_fraction = 0.8,
-                                residual_week_window = 4L,
-                                min_residuals = 8L,
-                                progress_callback = NULL,
-                                data_type = "count") {
-  if (is.null(fcast_horizon)) {
-    fcast_horizon <- forecast_horizon
-  }
-  if (is.null(quantiles_needed)) {
-    quantiles_needed <- q_levels
-  }
-
-  if (is.null(fcast_horizon) || is.null(quantiles_needed)) {
-    stop("Provide forecast horizon and quantiles via fcast_horizon/quantiles_needed (or forecast_horizon/q_levels).")
-  }
-
-  if (!all(c("date", "target_group", "value") %in% names(clean_data))) {
-    stop("clean_data must include: date, target_group, value")
-  }
-
-  forecast_horizon <- as.integer(fcast_horizon)
-  if (length(forecast_horizon) != 1 || is.na(forecast_horizon) || forecast_horizon < 1) {
-    stop("fcast_horizon must be a single positive integer.")
-  }
-
-  q_levels <- sort(unique(as.numeric(quantiles_needed)))
-  q_levels <- q_levels[!is.na(q_levels)]
-  if (length(q_levels) == 0) {
-    stop("quantiles_needed must contain at least one numeric quantile.")
-  }
-
-  num_bags <- as.integer(num_bags)[1]
-  if (is.na(num_bags)) {
-    num_bags <- 50L
-  }
-  num_bags <- min(max(num_bags, 10L), 100L)
-
-  gbqr_df <- wrangle_newgbqr_for_app(
-    clean_data = clean_data,
-    seasonality = seasonality,
-    country = country,
-    rate_per = rate_per,
-    data_type = data_type
-  )
-
-  resolved_peak_week <- resolve_newgbqr_peak_week(
-    df = gbqr_df,
-    peak_week_method = peak_week_method,
-    peak_week = peak_week,
-    seasonality = seasonality
-  )
-
-  forecast_date <- max(as.Date(gbqr_df$wk_end_date)) + lubridate::weeks(1)
-  feat_out <- preprocess_and_prepare_newgbqr_features(
-    df = gbqr_df,
-    forecast_date = forecast_date,
-    data_to_drop = NULL,
-    forecast_horizons = seq_len(forecast_horizon),
-    peak_week = resolved_peak_week
-  )
-
-  filtered_targets <- filter_newgbqr_targets_for_training(
-    target_df = feat_out$target_long,
-    ref_date = forecast_date,
-    drop_missing_targets = FALSE
-  )
-
-  split_data <- split_newgbqr_train_test(
-    df_with_pred_targets = feat_out$target_long,
-    feat_names = feat_out$feature_names,
-    ref_date = forecast_date,
-    filtered_targets = filtered_targets
-  )
-
-  if (length(split_data) == 0) {
-    return(newgbqr_empty_forecast())
-  }
-
-  train_rows <- vapply(split_data, function(x) nrow(x$df_train), integer(1))
-  use_global <- identical(model_type, "global") || any(train_rows < min_train_rows)
-  global_train_rows <- sum(train_rows)
-
-  if (use_global && global_train_rows < min_train_rows) {
-    return(newgbqr_empty_forecast())
-  }
-
-  lgb_fn <- if (use_global) {
-    run_pargbqr_global
-  } else {
-    run_pargbqr_multi_group
-  }
-
-  test_preds_by_group <- lgb_fn(
-    split_data_list = split_data,
-    feat_names = feat_out$feature_names,
-    ref_date = forecast_date,
-    num_bags = num_bags,
-    q_levels = q_levels,
-    bag_frac_samples = bag_frac_samples,
-    nrounds = nrounds,
-    learning_rate = learning_rate,
-    num_leaves = num_leaves,
-    min_data_in_leaf = min_data_in_leaf,
-    feature_fraction = feature_fraction,
-    residual_week_window = residual_week_window,
-    min_residuals = min_residuals,
-    progress_callback = progress_callback
-  )
-
-  process_and_combine_newgbqr_forecasts(
-    test_preds_by_group = test_preds_by_group,
-    split_data = split_data,
-    q_labels = as.character(q_levels),
-    rate_per = rate_per,
-    data_type = data_type
-  ) |>
-    dplyr::mutate(
-      output_type = "quantile",
-      output_type_id = as.character(output_type_id)
-    ) |>
-    dplyr::arrange(target_group, horizon, output_type_id) |>
-    dplyr::select(
-      horizon,
-      target_group,
-      output_type,
-      output_type_id,
-      value
-    )
-}
+# fit_process_pargbqr() is now a thin wrapper around fit_process_flexgbqr(
+# fit_method = "fast") in R/newGBQR_main_fxns.R.

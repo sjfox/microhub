@@ -8,10 +8,15 @@
 #
 #   1. The data is assumed to be weekly. "Today" gets compared against the
 #      same calendar position 1 year back, 2 years back, 3 years back, and so
-#      on -- anchors at exact 52-week multiples -- rather than scoring every
-#      historical date in the record. This is plain calendar-week arithmetic,
-#      not epiweek, and only a small ring of weeks around each yearly anchor
-#      (widened by the "Respiratory Week Range" buffer) is ever scored.
+#      on -- anchors at round(52.1775 * k) weeks back (the same calendar week
+#      k years earlier; exact 52-week multiples drift 1.25 days a year, 3-4
+#      weeks after 20 years) -- rather than scoring every historical date in
+#      the record. anchor = "weeks52" restores the old exact-52-week anchors.
+#      This is plain calendar-week arithmetic, not epiweek, and only a small
+#      ring of weeks around each yearly anchor (widened by the "Respiratory
+#      Week Range" buffer) is ever scored. Missing weeks are made explicit
+#      (value NA) on a regular weekly grid before growth rates are taken, so
+#      a gap gives NA growth and no candidate window can span it.
 #   2. A candidate is only scored if it has a FULL, real, gap-free trailing
 #      window the same length as the current one -- no partial-overlap
 #      fallback. Comparing a 4-week estimate to a 12-week estimate on the same
@@ -29,6 +34,15 @@
 #      scale down to itself and swamp every other candidate; it still gets
 #      rewarded for being genuinely better than chance, just not treated as
 #      infinitely certain.
+#      With level matching on (fit_process_calcopycat(level_matching = TRUE),
+#      ported from the lab's operational CalCopycat), each series also
+#      carries a normalised level l = log(value / S), S the mean peak of that
+#      series' earlier seasons (September-August; calcopycat_level_scales()),
+#      so a candidate early in its season isn't applied to a series near its
+#      peak. The score becomes exp(-weight_i / h - (l_now - l_i)^2 / h_l),
+#      h_l = level_factor x the median squared level difference among the
+#      eligible candidates. A series being forecast with no earlier season
+#      falls back to growth-only matching.
 #   4. Each sampled trajectory gets its own random perturbation added at
 #      EVERY horizon step (a fresh draw each week, not one draw reused for
 #      the whole path), from Normal(0, sd = sqrt(max(that candidate's own
@@ -83,11 +97,17 @@
 calcopycat_fxn <- function(curr_data,           ## this group's full history (date, value, growth); value already shifted (see fit_process_calcopycat())
                             db,                  ## candidate pool with the same columns (may be curr_data's own group only, or every group, depending on share_groups)
                             forecast_horizon   = 5,
-                            recent_weeks_touse = 12,
+                            recent_weeks_touse = 4,
                             nsamps             = 1000,
-                            resp_week_range    = 2,  ## calendar-week buffer around each 52-week-multiple anchor
+                            resp_week_range    = 2,  ## calendar-week buffer around each yearly anchor
                             resolution_q       = NA_real_,  ## the data's own reporting resolution (e.g. a percentage's rounding step); NA disables the resolution-aware noise floor (used for count data)
-                            group_label        = NULL) {
+                            group_label        = NULL,
+                            anchor             = "calendar",  ## "calendar": round(52.1775 * k) weeks back; "weeks52": exactly 52 * k weeks back (old behaviour)
+                            level_factor       = NULL) {  ## NULL = growth-only matching; otherwise both curr_data and db need a `level` column (see fit_process_calcopycat())
+
+  if (!anchor %in% c("calendar", "weeks52")) {
+    stop("Copycat: unknown anchor '", anchor, "' (use \"calendar\" or \"weeks52\").")
+  }
 
   most_recent_date  <- max(curr_data$date)
   current_row       <- curr_data[curr_data$date == most_recent_date, ]
@@ -102,7 +122,7 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
   n_current <- length(current_window)
   if (n_current == 0) {
     stop(
-      "CalCopycat: not enough recent real growth data",
+      "Copycat: not enough recent real growth data",
       if (!is.null(group_label)) paste0(" for group '", group_label, "'") else "",
       " to build a matching window."
     )
@@ -162,6 +182,11 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
     if (n == 0) return(g[0, , drop = FALSE])
 
     growth_vec <- g$growth
+    ## The current window ends with the growth INTO the latest value; a
+    ## candidate's window ends with the growth into the week after it, so the
+    ## candidate's counterpart of "now" (for level matching) is that next
+    ## week's level.
+    if (!is.null(level_factor)) g$level_c <- dplyr::lead(g$level, 1)
     for (h in seq_len(forecast_horizon)) {
       g[[paste0("lead_", h)]] <- dplyr::lead(growth_vec, h)
     }
@@ -172,8 +197,12 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
 
     idx <- integer(0)
     for (k in seq_len(max_k)) {
-      anchor    <- most_recent_date - as.difftime(52 * k * 7, units = "days")
-      week_dist <- abs(as.numeric(difftime(g$date, anchor, units = "weeks")))
+      ## The same calendar week k years earlier (365.2425 / 7 = 52.1775
+      ## weeks a year), not exact 52-week multiples, which drift ~1.25 days
+      ## a year.
+      weeks_back  <- if (identical(anchor, "calendar")) round(52.1775 * k) else 52 * k
+      anchor_date <- most_recent_date - as.difftime(weeks_back * 7, units = "days")
+      week_dist   <- abs(as.numeric(difftime(g$date, anchor_date, units = "weeks")))
       idx <- c(idx, which(week_dist <= resp_week_range))
     }
     idx <- sort(unique(idx))
@@ -199,8 +228,15 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
 
   lead_cols <- paste0("lead_", seq_len(forecast_horizon))
 
+  ## No series in the pool had a scorable week (e.g. less than a year of
+  ## data): report it as "no historical analogs" below.
+  if (!"weight" %in% names(db_prepped)) {
+    db_prepped <- db_prepped[0, ]
+    db_prepped$weight <- db_prepped$n_overlap <- db_prepped$gap_weeks <- numeric()
+  }
+
   db_prepped <- db_prepped |>
-    mutate(future_ok = rowSums(is.na(across(all_of(lead_cols)))) == 0)
+    mutate(future_ok = rowSums(is.na(across(any_of(lead_cols)))) == 0)
 
   ## Eligibility -- no fabricated data, ever, on either side of the match:
   ##  - a FULL, real, gap-free trailing window -- the same length as the
@@ -221,11 +257,11 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
 
   if (nrow(candidates) == 0) {
     stop(
-      "CalCopycat: no historical analogs",
+      "Copycat: no historical analogs",
       if (!is.null(group_label)) paste0(" for group '", group_label, "'") else "",
       " have a full real matching window and real data spanning the full",
       " forecast horizon within the requested Respiratory Week Range. Try a",
-      " shorter forecast horizon, fewer Recent Weeks to Use, a larger",
+      " shorter forecast horizon, fewer weeks of recent trend to match, a larger",
       " Respiratory Week Range, or check that enough historical years of",
       " data exist."
     )
@@ -237,6 +273,24 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
   ## other candidate look worthless by comparison.
   h <- max(min(candidates$weight), noise_floor)
   candidates <- candidates |> mutate(score = exp(-weight / h))
+
+  ## Optional level matching: also penalise a candidate for being at a
+  ## different point of its season (normalised level, see the header). Falls
+  ## back to growth-only matching when the current level is unknown (no
+  ## earlier season) or no candidate has a level.
+  if (!is.null(level_factor)) {
+    level_now   <- current_row$level[[1]]
+    level_diff2 <- (candidates$level_c - level_now)^2
+    if (is.finite(level_now) && any(is.finite(level_diff2))) {
+      h_level <- max(level_factor * stats::median(level_diff2[is.finite(level_diff2)]), 1e-6)
+      ## Rescaled by the best log score so the weights can't all underflow
+      ## to zero (only their ratios matter for resampling).
+      log_score  <- -candidates$weight / h - level_diff2 / h_level
+      candidates <- candidates |>
+        mutate(score = exp(log_score - max(log_score, na.rm = TRUE))) |>
+        filter(is.finite(score))
+    }
+  }
 
   sampled <- candidates |>
     sample_n(size = nsamps, replace = TRUE, weight = score) |>
@@ -272,11 +326,30 @@ calcopycat_fxn <- function(curr_data,           ## this group's full history (da
 fit_process_calcopycat <- function(df,
                                     fcast_horizon,
                                     quantiles_needed,   ## the desired quantiles for the output
-                                    recent_weeks_touse = 12, ## how many recent real weeks to match on
+                                    recent_weeks_touse = 12,  ## how many recent real weeks to match on (the lab's US backtests favoured 4, but 12 scored better on MicroHub's template data; Nov 2026)
                                     nsamps             = 1000,
-                                    resp_week_range    = 2,  ## calendar-week buffer around each 52-week-multiple anchor
+                                    resp_week_range    = 2,  ## calendar-week buffer around each yearly anchor
                                     share_groups       = TRUE,
-                                    data_type          = "count") {
+                                    data_type          = "count",
+                                    level_matching     = FALSE,  ## also match analogs on normalised level (see header). Off by default: it helped US flu in the lab's backtests but hurt RSV and MicroHub's template data
+                                    level_factor       = 0.25,  ## h_l = level_factor x median squared level difference (0.25 best for flu in the lab's backtests)
+                                    anchor             = "calendar",  ## "calendar" or "weeks52" (old exact 52-week anchors)
+                                    seed               = 1) {  ## RNG seed for reproducible samples (NULL = use the caller's RNG stream); the global RNG state is restored afterwards
+
+  if (!is.null(seed)) {
+    ## Seed locally: put the caller's RNG state back on exit.
+    old_seed <- if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      get(".Random.seed", envir = globalenv(), inherits = FALSE)
+    }
+    on.exit({
+      if (is.null(old_seed)) {
+        if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv())
+      } else {
+        assign(".Random.seed", old_seed, envir = globalenv())
+      }
+    }, add = TRUE)
+    set.seed(seed)
+  }
 
   ## Proportions are left as continuous values in [0, 1]. Counts are real,
   ## whole-number observations, so their simulated trajectories are rounded
@@ -311,21 +384,30 @@ fit_process_calcopycat <- function(df,
   }
 
   ## One continuous, dated growth series per target group -- no season
-  ## buckets, no synthetic index, no epiweek lookup needed.
-  history <- df |>
-    group_by(target_group) |>
-    arrange(date, .by_group = TRUE) |>
-    mutate(
-      value  = value + shift,
-      growth = log(lead(value) / value)
-    ) |>
-    ungroup()
+  ## buckets, no synthetic index, no epiweek lookup needed. Missing weeks are
+  ## made explicit (value NA) on a regular weekly grid first, so a gap (or an
+  ## NA value) gives NA growth and no matching window can span it.
+  history <- calcopycat_series(df, shift)
+
+  ## Normalised levels (header): one scale per series from its earlier
+  ## seasons; series with no earlier season get no level (NA).
+  use_level <- isTRUE(level_matching) && !is.null(level_factor)
+  if (use_level) {
+    latest <- max(history$date[!is.na(history$value)])
+    scales <- calcopycat_level_scales(history, latest)
+    history <- history |>
+      left_join(scales, by = "target_group") |>
+      mutate(level = log(value / scale)) |>
+      select(-scale)
+  }
 
   groups <- unique(history$target_group)
   group_forecasts <- vector("list", length = length(groups))
 
   for (curr_group in groups) {
-    curr_series <- history |> filter(target_group == curr_group)
+    curr_series <- history |>
+      filter(target_group == curr_group) |>
+      filter(date <= max(date[!is.na(value)]))
     candidate_pool <- if (isTRUE(share_groups)) history else curr_series
 
     sim <- calcopycat_fxn(
@@ -336,7 +418,9 @@ fit_process_calcopycat <- function(df,
       nsamps             = nsamps,
       resp_week_range    = resp_week_range,
       resolution_q       = resolution_q,
-      group_label        = curr_group
+      group_label        = curr_group,
+      anchor             = anchor,
+      level_factor       = if (use_level) level_factor else NULL
     )
 
     forecast_trajectories <- sim |>
@@ -375,4 +459,47 @@ fit_process_calcopycat <- function(df,
     arrange(target_group, horizon, output_type_id)
 
   return(final_forecasts)
+}
+
+
+# Series preparation helpers ====================================================
+
+## One weekly growth series per target_group, with missing weeks made explicit
+## (value NA) on a regular 7-day grid from each group's first date, so a gap
+## gives NA growth and no window spans it. Rows with NA values count as gaps
+## too.
+calcopycat_series <- function(df, shift) {
+  df |>
+    select(target_group, date, value) |>
+    mutate(date = as.Date(date)) |>
+    filter(!is.na(date)) |>
+    group_by(target_group) |>
+    tidyr::complete(date = seq(min(date), max(date), by = "7 days")) |>
+    arrange(date, .by_group = TRUE) |>
+    mutate(
+      value  = value + shift,
+      growth = log(lead(value) / value)
+    ) |>
+    ungroup()
+}
+
+## Typical seasonal peak of each series (shifted values): seasons run
+## September-August, and the scale is the mean of the peaks of the seasons
+## before the one containing latest_date. A series with no earlier season gets
+## NA (its level is unknown, so it is matched on growth only).
+calcopycat_level_scales <- function(series, latest_date) {
+  season_of <- function(d) as.integer(format(as.Date(d) - 243, "%Y"))
+  current_season <- season_of(latest_date)
+  series |>
+    filter(!is.na(value)) |>
+    mutate(season = season_of(date)) |>
+    group_by(target_group) |>
+    summarise(
+      scale = if (any(season < current_season)) {
+        mean(tapply(value[season < current_season], season[season < current_season], max))
+      } else {
+        NA_real_
+      },
+      .groups = "drop"
+    )
 }

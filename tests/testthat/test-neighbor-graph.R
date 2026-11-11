@@ -203,7 +203,7 @@ test_that("neighbor_graph_is_usable reports whether any edge is in scope", {
 # straight from the real file, so these assertions run against shipped code
 # rather than a copy.
 local({
-  wanted <- c("INLA_INTERACTION_CHOICES", "inla_model_formula")
+  wanted <- c("INLA_INTERACTION_CHOICES", "INLA_SEASONAL_CHOICES", "inla_model_formula")
   for (e in as.list(parse(test_path("../../R/inla.R")))) {
     if (is.call(e) && length(e) >= 3 &&
         is.symbol(e[[1]]) && as.character(e[[1]]) %in% c("<-", "=") &&

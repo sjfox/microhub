@@ -368,6 +368,48 @@ beta_precision_mean <- function(fit) {
   hp[idx[1], "mean"]
 }
 
+# Reproducible joint posterior draws. inla.rjmarginal() seeds its sampler from
+# the clock, so the same comparison gave different scores on every run. This
+# draws the same Gaussian approximation through inla.posterior.sample(), whose
+# seed is taken from R's RNG (seeded in fit_process_inla()). Ported from
+# foxforecastingops rsv/models/inflaenza/R/model-functions.R. Falls back to
+# inla.rjmarginal() if this INLA build rejects the construction.
+inla_rjmarginal_seeded <- function(n, jmarginal) {
+  sampler_seed <- sample.int(.Machine$integer.max - 1L, 1L)
+  seeded <- tryCatch({
+    cov_matrix <- INLA:::inla.ensure.spd(jmarginal$cov.matrix)
+    m <- length(jmarginal$mean)
+    r <- list(misc = list(configs = list(
+      n = m, nconfig = 1, max.log.posterior = 0, nz = m * (m + 1) / 2,
+      contents = list(tag = jmarginal$names, start = 1:m, length = rep(1, m)),
+      ntheta = 0, constr = NULL,
+      config = list(list(
+        theta = NULL,
+        Q = INLA::inla.as.sparse(solve(cov_matrix)),
+        Qinv = INLA::inla.as.sparse(cov_matrix),
+        mean = jmarginal$mean,
+        improved.mean = jmarginal$mean,
+        skewness = jmarginal$skewness,
+        log.posterior = 0,
+        log.posterior.orig = 0
+      ))
+    )))
+    class(r) <- "inla"
+    x <- INLA::inla.posterior.sample(
+      n, r,
+      use.improved.mean = TRUE, skew.corr = TRUE, add.names = FALSE,
+      seed = sampler_seed, num.threads = "1:1"
+    )
+    samples <- matrix(unlist(lapply(x, function(z) z$latent)), ncol = n)
+    rownames(samples) <- jmarginal$names
+    samples
+  }, error = function(e) NULL)
+  if (is.null(seeded)) {
+    seeded <- INLA::inla.rjmarginal(n, jmarginal)$samples
+  }
+  seeded
+}
+
 forecast_samples_inla <- function(fit_df, fit, nsamp=1000, response=count, family="poisson") {
   pred_idx <- parse_number(fit$selection$names)
 
@@ -376,7 +418,7 @@ forecast_samples_inla <- function(fit_df, fit, nsamp=1000, response=count, famil
   t_forecast <- max(filter(fit_df, !is.na({{response}}))$t) # find the t corresponding to the forecast date
   ret_df$horizon <- ret_df$t - t_forecast # works for hindcasting too!
 
-  eta_samp <- inla.rjmarginal(nsamp, fit$selection)$samples
+  eta_samp <- inla_rjmarginal_seeded(nsamp, fit$selection)
 
   # control.predictor=list(link=1) in fit_process_inla() reports fitted values
   # on the *linear predictor* scale for every family, so the inverse link has
@@ -452,8 +494,18 @@ fit_process_inla <- function(
     interaction="exchangeable",
     neighbor_graph=NULL,
     seasonal="shared",
-    season_groups=NULL
+    season_groups=NULL,
+    seed=20260101L
 ) {
+  # Same data and settings always give the same forecast (retrospective
+  # comparisons depend on this). The caller's RNG state is restored on exit.
+  if (!is.null(seed)) {
+    old_seed <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
+    on.exit({
+      if (is.null(old_seed)) rm(".Random.seed", envir = globalenv()) else assign(".Random.seed", old_seed, envir = globalenv())
+    }, add = TRUE)
+    set.seed(seed)
+  }
   interaction <- match.arg(interaction, INLA_INTERACTION_CHOICES)
   seasonal <- match.arg(seasonal, INLA_SEASONAL_CHOICES)
   hyper_epwk <- list(prec=list(prior="pc.prec", param=c(1, 0.01)))
@@ -558,7 +610,7 @@ fit_process_inla <- function(
       warning(
         "INFLAenza: 'besagproper' was requested but no usable neighbor graph ",
         "covers the target groups being fit; falling back to 'exchangeable'. ",
-        "Upload a neighbor graph on the Data tab to use the spatial structure.",
+        "Upload a neighbor graph under Research > INFLAenza to use the spatial structure.",
         call. = FALSE
       )
       interaction <- "exchangeable"
@@ -592,7 +644,19 @@ fit_process_inla <- function(
     inla_args$control.family <- list(beta.censor.value = beta_cens)
   }
 
-  fit <- do.call(inla, inla_args)
+  fit <- tryCatch(do.call(inla, inla_args), error = function(e) e)
+  # foxforecastingops saw censored Beta fits crash on macOS with long, many-group
+  # histories. Rather than fail the run, refit with zeros (and ones) clamped
+  # just inside (0, 1), which is what its operational RSV model does.
+  if (inherits(fit, "error") && identical(family, "beta") && !is.null(beta_cens)) {
+    warning("INFLAenza: the censored Beta fit failed (", conditionMessage(fit),
+            "); refitting with zero values clamped to ", signif(beta_cens / 2, 3), ".", call. = FALSE)
+    inla_args$control.family <- NULL
+    inla_args$data$value <- pmin(pmax(inla_args$data$value, beta_cens / 2), 1 - beta_cens / 2)
+    fit <- do.call(inla, inla_args)
+  } else if (inherits(fit, "error")) {
+    stop(fit)
+  }
 
   pred_samp <- forecast_samples_inla(
     fit_df, fit,

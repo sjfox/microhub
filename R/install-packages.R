@@ -8,7 +8,7 @@ install.packages(c("ggplot2", "scales", "cowplot", "gridExtra", "ggtext"))
 install.packages(c("shiny", "shinyjs", "bslib", "DT", "markdown", "shinyFiles"))
 
 # Forecasting ==================================================================
-install.packages(c("mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "hubEvals", "hubEnsembles", "sn", "reticulate", "tsibble", "fable", "fabletools", "feasts"))
+install.packages(c("mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "hubEvals", "hubEnsembles", "sn", "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts"))
 
 # Package installation helpers =================================================
 install_github_package <- function(package_ref) {

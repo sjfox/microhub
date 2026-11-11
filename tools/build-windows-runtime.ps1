@@ -104,7 +104,8 @@ pak::pkg_install(c(
   'stringr', 'ggplot2', 'cowplot', 'scales', 'gridExtra', 'ggtext',
   'shiny', 'shinyjs', 'bslib', 'DT', 'markdown', 'sn',
   'mgcv', 'gam', 'MMWRweek', 'lightgbm', 'slider', 'scoringutils',
-  'later',
+  'later', 'shinyFiles', 'arrow', 'hubEnsembles', 'hubEvals',
+  'reticulate', 'ps', 'tsibble', 'fable', 'fabletools', 'feasts',
   'cmu-delphi/epiprocess@main',
   'reichlab/simplets'
 ), ask = FALSE, upgrade = FALSE)
@@ -176,7 +177,9 @@ function Test-Runtime($rHome, $pythonDir) {
   $code = @'
 pkgs <- c('shiny', 'later', 'dplyr', 'ggplot2', 'DT', 'bslib', 'shinyjs',
           'mgcv', 'gam', 'lightgbm', 'slider', 'scoringutils', 'MMWRweek',
-          'epiprocess', 'simplets', 'fmesher', 'INLA')
+          'epiprocess', 'simplets', 'fmesher', 'INLA',
+          'shinyFiles', 'arrow', 'hubEnsembles', 'hubEvals', 'reticulate',
+          'ps', 'tsibble', 'fable', 'fabletools', 'feasts')
 for (p in pkgs) {
   suppressPackageStartupMessages(library(p, character.only = TRUE))
   cat('ok  ', p, ' ', as.character(packageVersion(p)), '\n', sep = '')

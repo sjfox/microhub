@@ -84,6 +84,11 @@ start_comparison_job <- function() {
   comparison_job$message <- "Starting comparison. You can keep using Forecast while models run."
   lapply(comparison_control_ids, shinyjs::disable)
   disable("run_retrospective")
+  # RHOME tells Rscript which R to run. Without it, Rscript uses the R_HOME
+  # compiled in at build time, which in the relocated desktop runtime points
+  # at a system R that does not exist ("Rscript execution error: No such
+  # file or directory").
+  Sys.setenv(RHOME = R.home())
   status <- tryCatch(system2(file.path(R.home("bin"), "Rscript"),
     args = c(shQuote(file.path(getwd(), "server", "comparison_worker.R")), shQuote(job_dir)),
     stdout = file.path(job_dir, "worker.log"), stderr = file.path(job_dir, "worker.log"), wait = FALSE), error = identity)
@@ -103,10 +108,19 @@ observe({
     pid_path <- file.path(job_dir, "pid")
     pid <- if (file.exists(pid_path)) suppressWarnings(as.integer(readLines(pid_path, warn = FALSE)[1])) else NA_integer_
     alive <- if (!is.na(pid)) comparison_worker_alive(pid) else TRUE
-    failed_start <- is.na(pid) && as.numeric(difftime(Sys.time(), comparison_job$started, units = "secs")) > 60
+    elapsed <- as.numeric(difftime(Sys.time(), comparison_job$started, units = "secs"))
+    log_path <- file.path(job_dir, "worker.log")
+    # The worker writes its pid before anything else, so output with no pid
+    # means R itself failed to start: report it now rather than after 60 s.
+    failed_start <- is.na(pid) && (elapsed > 60 ||
+      (elapsed > 5 && file.exists(log_path) && isTRUE(file.size(log_path) > 0)))
     if (!isTRUE(alive) || failed_start) {
       comparison_job$busy <- FALSE
-      comparison_job$message <- "The comparison process stopped unexpectedly. Previous results are still available; run again to retry."
+      log_path <- file.path(job_dir, "worker.log")
+      log_tail <- if (file.exists(log_path)) tail(readLines(log_path, warn = FALSE), 3) else character()
+      comparison_job$message <- paste(
+        "The comparison process stopped unexpectedly. Previous results are still available; run again to retry.",
+        if (length(log_tail)) paste("Details:", paste(log_tail, collapse = " ")) else "")
       lapply(comparison_control_ids, shinyjs::enable)
       return()
     }

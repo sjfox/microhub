@@ -124,11 +124,13 @@ nav_panel(
           selected = setdiff(run_all_default_model_choices, "ensemble"))
       ),
       tags$details(tags$summary("Advanced settings"),
-      dateInput(
+      # Blank by default (= use all data). shiny warns that NA is not a date
+      # string, but NA is exactly the blank state wanted here.
+      suppressWarnings(dateInput(
         "data_start_date",
         label = "Use data starting from",
         value = NA
-      ),
+      )),
       helpText("Leave blank to use all uploaded data. Set a later date to ignore early years whose reporting differs from today's, for example the COVID-19 pandemic years."),
       actionLink("data_start_post_pandemic", "Ignore data before 2022 (skip the main COVID-19 pandemic years)"),
       tags$span(" · "),

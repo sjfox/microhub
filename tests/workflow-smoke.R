@@ -71,25 +71,66 @@ testServer(server, {
   expect_gt(nrow(retrospective$result$forecasts), 0)
 
   # Saved comparisons record their safeguards and reopen with them.
-  session$setInputs(limit_growth = TRUE, data_start_date = NA)
+  session$setInputs(limit_growth = TRUE, excluded_seasons = character(0))
   same <- run_retrospective_forecasts(rv$raw_data, reference_dates = sort(unique(rv$raw_data$date))[140],
     models = "baseline_regular", horizon = 1L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
     output_dir = tempfile("safeguard-comparison-"), auto_ensemble = FALSE)
-  write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, data_start_date = as.Date(NA)))
+  write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = integer()))
   process_retrospective_load(same$output_dir)
   expect_true(retrospective$result$safeguards$growth_cap)
   expect_true(retrospective$result$safeguards$recorded)
   expect_false(retrospective$time_period_stale)
   # Different safeguards: reviewable, but the next run starts fresh.
-  write_retrospective_safeguards(same$output_dir, list(growth_cap = FALSE, data_start_date = as.Date("2023-01-01")))
+  write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = 2022L))
   process_retrospective_load(same$output_dir)
-  expect_equal(retrospective$result$safeguards$data_start_date, as.Date("2023-01-01"))
+  expect_equal(retrospective$result$safeguards$excluded_seasons, 2022L)
+  expect_true(retrospective$time_period_stale)
+  session$setInputs(excluded_seasons = "2022")
+  process_retrospective_load(same$output_dir)
+  expect_false(retrospective$time_period_stale)
+  session$flushReact()
+  expect_match(output$comparison_safeguards_ui$html, "seasons left out of training: 2022")
+  # A comparison saved with the short-lived start date opens but reruns fresh.
+  settings_path <- file.path(same$output_dir, "retrospective_run_settings.csv")
+  legacy <- readr::read_csv(settings_path, show_col_types = FALSE, col_types = readr::cols(.default = "c"))
+  legacy <- dplyr::bind_rows(legacy[!legacy$field %in% "excluded_seasons", ],
+                             tibble::tibble(field = "data_start_date", value = "2023-01-01"))
+  readr::write_csv(legacy, settings_path)
+  process_retrospective_load(same$output_dir)
   expect_true(retrospective$time_period_stale)
 
-  # "Use data starting from" also applies to comparisons.
-  session$setInputs(data_start_date = as.Date("2023-01-01"))
-  expect_gte(min(as.Date(apply_comparison_data_start(rv$raw_data)$date)), as.Date("2023-01-01"))
-  expect_equal(comparison_min_reference_date(), as.Date("2023-01-01") + 364)
-  expect_match(output$comparison_safeguards_ui$html, "data from 01 Jan 2023")
+  # Leaving out a season: the picker lists past seasons, models train on the
+  # joined series, and forecasts land on the same real weeks.
+  session$setInputs(excluded_seasons = character(0), forecast_horizon = 4, data_type = "count",
+    run_all_models = setdiff(run_all_default_model_choices, "ensemble"))
+  session$flushReact()
+  expect_equal(removable_training_seasons()$label, c("2021", "2022", "2023"))
+  full_data <- fcast_data()
+  run_default_model_suite()
+  dates_all <- sort(unique(combined_results()$target_end_date))
+  session$setInputs(excluded_seasons = "2022")
+  expect_false(forecasts_current())
+  trimmed <- fcast_data()
+  expect_equal(attr(trimmed, "removed_seasons"), 2022L)
+  expect_equal(max(trimmed$date), max(full_data$date))
+  expect_true(all(diff(sort(unique(trimmed$date))) == 7))
+  run_default_model_suite()
+  expect_true(all(rv$run_all_results$status == "Complete"))
+  expect_equal(sort(unique(combined_results()$target_end_date)), dates_all)
+  session$flushReact()
+  expect_match(output$training_series_ui$html, "Training series after leaving out seasons")
+  # Too much left out is refused with a plain message.
+  session$setInputs(excluded_seasons = c("2021", "2022", "2023"))
+  expect_error(fcast_data(), "at least two seasons")
+  session$setInputs(excluded_seasons = character(0))
+
+  # Comparisons skip forecast dates inside a left-out season and train later
+  # dates on the joined series.
+  ref <- as.Date(c("2022-07-02", "2023-07-01", "2024-06-29"))
+  skip <- run_retrospective_forecasts(rv$raw_data, reference_dates = ref,
+    models = c("baseline_regular", "inla"), horizon = 2L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
+    output_dir = tempfile("season-comparison-"), auto_ensemble = FALSE, excluded_seasons = 2022L)
+  expect_equal(sort(unique(as.Date(skip$successes$reference_date))), ref[2:3])
+  expect_equal(nrow(skip$failures), 0)
 })
 cat("WORKFLOW SMOKE PASSED\n")

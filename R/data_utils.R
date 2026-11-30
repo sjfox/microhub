@@ -140,7 +140,8 @@ get_weeks_to_drop <- function(data_to_drop){
 get_fcast_data <- function(df,
                            forecast_date,
                            data_to_drop,
-                           data_start_date = NULL){
+                           excluded_seasons = NULL,
+                           zone = NULL){
   ## This takes the raw data and makes sure that:
   ## the most recent data are set before the forecast data and
   ## removes the correct number of recent weeks
@@ -151,10 +152,6 @@ get_fcast_data <- function(df,
   df <-   df |>
     filter(date <= forecast_date)
 
-  ## Optionally ignore older history (e.g. pandemic years or a reporting change)
-  if (length(data_start_date) == 1 && !is.na(data_start_date)) {
-    df <- df |> filter(date >= as.Date(data_start_date))
-  }
 
 
 
@@ -165,9 +162,16 @@ get_fcast_data <- function(df,
     dplyr::slice_head(n = get_weeks_to_drop(data_to_drop)) |>
     dplyr::pull(date)
 
-    df |>
-      dplyr::filter(!(date %in% dates_to_remove)) |>
-      arrange(date)
+  df <- df |>
+    dplyr::filter(!(date %in% dates_to_remove)) |>
+    arrange(date)
+
+  ## Optionally leave whole seasons out of training (e.g. pandemic years),
+  ## closing the gap so models see one continuous weekly series.
+  if (length(excluded_seasons) > 0) {
+    df <- remove_seasons(df, excluded_seasons, zone)
+  }
+  df
 }
 
 get_plot_data <- function(df,
@@ -570,4 +574,156 @@ format_forecasts <- function(forecast_df,
   }
 
   formatted_forecasts
+}
+
+# Respiratory seasons ===========================================================
+# One season definition for the whole app. A season starts at the zone's
+# usual off-season low point: MMWR week 31 (late July/early August) in the
+# northern zones A-C, MMWR week 5 (early February) in the southern zones D-E.
+# Seasons are identified internally by the MMWR year in which they start.
+
+season_start_week <- function(zone) {
+  zone <- if (length(zone) == 0 || is.null(zone) || is.na(zone[1])) "" else toupper(as.character(zone[1]))
+  if (zone %in% c("D", "E")) 5L else 31L
+}
+
+#' MMWR year in which each date's season starts.
+season_start_year <- function(dates, zone) {
+  mmwr <- MMWRweek::MMWRweek(as.Date(dates))
+  start <- season_start_week(zone)
+  as.integer(ifelse(mmwr[["MMWRweek"]] >= start, mmwr[["MMWRyear"]], mmwr[["MMWRyear"]] - 1L))
+}
+
+#' First day (Sunday) of each season.
+season_start_date <- function(season_years, zone) {
+  season_years <- as.integer(season_years)
+  MMWRweek::MMWRweek2Date(season_years, rep(season_start_week(zone), length(season_years)))
+}
+
+#' Number of weeks in each season (52 or 53).
+season_length_weeks <- function(season_years, zone) {
+  as.integer(round(as.numeric(season_start_date(season_years + 1L, zone) -
+                                season_start_date(season_years, zone)) / 7))
+}
+
+#' 1-based week of the season for each date.
+season_week_of <- function(dates, zone) {
+  dates <- as.Date(dates)
+  start <- season_start_date(season_start_year(dates, zone), zone)
+  as.integer(floor(as.numeric(dates - start) / 7)) + 1L
+}
+
+#' Display label: "2020-21" for northern zones, "2020" for southern zones,
+#' whose seasons sit within one calendar year.
+season_label <- function(season_years, zone) {
+  season_years <- as.integer(season_years)
+  if (season_start_week(zone) == 5L) {
+    as.character(season_years)
+  } else {
+    paste0(season_years, "-", sprintf("%02d", (season_years + 1L) %% 100L))
+  }
+}
+
+#' Seasons present in a dataset: one row per season with its label, the
+#' first and last data dates, whether the data cover only part of it, and
+#' whether it is the current season (the one containing the latest date).
+list_data_seasons <- function(dates, zone) {
+  dates <- sort(unique(as.Date(dates)))
+  empty <- tibble::tibble(season = integer(), label = character(), first_date = as.Date(character()),
+                          last_date = as.Date(character()), n_weeks = integer(),
+                          partial = logical(), current = logical())
+  if (length(dates) == 0) return(empty)
+  seasons <- season_start_year(dates, zone)
+  current <- season_start_year(max(dates), zone)
+  tibble::tibble(date = dates, season = seasons) |>
+    dplyr::group_by(season) |>
+    dplyr::summarise(first_date = min(date), last_date = max(date), n_weeks = dplyr::n(), .groups = "drop") |>
+    dplyr::mutate(
+      label = season_label(season, zone),
+      partial = n_weeks < season_length_weeks(season, zone),
+      current = season == current
+    ) |>
+    dplyr::select(season, label, first_date, last_date, n_weeks, partial, current)
+}
+
+#' Seasons that the "leave out the COVID-19 pandemic seasons" shortcut picks:
+#' the seasons starting in 2020 and 2021 (Jul 2020 - Jul 2022 in the north,
+#' Feb 2020 - Jan 2022 in the south).
+pandemic_season_years <- function() c(2020L, 2021L)
+
+#' Remove whole seasons from training data and close the gap.
+#'
+#' Every row in an excluded season is dropped, and all EARLIER rows move
+#' forward by the combined length of the excluded seasons after them, so the
+#' remaining data form one continuous weekly series. Rows after the last
+#' excluded season keep their real dates, so forecasts still start from the
+#' real latest week. Each moved row stays in the same week of its season, to
+#' within one week when a 53-week season is involved.
+#'
+#' The current season (the one containing the latest date) is never removed,
+#' and seasons with no data are ignored. The result carries attributes
+#' `removed_seasons` (season start years actually removed) and `season_joins`
+#' (one row per target group and join: the real date of the first week after
+#' the join, the values either side, and the jump relative to that group's
+#' typical week-to-week change).
+remove_seasons <- function(df, excluded_seasons, zone) {
+  if (is.null(df) || nrow(df) == 0 || length(excluded_seasons) == 0) return(df)
+  dates <- as.Date(df$date)
+  seasons <- season_start_year(dates, zone)
+  current <- season_start_year(max(dates), zone)
+  excluded <- sort(unique(as.integer(excluded_seasons)))
+  excluded <- excluded[excluded != current & excluded %in% seasons]
+  if (length(excluded) == 0) return(df)
+
+  lengths <- stats::setNames(season_length_weeks(excluded, zone), excluded)
+  keep <- !(seasons %in% excluded)
+  kept_seasons <- seasons[keep]
+  unique_kept <- sort(unique(kept_seasons))
+  shift_by_season <- vapply(unique_kept, function(s) sum(lengths[excluded > s]), numeric(1))
+  shift_weeks <- shift_by_season[match(kept_seasons, unique_kept)]
+
+  out <- df[keep, , drop = FALSE]
+  real_dates <- dates[keep]
+  out$date <- real_dates + 7 * shift_weeks
+  if (inherits(df$date, "Date")) out$date <- as.Date(out$date)
+
+  # Joins: the first kept week after each run of excluded seasons, if any
+  # earlier data were moved up against it.
+  join_real_dates <- vapply(split(excluded, cumsum(c(1, diff(excluded) != 1))), function(block) {
+    after <- real_dates[kept_seasons > max(block)]
+    before <- real_dates[kept_seasons < min(block)]
+    if (length(after) == 0 || length(before) == 0) NA_real_ else as.numeric(min(after))
+  }, numeric(1))
+  join_real_dates <- as.Date(stats::na.omit(join_real_dates), origin = "1970-01-01")
+  joins <- season_join_jumps(out, real_dates, join_real_dates)
+
+  attr(out, "removed_seasons") <- excluded
+  attr(out, "season_joins") <- joins
+  out
+}
+
+# Size of the step at each join, per target group, relative to that group's
+# median absolute week-to-week change.
+season_join_jumps <- function(shifted, real_dates, join_real_dates) {
+  empty <- tibble::tibble(target_group = character(), join_date = as.Date(character()),
+                          model_date = as.Date(character()),
+                          before = numeric(), after = numeric(), ratio = numeric())
+  if (length(join_real_dates) == 0) return(empty)
+  df <- tibble::tibble(target_group = as.character(shifted$target_group),
+                       date = as.Date(shifted$date), real_date = real_dates, value = shifted$value) |>
+    dplyr::arrange(target_group, date)
+  rows <- lapply(split(df, df$target_group), function(g) {
+    typical <- stats::median(abs(diff(g$value)), na.rm = TRUE)
+    lapply(join_real_dates, function(jd) {
+      i <- match(jd, g$real_date)
+      if (is.na(i) || i == 1) return(NULL)
+      before <- g$value[i - 1]
+      after <- g$value[i]
+      tibble::tibble(target_group = g$target_group[1], join_date = jd, model_date = g$date[i],
+                     before = before, after = after,
+                     ratio = abs(after - before) / max(typical, .Machine$double.eps))
+    })
+  })
+  out <- dplyr::bind_rows(unlist(rows, recursive = FALSE))
+  if (nrow(out) == 0) empty else out
 }

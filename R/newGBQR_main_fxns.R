@@ -58,12 +58,13 @@ newgbqr_season_start_week <- function(seasonality) {
       is.na(seasonality[1]) || !nzchar(seasonality[1])) {
     return(1L)
   }
-  switch(
-    toupper(as.character(seasonality[1])),
-    A = , B = , C = 31L,
-    D = , E = 5L,
+  # Zones A-E use the app-wide season definition (season_start_week() in
+  # R/data_utils.R); anything else keeps calendar years.
+  if (toupper(as.character(seasonality[1])) %in% c("A", "B", "C", "D", "E")) {
+    season_start_week(seasonality)
+  } else {
     1L
-  )
+  }
 }
 
 # Whether a zone has a clear enough season to restrict training to in-season

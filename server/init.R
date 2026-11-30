@@ -176,9 +176,16 @@ fcast_data <- reactive({
   out <- get_fcast_data(df = rv$raw_data,
                  forecast_date = input$forecast_date,
                  data_to_drop = input$data_to_drop,
-                 data_start_date = input$data_start_date)
+                 excluded_seasons = as.integer(input$excluded_seasons),
+                 zone = input$seasonality)
+  if (length(input$excluded_seasons) > 0) {
+    validate(need(
+      dplyr::n_distinct(season_start_year(out$date, input$seasonality)) >= 2 &&
+        dplyr::n_distinct(out$date) >= 52,
+      "Too little data is left after leaving out the selected seasons: at least two seasons and 52 weeks are needed. Leave out fewer seasons."))
+  }
   validate(need(dplyr::n_distinct(out$date) >= 52,
-    "Fewer than 52 weeks of data remain after the 'Use data starting from' date. Choose an earlier date."))
+    "At least 52 weeks of data before the forecast date are needed."))
   out
 })
 

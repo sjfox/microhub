@@ -1045,16 +1045,12 @@ process_retrospective_load <- function(source_dir) {
     # that sync is a no-op pass-through rather than something to race against.
     retrospective$configs <- loaded$result$run_configs
     retrospective$result <- loaded$result
-    # A saved comparison made under different safeguards (growth limit, data
-    # start date) than the current Forecast settings can be reviewed but not
-    # extended: the next run starts fresh.
+    # A saved comparison made under different safeguards (growth limit,
+    # seasons left out) than the current Forecast settings can be reviewed but
+    # not extended: the next run starts fresh.
     saved_sg <- loaded$result$safeguards
     current_sg <- isolate(comparison_safeguards())
-    safeguards_differ <- !is.null(saved_sg) && (
-      !identical(isTRUE(saved_sg$growth_cap), isTRUE(current_sg$growth_cap)) ||
-      !identical(is.na(saved_sg$data_start_date), is.na(current_sg$data_start_date)) ||
-      (!is.na(saved_sg$data_start_date) && !is.na(current_sg$data_start_date) &&
-         saved_sg$data_start_date != current_sg$data_start_date))
+    safeguards_differ <- !retrospective_safeguards_match(saved_sg, current_sg)
     retrospective$result_stale <- safeguards_differ
     retrospective$time_period_stale <- was_stopped || safeguards_differ
     comparison_job$cancelled <- was_stopped
@@ -1476,7 +1472,7 @@ selected_retrospective_reference_dates <- reactive({
     input$retrospective_start_week,
     input$retrospective_end_week
   )
-  dates[as.Date(dates) >= comparison_min_reference_date()]
+  drop_excluded_season_dates(dates)
 })
 
 #' Every reason "Run Retrospective" is currently unavailable, as user-facing
@@ -1508,16 +1504,15 @@ retrospective_run_blockers <- reactive({
         retrospective_reference_range(retrospective$raw_data, start_week, end_week),
         error = function(e) character()
       )
-      length(dates[as.Date(dates) >= comparison_min_reference_date()])
+      length(drop_excluded_season_dates(dates))
     }
 
     if (n_dates == 0) {
       blockers <- c(
         blockers,
-        if (is.na(comparison_safeguards()$data_start_date))
+        if (length(comparison_safeguards()$excluded_seasons) == 0)
           "the First/Last Reference Week range covers no forecastable weeks"
-        else paste0("the date range has no forecast dates at least a year after the 'Use data starting from' date (",
-                    format(comparison_safeguards()$data_start_date, "%d %b %Y"), "), set under Forecast > Advanced settings")
+        else "every forecast date in the range falls in a season left out of training (Forecast > Advanced settings)"
       )
     }
   }
@@ -2148,10 +2143,13 @@ output$retrospective_run_summary_ui <- renderUI({
           if (is.null(sg) || !isTRUE(sg$recorded)) "Off (not recorded: saved before this setting existed)"
           else if (isTRUE(sg$growth_cap)) "On (implausibly fast growth limited)" else "Off"
         }),
-        tags$dt("Data used from"),
+        tags$dt("Seasons left out of training"),
         tags$dd(style = "margin:0;", {
-          start <- result$safeguards$data_start_date
-          if (length(start) == 1 && !is.na(start)) format(as.Date(start), "%d %b %Y") else "Start of the uploaded data"
+          sg <- result$safeguards
+          start <- sg$data_start_date
+          if (length(start) == 1 && !is.na(start)) paste("Data before", format(as.Date(start), "%d %b %Y"))
+          else if (length(sg$excluded_seasons) == 0) "None"
+          else paste(season_label(sg$excluded_seasons, input_or_default(input$retrospective_seasonality, "E")), collapse = ", ")
         }),
         tags$dt("Forecast dates run"),
         tags$dd(style = "margin:0;", forecast_date_label),

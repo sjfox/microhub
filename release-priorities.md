@@ -1,7 +1,7 @@
 # MicroHub release priorities
 
-Updated 11 November 2026, after the P0, Tier 1 and Tier 2 work on branch `inflaenza-rsv-testing` (uncommitted).
-Test status: `Rscript run_tests.R` gives 1,085 expectations, 0 failed. `tests/workflow-smoke.R` passes. An end-to-end run of all standard models on the example data completes in about 14 seconds with flexGBQR set to Quick.
+Updated 12 November 2026, after the P0, Tier 1 and Tier 2 work, the test build, and season removal, on branch `inflaenza-rsv-testing`. Season removal is not yet committed.
+Test status: `Rscript run_tests.R` gives 1,132 expectations, 0 failed. `tests/workflow-smoke.R` passes. An end-to-end run of all standard models on the example data completes in about 14 seconds with flexGBQR set to Quick.
 
 ## Done in this round
 
@@ -32,7 +32,23 @@ Test status: `Rscript run_tests.R` gives 1,085 expectations, 0 failed. `tests/wo
   - Fixed a crash when only one training season is present.
 - **"Limit implausibly fast growth"** is on by default. It caps non-baseline forecasts at the 99th percentile of the user's own k-week rises, in both the weekly forecast and comparisons. Baselines are untouched.
 - **"Things to check"** on Results is a plain-language list. It flags stale data, very wide upper ranges, values far above the record, and models that disagree more than 2×. Nothing is dropped automatically.
-- **"Use data starting from"** under Forecast → Advanced settings, with a one-click "ignore data before 2022" option for the pandemic years.
+- **"Seasons to leave out of training"** under Forecast → Advanced settings. It replaces the short-lived "Use data starting from" date.
+  - Only whole seasons can be left out. Earlier seasons are moved up so every model sees one continuous series, and the latest weeks keep their real dates.
+  - Seasons start at MMWR week 31 (zones A–C) or week 5 (zones D–E), and the Seasonal Baseline, flexGBQR and Copycat now all use this definition. The Seasonal Baseline moved by at most 1% WIS as a result.
+  - The setting applies to comparisons, where forecast dates inside a left-out season are skipped, and it's saved with each comparison.
+  - The Data tab shows the joined training series, and "Things to check" flags large jumps where seasons were joined.
+  - **Evidence on leaving out the 2020 and 2021 seasons**, scored on 2022 onward. The figures are WIS with seasons left out, relative to using all seasons (below 1 is better).
+
+    | Dataset | Combined forecast | Range across models |
+    |---|---|---|
+    | Australia | 1.03 | 0.91–1.06 |
+    | Thailand | 0.95 | 0.93–1.02 |
+    | Paraguay SARI | 1.02 | 0.74 (INFLAenza) – 1.05 |
+    | US ILINet, 5 states | 1.04 | 1.01–1.10 |
+
+    No consistent benefit, so the pandemic shortcut stays available but nothing is left out by default. STArima gained most often; Copycat lost in every dataset, since it has fewer past seasons to match.
+- **Desktop test builds:** the build workflows have a "publish" switch, off by default, so test builds don't touch the public release.
+- **Comparisons in the Mac desktop app:** fixed in `c5c1763`, not yet pushed. The background comparison process couldn't find the bundled R.
 
 ## Remaining priorities
 
@@ -40,9 +56,9 @@ Test status: `Rscript run_tests.R` gives 1,085 expectations, 0 failed. `tests/wo
 1. **Run the real builds.** The package-list fixes have only been checked by reading the build scripts. Build the Docker image and the macOS and Windows desktop apps, open each, and run Generate forecast and a short comparison.
    - On macOS, confirm comparisons save to `~/Library/Application Support/org.R-project.R/R/MicroHub` and the bundle stays unmodified.
    - On Windows, confirm a comparison runs to completion.
-2. **Apply "Use data starting from" to Compare past performance.** It currently affects only the weekly forecast, so users can't test whether dropping early years helps. The RSV evidence for it is strong: 0.71 relative WIS for INFLAenza.
-3. **Record the safeguard settings in saved comparisons.** Saved comparisons don't record whether the growth cap was on, so reopened results can't show it.
-4. **Commit in reviewable pieces:** packaging, Tier 1, Copycat, flexGBQR, safeguards.
+2. **Push the comparison fix and season removal, then rebuild.** Confirm "Compare models" completes inside the rebuilt Mac app. Test the Windows `.exe` on a Windows machine.
+3. **INFLAenza fitting failures.** "Newton-Raphson optimizer did not converge" errors appeared on a few forecast dates in Australia (3) and Paraguay (4), with or without seasons left out. Investigate before release, for example by retrying with different starting values or falling back to a simpler model.
+4. **Docker:** build and test the image locally (needs Docker Desktop running).
 
 ### B. Shortly after release (evidence and model quality)
 5. **Re-test Copycat defaults on more data.** The choice of window length and level matching rests on one small dataset (Paraguay, 2.7 years). Run comparisons on KDCA and the US exercise data with 4 vs 12 weeks and level matching on vs off.

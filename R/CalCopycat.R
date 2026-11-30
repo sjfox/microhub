@@ -334,7 +334,8 @@ fit_process_calcopycat <- function(df,
                                     level_matching     = FALSE,  ## also match analogs on normalised level (see header). Off by default: it helped US flu in the lab's backtests but hurt RSV and MicroHub's template data
                                     level_factor       = 0.25,  ## h_l = level_factor x median squared level difference (0.25 best for flu in the lab's backtests)
                                     anchor             = "calendar",  ## "calendar" or "weeks52" (old exact 52-week anchors)
-                                    seed               = 1) {  ## RNG seed for reproducible samples (NULL = use the caller's RNG stream); the global RNG state is restored afterwards
+                                    seed               = 1,  ## RNG seed for reproducible samples (NULL = use the caller's RNG stream); the global RNG state is restored afterwards
+                                    seasonality        = NULL) {  ## epi zone; defines seasons for level matching (NULL = September-August)
 
   if (!is.null(seed)) {
     ## Seed locally: put the caller's RNG state back on exit.
@@ -394,7 +395,7 @@ fit_process_calcopycat <- function(df,
   use_level <- isTRUE(level_matching) && !is.null(level_factor)
   if (use_level) {
     latest <- max(history$date[!is.na(history$value)])
-    scales <- calcopycat_level_scales(history, latest)
+    scales <- calcopycat_level_scales(history, latest, seasonality)
     history <- history |>
       left_join(scales, by = "target_group") |>
       mutate(level = log(value / scale)) |>
@@ -483,12 +484,18 @@ calcopycat_series <- function(df, shift) {
     ungroup()
 }
 
-## Typical seasonal peak of each series (shifted values): seasons run
-## September-August, and the scale is the mean of the peaks of the seasons
-## before the one containing latest_date. A series with no earlier season gets
-## NA (its level is unknown, so it is matched on growth only).
-calcopycat_level_scales <- function(series, latest_date) {
-  season_of <- function(d) as.integer(format(as.Date(d) - 243, "%Y"))
+## Typical seasonal peak of each series (shifted values): the mean of the
+## peaks of the seasons before the one containing latest_date. Seasons follow
+## the app-wide definition for the zone (season_start_year() in
+## R/data_utils.R); with no zone they run September-August. A series with no
+## earlier season gets NA (its level is unknown, so it is matched on growth
+## only).
+calcopycat_level_scales <- function(series, latest_date, seasonality = NULL) {
+  season_of <- if (is.null(seasonality) || !exists("season_start_year", mode = "function")) {
+    function(d) as.integer(format(as.Date(d) - 243, "%Y"))
+  } else {
+    function(d) season_start_year(d, seasonality)
+  }
   current_season <- season_of(latest_date)
   series |>
     filter(!is.na(value)) |>

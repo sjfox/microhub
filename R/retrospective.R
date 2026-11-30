@@ -752,8 +752,14 @@ write_retrospective_run_settings <- function(output_dir, horizon, seasonality, g
   invisible(settings)
 }
 
+#' Season (start year) that a forecast date belongs to: the season of the last
+#' week of training data before it.
+retrospective_reference_season <- function(reference_dates, seasonality) {
+  season_start_year(as.Date(reference_dates) - 1, seasonality)
+}
+
 #' Record the forecast safeguards a comparison ran with (growth cap on/off and
-#' the "Use data starting from" date) in retrospective_run_settings.csv, so a
+#' the seasons left out of training) in retrospective_run_settings.csv, so a
 #' reopened comparison can show them and is never extended under different
 #' settings. Fields are replaced if already present.
 write_retrospective_safeguards <- function(output_dir, safeguards) {
@@ -763,27 +769,42 @@ write_retrospective_safeguards <- function(output_dir, safeguards) {
   } else {
     tibble::tibble(field = character(), value = character())
   }
-  start <- safeguards$data_start_date
+  excluded <- sort(unique(as.integer(safeguards$excluded_seasons)))
   new_rows <- tibble::tibble(
-    field = c("growth_cap", "data_start_date"),
-    value = c(as.character(isTRUE(safeguards$growth_cap)),
-              if (length(start) == 1 && !is.na(start)) format(as.Date(start), "%Y-%m-%d") else NA_character_)
+    field = c("growth_cap", "excluded_seasons"),
+    value = c(as.character(isTRUE(safeguards$growth_cap)), paste(excluded, collapse = ";"))
   )
-  out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% new_rows$field), new_rows)
+  # data_start_date was briefly recorded before season removal replaced it.
+  out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% c(new_rows$field, "data_start_date")), new_rows)
   readr::write_csv(out, path, na = "")
   invisible(out)
 }
 
 #' Safeguards recorded with a saved comparison. Comparisons saved before these
-#' were recorded had no growth cap and used all data, so that is the default.
+#' were recorded had no growth cap and used every season, so that is the
+#' default. `data_start_date` is read only from comparisons saved while that
+#' setting existed (November 2026 development builds).
 read_retrospective_safeguards <- function(run_settings) {
+  excluded <- as.character(retrospective_null_coalesce(run_settings$excluded_seasons, ""))
+  excluded <- if (is.na(excluded) || !nzchar(excluded)) integer() else
+    sort(as.integer(strsplit(excluded, ";", fixed = TRUE)[[1]]))
   start <- retrospective_null_coalesce(run_settings$data_start_date, NA)
   start <- if (length(start) == 1 && !is.na(start) && nzchar(as.character(start))) as.Date(as.character(start)) else as.Date(NA)
   list(
     growth_cap = identical(toupper(as.character(retrospective_null_coalesce(run_settings$growth_cap, "FALSE"))), "TRUE"),
+    excluded_seasons = excluded,
     data_start_date = start,
     recorded = !is.null(run_settings$growth_cap)
   )
+}
+
+#' Whether a saved comparison's safeguards match the current settings, so it
+#' can be extended rather than rerun.
+retrospective_safeguards_match <- function(saved, current) {
+  if (is.null(saved)) return(TRUE)
+  identical(isTRUE(saved$growth_cap), isTRUE(current$growth_cap)) &&
+    identical(sort(as.integer(saved$excluded_seasons)), sort(as.integer(current$excluded_seasons))) &&
+    (length(saved$data_start_date) == 0 || is.na(saved$data_start_date))
 }
 
 #' Read a field/value metadata CSV (as written by
@@ -2393,6 +2414,7 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
           resp_week_range = params$resp_week_range,
           share_groups = params$share_groups,
           level_matching = isTRUE(params$level_matching),
+          seasonality = seasonality,
           data_type = data_type
         )
       }
@@ -2523,7 +2545,8 @@ run_retrospective_forecasts_single <- function(data,
                                         write_zip = TRUE,
                                         neighbor_graph = NULL,
                                         season_groups = NULL,
-                                        data_type = "count") {
+                                        data_type = "count",
+                                        excluded_seasons = NULL) {
   legacy_model_selection <- is.null(run_configs)
   if (is.null(auto_ensemble)) {
     auto_ensemble <- legacy_model_selection
@@ -2534,6 +2557,17 @@ run_retrospective_forecasts_single <- function(data,
     dplyr::arrange(date)
   reference_dates <- sort(as.Date(reference_dates))
   horizon <- as.integer(horizon)
+
+  # Seasons left out of training (R/data_utils.R remove_seasons()): forecast
+  # dates inside them are skipped, since that season's data are not trusted.
+  excluded_seasons <- as.integer(excluded_seasons)
+  if (length(excluded_seasons) > 0 && length(reference_dates) > 0) {
+    in_excluded <- retrospective_reference_season(reference_dates, seasonality) %in% excluded_seasons
+    if (all(in_excluded)) {
+      stop("Every selected forecast date falls in a season left out of training.", call. = FALSE)
+    }
+    reference_dates <- reference_dates[!in_excluded]
+  }
 
   if (length(reference_dates) == 0) {
     stop("Select at least one retrospective reference week.")
@@ -2600,6 +2634,9 @@ run_retrospective_forecasts_single <- function(data,
 
     train_data <- data |>
       dplyr::filter(date < reference_date)
+    if (length(excluded_seasons) > 0) {
+      train_data <- remove_seasons(train_data, excluded_seasons, seasonality)
+    }
     weekly_results <- list()
 
     for (config_index in seq_len(nrow(run_configs))) {
@@ -2856,7 +2893,8 @@ run_retrospective_forecasts <- function(data,
                                         neighbor_graph = NULL,
                                         season_groups = NULL,
                                         data_type = "count",
-                                        run_name = NULL) {
+                                        run_name = NULL,
+                                        excluded_seasons = NULL) {
   # Saved before any group-splitting, alongside the source data, so a loaded run
   # carries the graph it was actually fit with.
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
@@ -2926,7 +2964,8 @@ run_retrospective_forecasts <- function(data,
       runners = runners,
       progress_callback = progress_callback,
       write_zip = TRUE,
-      data_type = data_type
+      data_type = data_type,
+      excluded_seasons = excluded_seasons
     ))
   }
 
@@ -3026,7 +3065,8 @@ run_retrospective_forecasts <- function(data,
         runners = runners,
         progress_callback = group_progress,
         write_zip = FALSE,
-        data_type = group_data_type_value
+        data_type = group_data_type_value,
+        excluded_seasons = excluded_seasons
       ),
       error = function(e) {
         retrospective_group_failure_result(
@@ -3519,7 +3559,8 @@ add_retrospective_run_configs <- function(existing_result,
                                           progress_callback = NULL,
                                           neighbor_graph = NULL,
                                           season_groups = NULL,
-                                          data_type = "count") {
+                                          data_type = "count",
+                                          excluded_seasons = NULL) {
   has_population <- "population" %in% names(data)
   run_configs <- retrospective_validate_run_configs(run_configs, has_population = has_population)
 
@@ -3582,7 +3623,8 @@ add_retrospective_run_configs <- function(existing_result,
       group_data_type = group_data_type,
       neighbor_graph = neighbor_graph,
       season_groups = season_groups,
-      data_type = data_type
+      data_type = data_type,
+      excluded_seasons = excluded_seasons
     )
 
     new_forecasts <- new_run$forecasts

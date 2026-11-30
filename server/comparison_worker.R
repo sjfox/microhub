@@ -29,7 +29,9 @@ tryCatch({
     spec$args$existing_result$safeguards else spec$safeguards
   if (!is.null(safeguards)) {
     write_retrospective_safeguards(result$output_dir, safeguards)
-    result$safeguards <- c(safeguards[c("growth_cap", "data_start_date")], recorded = TRUE)
+    result$safeguards <- list(growth_cap = isTRUE(safeguards$growth_cap),
+      excluded_seasons = sort(as.integer(safeguards$excluded_seasons)),
+      data_start_date = as.Date(NA), recorded = TRUE)
   }
   result$zip_path <- write_retrospective_zip(result$output_dir)
   write_job_file(list(result = result, cancelled = cancelled(), error = NULL), "done.rds")

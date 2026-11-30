@@ -240,6 +240,11 @@ The app has four main sections: **Forecast**, **Compare past performance**, **Re
 
 CSV input requires `date`, `target_group`, and numeric `value` columns; an optional `population` column supports population adjustment. Use the downloaded template for examples. Counts and proportions on a 0–1 scale are supported.
 
+**Advanced settings** on the Forecast page hold two training-data safeguards that also apply to **Compare past performance** and are saved with each comparison:
+
+-   **Seasons to leave out of training** lists every season in your data before the current one. Leave out seasons whose data do not reflect normal patterns, such as the COVID-19 pandemic seasons (**Leave out the COVID-19 pandemic seasons** ticks the seasons starting in 2020 and 2021). Only whole seasons can be left out: earlier seasons are moved up to close the gap, so every model still sees one continuous weekly series, and the latest weeks keep their real dates. Seasons start at MMWR week 31 in northern zones (A–C) and week 5 in southern zones (D–E); the same definition is used by the Seasonal Baseline, flexGBQR and Copycat. When seasons are left out, the Data tab shows the joined training series, and **Things to check** flags any large jump where seasons were joined. At least two seasons and 52 weeks must remain. In comparisons, forecast dates inside a left-out season are skipped.
+-   **Limit implausibly fast growth** (on by default) keeps each non-baseline model's forecast range below the fastest rises seen in your own data.
+
 Model settings in **Research** apply to both individual runs and **Generate forecast**. Changing settings marks existing results outdated; rerun before exporting or combining them. Rerunning an individual model clears its previous ensemble so it can be rebuilt with the new result. A batch ensemble uses only successful members of that batch.
 
 ### Compare past performance

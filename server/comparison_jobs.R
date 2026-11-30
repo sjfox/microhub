@@ -24,21 +24,17 @@ comparison_worker_alive <- function(pid) {
 
 # Safeguards shared with the weekly forecast (Forecast > Advanced settings).
 comparison_safeguards <- reactive({
-  start <- input$data_start_date
   list(
     growth_cap = isTRUE(input_or_default(input$limit_growth, TRUE)),
-    data_start_date = if (length(start) == 1 && !is.na(start)) as.Date(start) else as.Date(NA)
+    excluded_seasons = sort(as.integer(input$excluded_seasons))
   )
 })
-# Each forecast date needs a year of history from the start date.
-comparison_min_reference_date <- reactive({
-  start <- comparison_safeguards()$data_start_date
-  if (is.na(start)) as.Date(-Inf) else start + 364
-})
-apply_comparison_data_start <- function(data) {
-  start <- comparison_safeguards()$data_start_date
-  if (is.na(start) || is.null(data)) return(data)
-  data[as.Date(data$date) >= start, , drop = FALSE]
+# Forecast dates inside a left-out season are skipped (the engine does the
+# same; this keeps the date count and run gate honest).
+drop_excluded_season_dates <- function(dates) {
+  excluded <- comparison_safeguards()$excluded_seasons
+  if (length(excluded) == 0 || length(dates) == 0) return(dates)
+  dates[!retrospective_reference_season(dates, input$retrospective_seasonality) %in% excluded]
 }
 # A comparison is never extended under different safeguards: changing them
 # means the next run starts fresh.
@@ -56,7 +52,8 @@ start_comparison_job <- function() {
     !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
   run_name <- trimws(input_or_default(input$retrospective_run_name, ""))
   if (!nzchar(run_name)) run_name <- tools::file_path_sans_ext(retrospective$upload_name)
-  args <- list(data = apply_comparison_data_start(retrospective$raw_data), reference_dates = selected_retrospective_reference_dates(),
+  args <- list(data = retrospective$raw_data, excluded_seasons = comparison_safeguards()$excluded_seasons,
+    reference_dates = selected_retrospective_reference_dates(),
     horizon = input$retrospective_horizon, seasonality = input$retrospective_seasonality,
     quantiles_needed = rv$quantiles_needed, run_configs = retrospective$configs,
     neighbor_graph = retrospective$neighbor_graph, season_groups = retrospective$season_groups,
@@ -187,10 +184,11 @@ observeEvent(input$retrospective_archive, {
 
 output$comparison_safeguards_ui <- renderUI({
   sg <- comparison_safeguards()
+  zone <- input_or_default(input$retrospective_seasonality, input$seasonality)
   tags$p(class = "plot-helper-text",
     "Uses the Forecast tab's advanced settings: ",
-    if (is.na(sg$data_start_date)) "all uploaded data" else
-      paste0("data from ", format(sg$data_start_date, "%d %b %Y"),
-             " (forecast dates start a year later)"),
+    if (length(sg$excluded_seasons) == 0) "every season used for training" else
+      paste0("seasons left out of training: ", paste(season_label(sg$excluded_seasons, zone), collapse = ", "),
+             " (forecast dates inside them are skipped)"),
     "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off.")
 })

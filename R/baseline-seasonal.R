@@ -15,24 +15,11 @@ fit_process_baseline_seasonal <- function(
     MMWRweek::MMWRweek(as.Date(sprintf("%d-12-28", y)))[["MMWRweek"]]
   }
 
+  # App-wide season definition (season_week_of() in R/data_utils.R): seasons
+  # start at MMWR week 31 in zones A-C and week 5 in zones D-E. The cyclic
+  # smooth below makes the fit nearly independent of where the season starts.
   get_season_week <- function(x, seasonality) {
-    mmwr_df <- MMWRweek::MMWRweek(x)
-    mmwr_year <- mmwr_df[["MMWRyear"]]
-    mmwr_week <- mmwr_df[["MMWRweek"]]
-
-    if (seasonality == "A" |
-        seasonality == "B" |
-        seasonality == "C" ) {
-      season_year <- ifelse(mmwr_week >= 40, mmwr_year, mmwr_year - 1)
-      start_year_weeks <- vapply(season_year, weeks_in_mmwr_year, numeric(1))
-      ifelse(
-        mmwr_week >= 40,
-        mmwr_week - 39,
-        (start_year_weeks - 39) + mmwr_week
-      )
-    } else {
-      mmwr_week
-    }
+    season_week_of(x, seasonality)
   }
 
   fit_one_group <- function(df_group) {
@@ -84,18 +71,7 @@ fit_process_baseline_seasonal <- function(
       dplyr::slice_tail(n = 1) |>
       dplyr::pull(season_week)
 
-    last_mmwr <- MMWRweek::MMWRweek(last_date)
-    last_mmwr_week <- last_mmwr[["MMWRweek"]]
-    last_mmwr_year <- last_mmwr[["MMWRyear"]]
-
-    season_cycle <- if (seasonality == "A" |
-                        seasonality == "B" |
-                        seasonality == "C" ) {
-      season_year <- ifelse(last_mmwr_week >= 40, last_mmwr_year, last_mmwr_year - 1)
-      weeks_in_mmwr_year(season_year)
-    } else {
-      weeks_in_mmwr_year(last_mmwr_year)
-    }
+    season_cycle <- season_length_weeks(season_start_year(last_date, seasonality), seasonality)
 
     future_weeks <- ((last_week + seq_len(fcast_horizon) - 1) %% season_cycle) + 1
     newdata <- tibble(season_week = future_weeks)

@@ -92,7 +92,9 @@ apply_growth_cap <- function(forecast_df, train_df, data_type = "count") {
 
 forecast_warnings <- function(forecasts, data_df, data_type = "count",
                               wide_factor = 10, record_factor = 1.5,
-                              models_factor = 2) {
+                              models_factor = 2, join_factor = 4) {
+  # Read before any dplyr step drops the attribute (R/data_utils.R remove_seasons()).
+  season_joins <- attr(data_df, "season_joins")
   empty <- tibble::tibble(level = character(), model = character(),
                           target_group = character(), message = character())
   if (is.null(forecasts) || nrow(forecasts) == 0 || is.null(data_df) || nrow(data_df) == 0) {
@@ -150,6 +152,17 @@ forecast_warnings <- function(forecasts, data_df, data_type = "count",
       add("note", row$model, row$target_group, sprintf(
         "Part of the forecast range (up to %s) is %.1f times the highest week on record (%s).",
         fmt(row$top), row$top / row$record, fmt(row$record)))
+    }
+  }
+
+  #   season_join    leaving out seasons joined two weeks whose values differ
+  #                  by more than join_factor x the usual week-to-week change
+  if (!is.null(season_joins) && nrow(season_joins) > 0) {
+    big <- season_joins[is.finite(season_joins$ratio) & season_joins$ratio > join_factor, , drop = FALSE]
+    for (i in seq_len(nrow(big))) {
+      add("note", "All models", big$target_group[i], sprintf(
+        "Leaving out seasons joined data at %s with a jump from %s to %s, about %.0f times the usual week-to-week change. This can distort forecasts; check the training series plot on the Data tab.",
+        format(big$join_date[i], "%d %b %Y"), fmt(big$before[i]), fmt(big$after[i]), big$ratio[i]))
     }
   }
 

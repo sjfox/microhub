@@ -1,6 +1,6 @@
 # Shared run provenance: every entry point uses the visible model settings.
 forecast_setting_ids <- c(
-  "forecast_date", "data_to_drop", "data_start_date", "limit_growth", "forecast_output", "country_select", "seasonality",
+  "forecast_date", "data_to_drop", "excluded_seasons", "limit_growth", "forecast_output", "country_select", "seasonality",
   "forecast_horizon", "data_type", "forecast_uncertainty_parameter", "use_population_column",
   "inla_interaction", "inla_seasonal", "recent_weeks_touse", "resp_week_range",
   "copycat_share_groups", "copycat_weight_exponent", "copycat_poisson_noise",
@@ -45,10 +45,10 @@ output$research_freshness_ui <- renderUI(freshness_notice())
 
 output$forecast_setup_summary_ui <- renderUI({
   if (!isTRUE(rv$valid_data)) return(helpText("Upload a CSV or try example data to get started."))
-  tagList(tags$p(paste(length(target_groups()), "target groups ·", input$forecast_horizon, "weeks ahead")),
+  tagList(tags$p(paste(length(target_groups()), "target groups \u00b7", input$forecast_horizon, "weeks ahead")),
     tags$details(tags$summary("Settings used for this forecast"),
       tags$p(paste("INFLAenza:", input$inla_interaction, "/", input$inla_seasonal,
-                   "· population adjustment:", input$use_population_column)),
+                   "\u00b7 population adjustment:", input$use_population_column)),
       tags$p("Model settings in Research apply to both individual and combined runs.")))
 })
 output$forecast_has_results <- reactive(has_forecasts_in_memory(rv))
@@ -61,7 +61,7 @@ output$forecast_result_summary_ui <- renderUI({
     "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models."))
   div(class = "alert alert-success", strong("Combined forecast ready. "),
       paste("Members:", paste(rv$ensemble_members, collapse = ", ")),
-      tags$p(paste("Method:", rv$ensemble_method, "· Forecast date:", get_reference_date_label(rv$ensemble))),
+      tags$p(paste("Method:", rv$ensemble_method, "\u00b7 Forecast date:", get_reference_date_label(rv$ensemble))),
       actionButton("export_forecast_results", "Continue to export", class = "btn-primary"))
 })
 observeEvent(input$view_forecast_results, nav_select("forecast_nav", "results", session = session))
@@ -170,11 +170,74 @@ observeEvent(input$reset_research_settings, {
   showNotification("Model settings reset. Generate forecasts again to apply them.", type = "message")
 })
 
-observeEvent(input$data_start_post_pandemic, {
-  updateDateInput(session, "data_start_date", value = as.Date("2022-01-01"))
+# Seasons that can be left out of training: every season in the data up to
+# the forecast date except the current one (R/data_utils.R).
+removable_training_seasons <- reactive({
+  req(rv$raw_data, input$forecast_date, input$data_to_drop, input$seasonality)
+  available <- get_fcast_data(rv$raw_data, input$forecast_date, input$data_to_drop)
+  req(nrow(available) > 0)
+  seasons <- list_data_seasons(available$date, input$seasonality)
+  seasons[!seasons$current, , drop = FALSE]
 })
-observeEvent(input$data_start_clear, {
-  updateDateInput(session, "data_start_date", value = NA)
+
+observe({
+  seasons <- removable_training_seasons()
+  labels <- paste0(seasons$label, " (", format(seasons$first_date, "%b %Y"), " \u2013 ",
+                   format(seasons$last_date, "%b %Y"),
+                   ifelse(seasons$partial, ", partial data)", ")"))
+  current <- isolate(input$excluded_seasons)
+  updateCheckboxGroupInput(session, "excluded_seasons",
+    choiceNames = as.list(labels), choiceValues = as.list(as.character(seasons$season)),
+    selected = intersect(current, as.character(seasons$season)))
+})
+
+output$excluded_seasons_help_ui <- renderUI({
+  n_out <- length(input$excluded_seasons)
+  tags$p(class = "plot-helper-text",
+    "Leave out whole seasons whose data do not reflect normal patterns, such as the COVID-19 pandemic years. ",
+    "Earlier seasons are moved up so the models still see one continuous weekly series; the latest weeks keep their real dates. ",
+    "The season being forecast is always used.",
+    if (n_out > 0) tags$strong(sprintf(" %d season%s left out.", n_out, if (n_out == 1) "" else "s")))
+})
+
+observeEvent(input$exclude_pandemic_seasons, {
+  seasons <- removable_training_seasons()
+  pick <- as.character(intersect(seasons$season, pandemic_season_years()))
+  if (length(pick) == 0) {
+    showNotification("Your data contain no complete pandemic seasons (2020 or 2021) before the current season.", type = "message")
+  }
+  updateCheckboxGroupInput(session, "excluded_seasons", selected = union(input$excluded_seasons, pick))
+})
+observeEvent(input$exclude_no_seasons, {
+  updateCheckboxGroupInput(session, "excluded_seasons", selected = character(0))
+})
+
+# The series as the models will see it, shown only when seasons are left out.
+output$training_series_ui <- renderUI({
+  req(length(input$excluded_seasons) > 0)
+  card(
+    card_header("Training series after leaving out seasons"),
+    tags$p(class = "plot-helper-text",
+      "Earlier seasons are moved up to close the gap. Dashed lines mark where seasons were joined; a large jump there can distort forecasts."),
+    plotOutput("training_series_plot", height = "300px")
+  )
+})
+output$training_series_plot <- renderPlot({
+  req(length(input$excluded_seasons) > 0)
+  df <- fcast_data()
+  group <- selected_data_target_group()
+  req(group)
+  joins <- attr(df, "season_joins")
+  df <- df[as.character(df$target_group) == group, , drop = FALSE]
+  p <- ggplot2::ggplot(df, ggplot2::aes(date, value)) +
+    ggplot2::geom_line(colour = "#002454") +
+    ggplot2::labs(x = "Model time (earlier seasons moved up)", y = "Value", title = group) +
+    ggplot2::theme_minimal(base_size = 13)
+  if (!is.null(joins) && nrow(joins) > 0) {
+    p <- p + ggplot2::geom_vline(xintercept = unique(joins$model_date[joins$target_group == group]),
+                                 linetype = "dashed", colour = "#B85C00")
+  }
+  p
 })
 
 # Plain-language checks on the current forecasts (R/forecast_checks.R).

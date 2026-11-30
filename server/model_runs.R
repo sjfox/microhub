@@ -479,6 +479,7 @@ run_calcopycat_model <- function(
       resp_week_range = resp_week_range,
       share_groups = isTRUE(share_groups),
       level_matching = isTRUE(level_matching),
+      seasonality = input$seasonality,
       data_type = data_type()
     )
 

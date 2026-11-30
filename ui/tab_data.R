@@ -124,17 +124,16 @@ nav_panel(
           selected = setdiff(run_all_default_model_choices, "ensemble"))
       ),
       tags$details(tags$summary("Advanced settings"),
-      # Blank by default (= use all data). shiny warns that NA is not a date
-      # string, but NA is exactly the blank state wanted here.
-      suppressWarnings(dateInput(
-        "data_start_date",
-        label = "Use data starting from",
-        value = NA
-      )),
-      helpText("Leave blank to use all uploaded data. Set a later date to ignore early years whose reporting differs from today's, for example the COVID-19 pandemic years."),
-      actionLink("data_start_post_pandemic", "Ignore data before 2022 (skip the main COVID-19 pandemic years)"),
-      tags$span(" · "),
-      actionLink("data_start_clear", "Use all data"),
+      # Choices are filled in from the uploaded data (server/workflow.R).
+      checkboxGroupInput(
+        "excluded_seasons",
+        label = "Seasons to leave out of training",
+        choices = character(0)
+      ),
+      uiOutput("excluded_seasons_help_ui"),
+      actionLink("exclude_pandemic_seasons", "Leave out the COVID-19 pandemic seasons"),
+      tags$span(HTML(" &middot; ")),
+      actionLink("exclude_no_seasons", "Use all seasons"),
       tags$hr(),
       checkboxInput("limit_growth", "Limit implausibly fast growth (recommended)", value = TRUE),
       helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in your own data (99th percentile). Baseline models are left unchanged."),
@@ -186,6 +185,7 @@ nav_panel(
         card_header("Uploaded Time Series"),
         plotOutput("uploaded_time_series_plot", height = "380px")
       ),
+      uiOutput("training_series_ui"),
       card(
         card_header("Respiratory Season Comparison"),
         plotOutput("uploaded_resp_season_plot", height = "380px")

@@ -188,3 +188,22 @@ test_that("groups with missing or infinite forecasts are dropped and reported, n
   expect_true(all(res$forecasts$target_group == "A"))
   expect_true(any(grepl("No valid forecast", res$failures$message)))
 })
+
+test_that("Seasonal Baseline follows the current level after a drop in reporting", {
+  dates <- weekly_dates(52 * 6)
+  sw <- season_week_of(dates, "A")
+  shape <- 200 + 150 * sin(2 * pi * (sw - 1) / 52)
+  scale <- ifelse(seq_along(dates) > 52 * 5, 0.1, 1)  # last season reports 10x fewer
+  df <- tibble::tibble(date = dates, target_group = "Overall", value = round(shape * scale))
+  fc <- fit_process_baseline_seasonal(df, 2, c(0.5), "A")
+  last_level <- mean(tail(df$value, 3))
+  expect_true(all(fc$value < 3 * last_level))
+})
+
+test_that("STArima keeps Box-Cox lambda at or above the floor", {
+  skip_if_not_installed("fable")
+  ts <- tsibble::as_tsibble(tibble::tibble(date = weekly_dates(60), target_group = "X",
+                                           value = c(rep(0, 40), 2^(1:20))),
+                            index = date, key = target_group)
+  expect_gte(starima_compute_lambdas(ts)[["X"]], 0.25)
+})

@@ -61,7 +61,15 @@ starima_compute_lambdas <- function(train_tsibble, lambda_data = NULL) {
   lambda_table <- lambda_tsibble |>
     fabletools::features(value, features = guerrero)
 
-  stats::setNames(lambda_table$lambda_guerrero, lambda_table$target_group)
+  # Guerrero's method often picks lambda ~ 0 (a log scale) for series that
+  # start near zero, such as early-season RSV. On that scale the ARIMA trend
+  # and its uncertainty grow exponentially once back-transformed, giving
+  # upper ranges of millions after a jump from single digits. A floor keeps
+  # the transform closer to a square root, which the validation suite showed
+  # is far more stable (see validation/README.md).
+  min_lambda <- getOption("microhub.starima_min_lambda", 0.25)
+  lambdas <- pmin(pmax(lambda_table$lambda_guerrero, min_lambda), 1)
+  stats::setNames(lambdas, lambda_table$target_group)
 }
 
 starima_simulate_one_group <- function(group_train,

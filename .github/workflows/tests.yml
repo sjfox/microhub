@@ -23,6 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check version numbers agree
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then tools/check-version.sh "$GITHUB_REF_NAME"; else tools/check-version.sh; fi
+
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: release
@@ -41,12 +45,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.R_LIBS_USER }}
-          key: r-${{ runner.os }}-${{ hashFiles('R/install-packages.R', '.github/workflows/tests.yml') }}
-          restore-keys: r-${{ runner.os }}-
+          key: r-${{ runner.os }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('R/install-packages.R', '.github/workflows/tests.yml') }}
+          restore-keys: r-${{ runner.os }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-
 
       - name: Install R packages
         run: |
-          options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/latest"), Ncpus = 4)
+          # setup-r (use-public-rspm) already points CRAN at binaries built for
+          # this runner's Ubuntu release; don't hard-code a release here.
+          options(Ncpus = 4)
           install.packages(c("pak", "testthat", "withr", "zip"))
           pkgs <- c("dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "tibble", "stringr", "arrow",
                     "ggplot2", "scales", "cowplot", "gridExtra", "ggtext",

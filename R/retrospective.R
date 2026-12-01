@@ -739,13 +739,14 @@ load_retrospective_neighbor_graph <- function(source_dir) {
 #' validated against anything.
 write_retrospective_run_settings <- function(output_dir, horizon, seasonality, group_col, data_type = "count", run_name = NULL) {
   settings <- tibble::tibble(
-    field = c("horizon", "seasonality", "group_col", "data_type", "run_name"),
+    field = c("horizon", "seasonality", "group_col", "data_type", "run_name", "microhub_version"),
     value = c(
       as.character(horizon),
       retrospective_null_coalesce(seasonality, NA_character_),
       retrospective_null_coalesce(group_col, NA_character_),
       retrospective_null_coalesce(data_type, "count"),
-      retrospective_null_coalesce(run_name, "")
+      retrospective_null_coalesce(run_name, ""),
+      if (exists("MICROHUB_VERSION")) MICROHUB_VERSION else NA_character_
     )
   )
   readr::write_csv(settings, file.path(output_dir, "retrospective_run_settings.csv"))

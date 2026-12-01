@@ -15,6 +15,7 @@ suppressPackageStartupMessages({
   library(shiny)
 })
 
+source(test_path("../../R/version.R"))
 source(test_path("../../R/utils.R"))
 source(test_path("../../R/data_utils.R"))
 source(test_path("../../R/modal_registry.R"))

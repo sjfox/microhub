@@ -39,6 +39,7 @@ library(shinyFiles)
 
 # Source R scripts =============================================================
 
+source("R/version.R")
 source("R/baseline-regular.R")
 source("R/baseline-seasonal.R")
 source("R/STArima.R")
@@ -125,7 +126,9 @@ ui <- page_navbar(
       source("ui/tab_development.R", local = TRUE)$value
     )
   ),
-  source("ui/tab_home.R", local = TRUE)$value
+  source("ui/tab_home.R", local = TRUE)$value,
+  nav_spacer(),
+  nav_item(tags$span(class = "app-version", title = "MicroHub version", paste0("v", MICROHUB_VERSION)))
 )
 
 # Define server ================================================================

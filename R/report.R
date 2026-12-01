@@ -1063,7 +1063,7 @@ build_forecast_report <- function(country, raw_data, ensemble, forecast_date,
   gen <- generated %||% paste0(.date_compact(Sys.Date(), L), ", ", format(Sys.time(), "%H:%M"))
   list(country = country, forecast_date = fd, target_end_date = min(ens$date), generated = gen,
        latest_week = latest_raw,
-       L = L, footer_left = sprintf("MicroHub  ·  %s  ·  %s %s", country, L$footer_issued, .date_long(fd, L)),
+       L = L, footer_left = sprintf("MicroHub%s  ·  %s  ·  %s %s", if (exists("MICROHUB_VERSION")) paste0(" v", MICROHUB_VERSION) else "", country, L$footer_issued, .date_long(fd, L)),
        config = config, data_handling = data_handling, config_all = dplyr::bind_rows(config, data_handling),
        groups = group_objs)
 }

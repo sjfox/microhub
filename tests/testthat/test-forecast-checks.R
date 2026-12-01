@@ -65,3 +65,15 @@ test_that("forecast warnings flag wide ranges, stale data and disagreement", {
   stale <- forecast_warnings(mk("M1", 100, 150, ref = last + 35), hist)
   expect_true(any(grepl("weeks before the forecast date", stale$message)))
 })
+
+test_that("a latest week far below the previous weeks is flagged as possibly incomplete", {
+  d <- seq(as.Date("2026-01-03"), by = "week", length.out = 10)
+  data_df <- tibble::tibble(date = d, target_group = "Overall", value = c(rep(400, 9), 60))
+  fc <- tibble::tibble(model = "Ensemble", reference_date = max(d) + 7, horizon = 0,
+                       target_group = "Overall", output_type = "quantile",
+                       output_type_id = c("0.025", "0.5", "0.975"), value = c(40, 60, 90))
+  w <- forecast_warnings(fc, data_df)
+  expect_true(any(grepl("still being reported", w$message)))
+  data_df$value[10] <- 380
+  expect_false(any(grepl("still being reported", forecast_warnings(fc, data_df)$message)))
+})

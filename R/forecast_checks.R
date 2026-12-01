@@ -89,6 +89,7 @@ apply_growth_cap <- function(forecast_df, train_df, data_type = "count") {
 #   wide_upper     upper 97.5% bound at the last week is > 10x the recent level
 #   above_record   a forecast value is > 1.5x the highest week on record
 #   models_differ  two models' central forecasts for the last week differ > 2x
+#   incomplete_last the latest week is < half the average of the 3 before it
 
 forecast_warnings <- function(forecasts, data_df, data_type = "count",
                               wide_factor = 10, record_factor = 1.5,
@@ -138,6 +139,23 @@ forecast_warnings <- function(forecasts, data_df, data_type = "count",
     add("warning", "All models", stale$target_group[i], sprintf(
       "The latest data are from %s, %d weeks before the forecast date, so every forecast has to bridge that gap. Check the forecast date or upload newer data.",
       format(stale$last_date[i], "%d %b %Y"), as.integer(round(stale$gap[i]))))
+  }
+
+  #   incomplete_last  the latest week is far below the weeks before it,
+  #                    which is what a week still being reported looks like
+  recent <- data_df |>
+    dplyr::filter(!is.na(value)) |>
+    dplyr::arrange(target_group, date) |>
+    dplyr::group_by(target_group) |>
+    dplyr::summarise(last_value = dplyr::last(value),
+                     prior_mean = if (dplyr::n() >= 4) mean(utils::tail(value, 4)[1:3]) else NA_real_,
+                     .groups = "drop") |>
+    dplyr::filter(is.finite(prior_mean), prior_mean >= floor_value,
+                  last_value < 0.5 * prior_mean)
+  for (i in seq_len(nrow(recent))) {
+    add("warning", "All models", recent$target_group[i], sprintf(
+      "The latest week (%s) is less than half of the three weeks before it (average %s). If that week is still being reported, set \"Exclude recent incomplete weeks\" to 1 week and generate the forecast again.",
+      fmt(recent$last_value[i]), fmt(recent$prior_mean[i])))
   }
 
   for (i in seq_len(nrow(summary))) {

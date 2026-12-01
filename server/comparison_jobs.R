@@ -26,7 +26,8 @@ comparison_worker_alive <- function(pid) {
 comparison_safeguards <- reactive({
   list(
     growth_cap = isTRUE(input_or_default(input$limit_growth, TRUE)),
-    excluded_seasons = sort(as.integer(input$excluded_seasons))
+    excluded_seasons = sort(as.integer(input$excluded_seasons)),
+    data_to_drop = get_weeks_to_drop(input_or_default(input$retrospective_data_to_drop, "0 weeks"))
   )
 })
 # Forecast dates inside a left-out season are skipped (the engine does the
@@ -58,7 +59,8 @@ start_comparison_job <- function() {
     quantiles_needed = rv$quantiles_needed, run_configs = retrospective$configs,
     neighbor_graph = retrospective$neighbor_graph, season_groups = retrospective$season_groups,
     group_col = retrospective_group_col_name, group_seasonality = current_retrospective_group_seasonality(),
-    group_data_type = current_retrospective_group_data_type(), data_type = retrospective_data_type())
+    group_data_type = current_retrospective_group_data_type(), data_type = retrospective_data_type(),
+    data_to_drop = comparison_safeguards()$data_to_drop)
   if (incremental) {
     args$existing_result <- retrospective$result
   } else {

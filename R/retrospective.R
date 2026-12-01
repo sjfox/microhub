@@ -3597,7 +3597,8 @@ add_retrospective_run_configs <- function(existing_result,
                                           neighbor_graph = NULL,
                                           season_groups = NULL,
                                           data_type = "count",
-                                          excluded_seasons = NULL) {
+                                          excluded_seasons = NULL,
+                                          data_to_drop = 0L) {
   has_population <- "population" %in% names(data)
   run_configs <- retrospective_validate_run_configs(run_configs, has_population = has_population)
 
@@ -3661,7 +3662,8 @@ add_retrospective_run_configs <- function(existing_result,
       neighbor_graph = neighbor_graph,
       season_groups = season_groups,
       data_type = data_type,
-      excluded_seasons = excluded_seasons
+      excluded_seasons = excluded_seasons,
+      data_to_drop = data_to_drop
     )
 
     new_forecasts <- new_run$forecasts

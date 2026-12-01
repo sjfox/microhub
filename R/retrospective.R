@@ -2209,6 +2209,11 @@ score_retrospective_forecasts <- function(formatted_forecasts,
     )
   }
 
+  # Never let a single missing/infinite forecast or observation abort scoring
+  # of the whole comparison (hubEvals refuses non-finite values).
+  formatted_forecasts <- formatted_forecasts[is.finite(as.numeric(formatted_forecasts$value)), , drop = FALSE]
+  actual_data <- actual_data[is.finite(as.numeric(actual_data$value)), , drop = FALSE]
+
   hub_inputs <- retrospective_hubevals_inputs(formatted_forecasts, actual_data)
   model_out_tbl <- hub_inputs$model_out_tbl
   oracle_output <- hub_inputs$oracle_output
@@ -2681,6 +2686,14 @@ run_retrospective_forecasts_single <- function(data,
             seasonality = seasonality,
             params = params
           )
+          # Drop groups with missing/infinite values before anything else, so
+          # the growth cap can't turn an invalid forecast into a plausible one.
+          checked <- drop_invalid_forecast_groups(raw_forecast)
+          if (nrow(checked$data) == 0) {
+            stop("produced no valid forecast values (missing or infinite) for any group; ",
+                 "the data may be too short or all zeros.", call. = FALSE)
+          }
+          raw_forecast <- checked$data
           # Same safeguard as the weekly forecast's "Limit implausibly fast
           # growth" setting (R/forecast_checks.R); baselines stay untouched.
           if (isTRUE(getOption("microhub.growth_cap", TRUE)) && !startsWith(model_id, "baseline")) {
@@ -2694,13 +2707,23 @@ run_retrospective_forecasts_single <- function(data,
             data_type = data_type
           )
 
-          list(ok = TRUE, data = formatted, message = "")
+          list(ok = TRUE, data = formatted, dropped = checked$dropped, message = "")
         },
         error = function(e) {
           list(ok = FALSE, data = NULL, message = conditionMessage(e))
         }
       )
 
+      if (isTRUE(result$ok) && length(result$dropped) > 0) {
+        failure_rows[[length(failure_rows) + 1]] <- tibble::tibble(
+          reference_date = reference_date,
+          run_id = run_id,
+          model_id = model_id,
+          model = run_label,
+          message = paste0("No valid forecast (missing or infinite values) for: ",
+                           paste(result$dropped, collapse = ", "))
+        )
+      }
       if (isTRUE(result$ok)) {
         weekly_results[[run_id]] <- result$data
         success_rows[[length(success_rows) + 1]] <- tibble::tibble(

@@ -164,3 +164,27 @@ test_that("STArima fills a few missing weeks instead of failing", {
   expect_equal(sort(unique(out$horizon)), 1:2)
   expect_true(all(is.finite(out$value)))
 })
+
+# Invalid forecast values -------------------------------------------------------------
+
+test_that("groups with missing or infinite forecasts are dropped and reported, not fatal", {
+  fc <- tibble::tibble(horizon = 1, target_group = c("A", "A", "B", "B"), output_type = "quantile",
+                       output_type_id = rep(c("0.5", "0.9"), 2), value = c(1, 2, NA, Inf))
+  out <- drop_invalid_forecast_groups(fc)
+  expect_equal(out$dropped, "B")
+  expect_equal(unique(out$data$target_group), "A")
+
+  d <- weekly_dates(60)
+  data <- dplyr::bind_rows(tibble::tibble(date = d, target_group = "A", value = 10),
+                           tibble::tibble(date = d, target_group = "B", value = 10))
+  runners <- list(fake = list(label = "Fake", run = function(train_data, horizon, quantiles_needed, seasonality, ...) {
+    tidyr::expand_grid(horizon = seq_len(horizon), target_group = c("A", "B"),
+                       output_type_id = as.character(quantiles_needed)) |>
+      dplyr::mutate(output_type = "quantile", value = ifelse(target_group == "B", Inf, 10))
+  }))
+  res <- run_retrospective_forecasts(data = data, reference_dates = d[50], models = "fake", horizon = 2,
+                                     seasonality = "A", quantiles_needed = c(0.25, 0.5, 0.75),
+                                     output_dir = withr::local_tempdir(), runners = runners)
+  expect_true(all(res$forecasts$target_group == "A"))
+  expect_true(any(grepl("No valid forecast", res$failures$message)))
+})

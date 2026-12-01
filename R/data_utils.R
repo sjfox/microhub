@@ -158,6 +158,21 @@ align_group_end_dates <- function(df, max_lag_weeks = 4L) {
   df |> dplyr::filter(as.Date(date) <= common_end)
 }
 
+## A model can return missing or infinite values for a group whose series is
+## too short or all zeros. Drop those groups (all of their rows) instead of
+## letting them break plots, ensembles and scoring; report which were dropped.
+drop_invalid_forecast_groups <- function(forecast_df) {
+  if (is.null(forecast_df) || nrow(forecast_df) == 0) {
+    return(list(data = forecast_df, dropped = character()))
+  }
+  bad <- unique(as.character(forecast_df$target_group[!is.finite(as.numeric(forecast_df$value))]))
+  if (length(bad) == 0) return(list(data = forecast_df, dropped = character()))
+  list(
+    data = forecast_df[!as.character(forecast_df$target_group) %in% bad, , drop = FALSE],
+    dropped = bad
+  )
+}
+
 get_fcast_data <- function(df,
                            forecast_date,
                            data_to_drop,
@@ -551,6 +566,17 @@ format_forecasts <- function(forecast_df,
 
   ## Optional safeguard: cap implausibly fast growth (R/forecast_checks.R).
   ## data_df is the training data the model saw, so its last week anchors k.
+  checked <- drop_invalid_forecast_groups(forecast_df)
+  if (length(checked$dropped) > 0) {
+    warning(
+      model_name, " could not produce a valid forecast for: ",
+      paste(checked$dropped, collapse = ", "),
+      " (the data may be too short or all zeros). These groups are left out.",
+      call. = FALSE
+    )
+  }
+  forecast_df <- checked$data
+
   if (isTRUE(growth_cap)) {
     forecast_df <- apply_growth_cap(forecast_df, data_df, data_type)
   }

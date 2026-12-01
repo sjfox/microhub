@@ -58,8 +58,8 @@ install_r_packages() {
       "mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "zip",
       "later", "shinyFiles", "arrow", "hubEnsembles", "hubEvals",
       "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts",
-      "cmu-delphi/epiprocess@main",
-      "reichlab/simplets"
+      "cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f",
+      "reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283"
     ), ask = FALSE, upgrade = FALSE)
   '
 

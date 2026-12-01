@@ -43,5 +43,6 @@ install.packages(
   dep = TRUE
 )
 
-install_github_package("cmu-delphi/epiprocess@main")
-install_github_package("reichlab/simplets")
+# GitHub packages are pinned to tested commits; update deliberately and rerun tests.
+install_github_package("cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f")
+install_github_package("reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283")

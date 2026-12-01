@@ -89,6 +89,13 @@ fit_process_copycat <- function(df,
 
   # Helper function to create seasonal trajectory splines
   get_seasonal_spline_vals <- function(season_weeks, value, points_per_knot = 5) {
+    ok <- !is.na(season_weeks)
+    season_weeks <- season_weeks[ok]
+    value <- value[ok]
+    if (length(season_weeks) < 4) {
+      return(tibble(weeks = season_weeks, pred = rep(0, length(season_weeks)),
+                    pred_se = rep(0, length(season_weeks))))
+    }
     padding <- 5
     new_value <- c(
       rep(head(value, 1), padding),
@@ -111,10 +118,13 @@ fit_process_copycat <- function(df,
       data = df
     )
 
+    # predict() on the full grid keeps one prediction per row even when the
+    # fit dropped incomplete rows (fitted.values would then be shorter).
+    pr <- predict(mod, newdata = df, se.fit = TRUE)
     tibble(
       weeks = new_season_weeks,
-      pred = mod$fitted.values,
-      pred_se = as.numeric(predict(mod, se = TRUE)$se.fit)
+      pred = as.numeric(pr$fit),
+      pred_se = as.numeric(pr$se.fit)
     ) |>
       filter(weeks %in% season_weeks) #|>
       # ggplot(aes(weeks, pred)) + geom_line() +
@@ -318,6 +328,12 @@ copycat_fxn <- function(
     ## trajectories (lowest weight = lowest matching error). Inf (default)
     ## keeps every trajectory that passed the overlap filter above.
     traj_temp <- traj_temp |> slice_head(n = max(1, floor(max_matches)))
+  }
+
+  traj_temp <- traj_temp |> filter(is.finite(weight)) |> mutate(weight = pmax(weight, 1e-12))
+  if (nrow(traj_temp) == 0) {
+    stop("Spline Copycat needs at least one earlier season with enough weeks of data ",
+         "to compare against. This dataset does not have one yet.", call. = FALSE)
   }
 
   traj_temp |>

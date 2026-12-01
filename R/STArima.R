@@ -26,10 +26,25 @@ starima_require_fable <- function() {
 }
 
 starima_as_tsibble <- function(data) {
+  # fable's STL and ARIMA refuse series with missing weeks (they return a NULL
+  # model, which later surfaces as a confusing "object 'lambda' not found" or
+  # "invalid first argument" error). Fill missing weeks by linear
+  # interpolation within each group so a few missed reports don't stop the
+  # model; dates outside a group's observed range are not added.
   data |>
-    dplyr::mutate(date = as.Date(date)) |>
+    dplyr::mutate(date = as.Date(date), value = as.numeric(value)) |>
     dplyr::arrange(target_group, date) |>
-    dplyr::mutate(value = as.numeric(value)) |>
+    dplyr::group_by(target_group) |>
+    dplyr::group_modify(function(g, key) {
+      all_dates <- seq(min(g$date), max(g$date), by = "week")
+      if (length(all_dates) == nrow(g) && all(g$date == all_dates)) return(g)
+      ok <- !is.na(g$value)
+      tibble::tibble(
+        date = all_dates,
+        value = stats::approx(as.numeric(g$date[ok]), g$value[ok], xout = as.numeric(all_dates), rule = 2)$y
+      )
+    }) |>
+    dplyr::ungroup() |>
     tsibble::as_tsibble(
       index = date,
       key = target_group
@@ -89,6 +104,10 @@ starima_simulate_one_group <- function(group_train,
 
   group_fit <- group_train |>
     fabletools::model(m = spec)
+  if (inherits(group_fit$m[[1]]$fit, "null_mdl")) {
+    stop("STArima could not fit a model for ", group_train$target_group[[1]],
+         " (the series may be too short or constant).", call. = FALSE)
+  }
 
   group_fit |>
     fabletools::generate(h = h, times = n_sims, bootstrap = TRUE) |>

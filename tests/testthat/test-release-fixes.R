@@ -150,3 +150,17 @@ test_that("FourCAT horizons follow the target date, one week after the last obse
   expect_equal(med$horizon, 1:3)
   expect_equal(med$value, c(100, 101, 102))
 })
+
+# STArima with missing weeks -------------------------------------------------------
+
+test_that("STArima fills a few missing weeks instead of failing", {
+  skip_if_not_installed("fable")
+  d <- weekly_dates(170)
+  set.seed(3)
+  df <- tibble::tibble(date = d, target_group = "X",
+                       value = round(100 + 60 * sin(2 * pi * seq_along(d) / 52) + rnorm(170, 0, 5)))
+  df <- df[-c(60, 61, 120), ]
+  out <- suppressWarnings(fit_process_starima(df, 2, c(0.1, 0.5, 0.9), n_sim = 100L))
+  expect_equal(sort(unique(out$horizon)), 1:2)
+  expect_true(all(is.finite(out$value)))
+})

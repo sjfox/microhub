@@ -469,8 +469,10 @@ summarize_quantiles_inla <- function(pred_samples, agg_samps=NULL, q=c(0.025, 0.
     unnest(predicted) |>
     group_by(date, target_group, horizon) |>
     summarize(
-      mean=mean(predicted),
-      qs=list(value=quantile(predicted, probs=q)),
+      # A group that stopped reporting long before the others can get some
+      # undefined posterior samples; summarise the defined ones.
+      mean=mean(predicted, na.rm=TRUE),
+      qs=list(value=quantile(predicted, probs=q, na.rm=TRUE)),
       .groups="drop"
     ) |>
     unnest_wider(qs) |>

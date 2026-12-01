@@ -207,3 +207,13 @@ test_that("STArima keeps Box-Cox lambda at or above the floor", {
                             index = date, key = target_group)
   expect_gte(starima_compute_lambdas(ts)[["X"]], 0.25)
 })
+
+test_that("Seasonal Baseline skips a group it cannot fit instead of failing all groups", {
+  d <- weekly_dates(160)
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = d, target_group = "Good", value = round(100 + 50 * sin(seq_along(d) / 8))),
+    tibble::tibble(date = d, target_group = "Zeros", value = 0)
+  )
+  out <- fit_process_baseline_seasonal(df, 2, c(0.5), "A")
+  expect_true("Good" %in% out$target_group)
+})

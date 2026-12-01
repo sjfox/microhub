@@ -157,10 +157,12 @@ fit_process_baseline_seasonal <- function(
       select(horizon, target_group, output_type, output_type_id, value)
   }
 
+  # One group that can't be fit (e.g. an all-zero series) shouldn't stop the
+  # forecast for every other group; it is simply left out.
   results <- df |>
     mutate(date = as.Date(date)) |>
     group_split(target_group) |>
-    purrr::map_dfr(fit_one_group)
+    purrr::map_dfr(function(g) tryCatch(fit_one_group(g), error = function(e) NULL))
 
   if (nrow(results) == 0) {
     stop(

@@ -20,6 +20,7 @@
     -   [Ensemble](#ensemble)
     -   [Downloading Results](#downloading-results)
     -   [Retrospective Forecasts](#retrospective-forecasts)
+-   [For developers](#for-developers)
 -   [Model Descriptions](#model-descriptions)
 -   [Acknowledgements](#acknowledgements)
 -   [Contact](#contact)
@@ -237,6 +238,9 @@ The app has four main sections: **Forecast**, **Compare past performance**, **Re
 3. Select **Generate forecast**. The standard model set is preselected; **Customize models** lets you choose a subset. Experimental models are available only in Research.
 4. Review **Results**. A median ensemble is built automatically when at least two non-baseline models succeed. Its actual members are listed, and the forecast selector lets you inspect individual models. **Customize combined forecast** provides alternative ensemble methods, membership, and outside-model uploads.
 5. Open **Export** for forecast data and the PDF report. CSV is the default. Additional formats, packaging, and plot collections are under **More export options**. Reports support English, Spanish, and Portuguese.
+6. To submit to a forecast hub, choose **More export options → Forecast hub submission files (.zip)**, enter your team name and the hub's target name (for example `wk inc flu hosp`). The zip holds one file per model named `<reference_date>-<team>-<model>.csv`, with the hubverse columns (`reference_date`, `target`, `horizon`, `location`, `target_end_date`, `output_type`, `output_type_id`, `value`) and only horizons 0 and later. Each target group becomes the `location`, so name your target groups with the hub's location codes.
+
+**Things to check** on the Results page lists plain-language warnings, for example when the latest week looks incomplete (less than half of the weeks before it), when data are stale, or when models disagree strongly. Nothing is changed automatically.
 
 CSV input requires `date`, `target_group`, and numeric `value` columns; an optional `population` column supports population adjustment. Use the downloaded template for examples. Counts and proportions on a 0–1 scale are supported.
 
@@ -249,7 +253,7 @@ Model settings in **Research** apply to both individual runs and **Generate fore
 
 ### Compare past performance
 
-The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose first/last forecast dates and weeks ahead, then select **Compare models**. Standard comparisons use one default configuration per model, include Regular Baseline as the reference, and automatically build a median ensemble when possible.
+The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose first/last forecast dates, weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays), then select **Compare models**. Standard comparisons use one default configuration per model, include Regular Baseline as the reference, and automatically build a median ensemble when possible.
 
 Comparisons run in a separate R process so the app remains usable. **Stop after current fit** finishes the active model fit and keeps completed forecasts. A stopped run is incomplete; saving it preserves those partial results. Running it again starts a complete comparison. Configuration controls are locked while a comparison runs.
 
@@ -262,6 +266,15 @@ The initial score table shows relative WIS, 95% interval coverage, and evaluated
 **Research** contains individual model runs, INFLAenza spatial/seasonal uploads, model tuning, benchmarks, and the experimental Spline Copycat (legacy) and FourCAT models. The comparison page's **Research options** additionally exposes parameter combinations, configuration names, grouped datasets, and incremental extension of completed experiments. Standard comparisons do not require these controls.
 
 FourCAT still requires its optional Python environment for source installations; see setup above. Docker and desktop builds install every package the app loads (including shinyFiles, hubEvals, hubEnsembles, arrow and fable/feasts for STArima). The desktop app saves comparison runs to a per-user folder (`tools::R_user_dir("MicroHub", "data")`) rather than inside the application; set `MICROHUB_DATA_DIR` to choose another location.
+
+---
+
+## For developers
+
+-   **Tests:** `Rscript run_tests.R` runs the unit tests and `Rscript tests/workflow-smoke.R` runs the app's main workflow headlessly. Both run on every pull request (`.github/workflows/tests.yml`), and the Docker image is only published when they pass.
+-   **Model validation suite:** `validation/` scores every model on real data before a release. `Rscript validation/fetch_data.R` downloads US hospital admissions for influenza, COVID-19 and RSV (national, states and territories, with the weekly data snapshots published by the CDC forecast hubs) and WHO FluNet/FluID series for 12 countries with different seasonal patterns. `Rscript validation/run_suite.R --workers 28` runs weekly retrospective forecasts for two seasons in parallel (about 1–2 hours on a 32-core machine; rerunning resumes), and `Rscript validation/summarize.R` writes `validation/results/full/report.html` with relative WIS, coverage and pass/fail release checks. See `validation/data/README.md` for sources and caveats.
+-   **Version:** `R/version.R` is the single source of the app version. `tools/check-version.sh` checks that `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` match, and that a release tag equals `v` + that version.
+-   Planning notes and reviews from development are in `dev-notes/`.
 
 ---
 

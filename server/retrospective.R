@@ -1718,7 +1718,7 @@ output$retrospective_ensemble_controls_ui <- renderUI({
       choices = c(
         "Median (per quantile)"         = "median",
         "Mean (per quantile)"           = "mean",
-        "Linear pool (distributional)"  = "linear_pool"
+        "Blend distributions (wider ranges)"  = "linear_pool"
       ),
       selected = selected_method,
       inline = TRUE

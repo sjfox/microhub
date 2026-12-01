@@ -16,10 +16,10 @@ nav_panel(
         selectizeInput(
           "forecast_uncertainty_parameter",
           label = tagList(
-            "Forecast Uncertainty Parameter",
+            "How quickly can trends change?",
             modal_info_link("modal_forecast_uncertainty")
           ),
-          choices = c("Default" = "default", "Smaller" = "small", "Tiny" = "tiny")
+          choices = c("Flexible (default)" = "default", "Moderate" = "small", "Steady" = "tiny")
         ),
         selectizeInput(
           "inla_interaction",

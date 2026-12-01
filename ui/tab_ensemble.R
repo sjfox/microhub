@@ -25,16 +25,16 @@ tags$details(tags$summary("Customize combined forecast"),
           "ensemble_method",
           "How should member forecasts be combined?",
           choices = c(
-            "Median (per quantile)"    = "median",
-            "Mean (per quantile)"      = "mean",
-            "Linear pool (distributional)" = "linear_pool"
+            "Median (robust, recommended)" = "median",
+            "Average"                      = "mean",
+            "Blend distributions (wider ranges)" = "linear_pool"
           ),
           selected = "median"
         ),
         helpText(
-          "Median/Mean combine models one quantile at a time. Linear pool instead ",
-          "mixes each model's full predictive distribution before re-reading off the ",
-          "same quantiles — often a more principled way to combine forecasts."
+          "Median and Average combine the models' forecasts point by point; Median is ",
+          "least affected by one unusual model. Blend distributions mixes the models' ",
+          "full forecast ranges, which usually gives wider ranges when models disagree."
         )
       ),
       control_section(

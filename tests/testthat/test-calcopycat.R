@@ -135,6 +135,17 @@ test_that("short (one prior season) data still runs; no-history data fails clear
                "no historical analogs")
 })
 
+test_that("a group without analogs is left out, not fatal for the other groups", {
+  df <- dplyr::bind_rows(
+    calcopycat_seasonal_df(groups = c("A", "B")),
+    flat_series("New", as.Date("2024-03-02"), 1, value = 10)
+  )
+  out <- fit_process_calcopycat(df, 2, c(0.1, 0.5, 0.9), nsamps = 200)
+  expect_setequal(unique(out$target_group), c("A", "B"))
+  expect_true(all(is.finite(out$value)))
+  expect_named(skipped_groups(out), "New")
+})
+
 # Gaps ==========================================================================
 
 test_that("missing weeks become explicit NA rows with NA growth", {

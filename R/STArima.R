@@ -51,6 +51,9 @@ starima_as_tsibble <- function(data) {
     )
 }
 
+# Used when Guerrero's method cannot estimate a group's lambda.
+STARIMA_FALLBACK_LAMBDA <- 0.5
+
 starima_compute_lambdas <- function(train_tsibble, lambda_data = NULL) {
   lambda_tsibble <- if (is.null(lambda_data) || nrow(lambda_data) == 0) {
     train_tsibble
@@ -58,8 +61,24 @@ starima_compute_lambdas <- function(train_tsibble, lambda_data = NULL) {
     starima_as_tsibble(lambda_data)
   }
 
-  lambda_table <- lambda_tsibble |>
-    fabletools::features(value, features = guerrero)
+  # Lambda is chosen for each group on its own. Computed for all groups in one
+  # features() call, a single group that errors stopped STArima for every
+  # group on that date (seen in the validation suite on US RSV as "In index:
+  # N ... object 'lambda' not found", only in long-running R sessions). A
+  # group whose lambda cannot be estimated gets a square-root transform.
+  groups <- unique(lambda_tsibble$target_group)
+  lambda_table <- tibble::tibble(
+    target_group = groups,
+    lambda_guerrero = vapply(groups, function(grp) {
+      tryCatch({
+        out <- lambda_tsibble |>
+          dplyr::filter(target_group == grp) |>
+          fabletools::features(value, features = feasts::guerrero)
+        val <- out$lambda_guerrero[[1]]
+        if (is.finite(val)) val else STARIMA_FALLBACK_LAMBDA
+      }, error = function(e) STARIMA_FALLBACK_LAMBDA)
+    }, numeric(1), USE.NAMES = FALSE)
+  )
 
   # Guerrero's method often picks lambda ~ 0 (a log scale) for series that
   # start near zero, such as early-season RSV. On that scale the ARIMA trend
@@ -72,11 +91,15 @@ starima_compute_lambdas <- function(train_tsibble, lambda_data = NULL) {
   stats::setNames(lambdas, lambda_table$target_group)
 }
 
+# STL needs MORE than two full seasonal periods: with exactly 104 weekly
+# values it fails ("series is not periodic or has less than two periods").
+STARIMA_MIN_STL_WEEKS <- 2L * 52L + 1L
+
 starima_simulate_one_group <- function(group_train,
                                        lambda,
                                        h,
                                        n_sims,
-                                       min_stl_weeks = 104L,
+                                       min_stl_weeks = STARIMA_MIN_STL_WEEKS,
                                        is_proportion = FALSE) {
   group_sd <- stats::sd(group_train$value, na.rm = TRUE)
   if (!is.finite(group_sd) || group_sd == 0) {
@@ -88,38 +111,51 @@ starima_simulate_one_group <- function(group_train,
   }
 
   # `group_train$value` has already been put on the logit scale upstream (in
-  # fit_process_starima()) when is_proportion is TRUE, so the spec below fits
+  # fit_process_starima()) when is_proportion is TRUE, so the specs below fit
   # directly on it -- Box-Cox is skipped entirely rather than layered on top,
   # since Box-Cox has no notion of an upper bound and a proportion series
   # hovering near 1 could otherwise still be simulated above it.
-  spec <- if (isTRUE(is_proportion)) {
-    if (nrow(group_train) >= min_stl_weeks) {
-      decomposition_model(
-        STL(value ~ season(period = 52)),
-        ARIMA(season_adjust)
-      )
-    } else {
-      ARIMA(value)
-    }
-  } else if (nrow(group_train) >= min_stl_weeks) {
-    decomposition_model(
-      STL(box_cox(value, lambda) ~ season(period = 52)),
-      ARIMA(season_adjust)
+  #
+  # Specs are tried in order until one fits and simulates: the seasonal
+  # decomposition (only with enough history), then a plain ARIMA, then a random
+  # walk. Short, gappy or near-zero series (new reporters, early RSV) often
+  # break the first two; the random walk keeps them in the forecast.
+  use_stl <- nrow(group_train) >= max(min_stl_weeks, STARIMA_MIN_STL_WEEKS)
+  specs <- if (isTRUE(is_proportion)) {
+    list(
+      stl = if (use_stl) decomposition_model(STL(value ~ season(period = 52)), ARIMA(season_adjust)),
+      arima = ARIMA(value),
+      rw = RW(value)
     )
   } else {
-    ARIMA(box_cox(value, lambda))
+    list(
+      stl = if (use_stl) decomposition_model(STL(box_cox(value, lambda) ~ season(period = 52)), ARIMA(season_adjust)),
+      arima = ARIMA(box_cox(value, lambda)),
+      rw = RW(box_cox(value, lambda))
+    )
+  }
+  specs <- Filter(Negate(is.null), specs)
+
+  problems <- character()
+  for (nm in names(specs)) {
+    sims <- tryCatch({
+      group_fit <- suppressWarnings(fabletools::model(group_train, m = specs[[nm]]))
+      if (inherits(group_fit$m[[1]]$fit, "null_mdl")) stop("the model could not be fit")
+      out <- group_fit |>
+        fabletools::generate(h = h, times = n_sims, bootstrap = TRUE) |>
+        tibble::as_tibble()
+      if (!any(is.finite(out$.sim))) stop("the simulations were all missing")
+      out
+    }, error = function(e) {
+      problems[[nm]] <<- conditionMessage(e)
+      NULL
+    })
+    if (!is.null(sims)) return(sims)
   }
 
-  group_fit <- group_train |>
-    fabletools::model(m = spec)
-  if (inherits(group_fit$m[[1]]$fit, "null_mdl")) {
-    stop("STArima could not fit a model for ", group_train$target_group[[1]],
-         " (the series may be too short or constant).", call. = FALSE)
-  }
-
-  group_fit |>
-    fabletools::generate(h = h, times = n_sims, bootstrap = TRUE) |>
-    tibble::as_tibble()
+  stop("STArima could not fit a model for ", group_train$target_group[[1]],
+       " with ", nrow(group_train), " weeks of data (", problems[[length(problems)]], ").",
+       call. = FALSE)
 }
 
 starima_quantiles_from_sims <- function(sims, quantiles_needed, last_train_date, is_proportion = FALSE) {
@@ -159,7 +195,7 @@ fit_process_starima <- function(clean_data,
                                 fcast_horizon,
                                 quantiles_needed,
                                 n_sim = 1000L,
-                                min_stl_weeks = 104L,
+                                min_stl_weeks = STARIMA_MIN_STL_WEEKS,
                                 base_seed = 12345L,
                                 origin_date = NULL,
                                 lambda_data = NULL,
@@ -194,30 +230,31 @@ fit_process_starima <- function(clean_data,
   lambdas <- if (is_proportion) NULL else starima_compute_lambdas(train_tsibble, lambda_data = lambda_data)
   last_train_date <- max(clean_data$date, na.rm = TRUE)
 
-  sims <- purrr::map(unique(train_tsibble$target_group), function(grp) {
+  # Each group is fit on its own; one that can't be fit even as a random walk
+  # is left out (and reported) instead of stopping every other group.
+  fit_groups_safely(unique(train_tsibble$target_group), function(grp) {
     group_train <- train_tsibble |>
       dplyr::filter(target_group == grp)
 
-      group_lambda <- if (is_proportion) NA_real_ else lambdas[[grp]]
-      starima_simulate_one_group(
-        group_train = group_train,
-        lambda = group_lambda,
-        h = fcast_horizon,
-        n_sims = n_sim,
-        min_stl_weeks = min_stl_weeks,
-        is_proportion = is_proportion
-      )
-    }) |>
-    dplyr::bind_rows()
+    group_lambda <- if (is_proportion) NA_real_ else lambdas[[grp]]
+    sims <- starima_simulate_one_group(
+      group_train = group_train,
+      lambda = group_lambda,
+      h = fcast_horizon,
+      n_sims = n_sim,
+      min_stl_weeks = min_stl_weeks,
+      is_proportion = is_proportion
+    )
 
-  if (any(is.na(sims$.sim))) {
-    warning("STArima generated NA simulation values; quantiles will ignore them.")
-  }
+    if (any(is.na(sims$.sim))) {
+      warning("STArima generated NA simulation values for ", grp, "; quantiles will ignore them.")
+    }
 
-  starima_quantiles_from_sims(
-    sims = sims,
-    quantiles_needed = quantiles_needed,
-    last_train_date = last_train_date,
-    is_proportion = is_proportion
-  )
+    starima_quantiles_from_sims(
+      sims = sims,
+      quantiles_needed = quantiles_needed,
+      last_train_date = last_train_date,
+      is_proportion = is_proportion
+    )
+  })
 }

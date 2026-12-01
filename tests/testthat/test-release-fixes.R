@@ -247,6 +247,27 @@ test_that("STArima keeps Box-Cox lambda at or above the floor", {
   expect_gte(starima_compute_lambdas(ts)[["X"]], 0.25)
 })
 
+test_that("STArima falls back to a square-root lambda for a group it cannot estimate", {
+  skip_if_not_installed("fable")
+  ts <- tsibble::as_tsibble(tibble::tibble(
+    date = rep(weekly_dates(60), 2),
+    target_group = rep(c("OK", "BAD"), each = 60),
+    value = c(10 + sin(1:60) * 5, rep(NA_real_, 60))
+  ), index = date, key = target_group)
+  lambdas <- starima_compute_lambdas(ts)
+  expect_equal(lambdas[["BAD"]], STARIMA_FALLBACK_LAMBDA)
+  expect_true(is.finite(lambdas[["OK"]]))
+})
+
+test_that("Retrospective failure messages name the functions an error came from", {
+  inner <- function() stop("object 'lambda' not found")
+  e <- tryCatch(purrr::map(1:2, function(i) if (i == 2) inner()), error = identity)
+  msg <- retrospective_error_message(e)
+  expect_match(msg, "object 'lambda' not found", fixed = TRUE)
+  expect_match(msg, "raised in:.*inner\\(\\)")
+  expect_equal(retrospective_error_message(simpleError("plain")), "plain")
+})
+
 test_that("Seasonal Baseline skips a group it cannot fit instead of failing all groups", {
   d <- weekly_dates(160)
   df <- dplyr::bind_rows(
@@ -255,4 +276,89 @@ test_that("Seasonal Baseline skips a group it cannot fit instead of failing all 
   )
   out <- fit_process_baseline_seasonal(df, 2, c(0.5), "A")
   expect_true("Good" %in% out$target_group)
+})
+
+# One location a model can't handle no longer stops every location -------------
+# (validation suite, Dec 2026: STArima and Copycat failed for all 53 US
+# locations on some RSV dates because one location was too short.)
+
+test_that("fit_groups_safely leaves out failing groups and records why", {
+  out <- fit_groups_safely(c("A", "B", "C"), function(g) {
+    if (g == "B") stop("needs more data")
+    tibble::tibble(target_group = g, value = 1)
+  })
+  expect_equal(out$target_group, c("A", "C"))
+  expect_equal(skipped_groups(out), c(B = "needs more data"))
+  expect_error(fit_groups_safely(c("A", "B"), function(g) stop("nope ", g)), "nope A")
+})
+
+test_that("drop_invalid_forecast_groups reports skipped and invalid groups with reasons", {
+  fc <- tibble::tibble(target_group = c("A", "B"), value = c(1, Inf))
+  attr(fc, "skipped_groups") <- c(C = "too short")
+  checked <- drop_invalid_forecast_groups(fc)
+  expect_equal(checked$data$target_group, "A")
+  expect_setequal(checked$dropped, c("B", "C"))
+  expect_match(describe_skipped_groups(checked$reasons), "C \\(too short\\)")
+  expect_match(describe_skipped_groups(checked$reasons), "B \\(missing or infinite values\\)")
+})
+
+test_that("STArima handles exactly 104 weeks and very short series", {
+  set.seed(1)
+  long <- tibble::tibble(date = weekly_dates(104), target_group = "Two years",
+                         value = round(50 + 40 * sin(2 * pi * seq_len(104) / 52) + rnorm(104, sd = 3)))
+  short <- tibble::tibble(date = weekly_dates(3), target_group = "New", value = c(0, 0, 1))
+  fc <- fit_process_starima(dplyr::bind_rows(long, short), fcast_horizon = 4,
+                            quantiles_needed = c(0.025, 0.5, 0.975), n_sim = 100)
+  expect_setequal(unique(fc$target_group), c("Two years", "New"))
+  expect_true(all(is.finite(fc$value)))
+  expect_length(skipped_groups(fc), 0)
+})
+
+test_that("baselines skip groups with under 2 observed weeks and ignore missing weeks", {
+  skip_if_not_installed("simplets")
+  suppressPackageStartupMessages(library(simplets))
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = weekly_dates(20), target_group = "Gappy",
+                   value = c(5:14, rep(NA, 6), 20:23)),
+    tibble::tibble(date = weekly_dates(1), target_group = "New", value = 3)
+  )
+  for (w in list(NULL, 8)) {
+    fc <- fit_process_baseline_flat(df, 4, c(0.1, 0.5, 0.9), window_size = w)
+    expect_equal(unique(fc$target_group), "Gappy")
+    expect_true(all(is.finite(fc$value)))
+    expect_equal(fc$value[fc$output_type_id == "0.5"], rep(23, 4))
+    expect_match(skipped_groups(fc)[["New"]], "at least 2 weeks")
+  }
+})
+
+test_that("Seasonal Baseline reports the groups it leaves out", {
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = weekly_dates(160), target_group = "Fine", value = rpois(160, 50)),
+    tibble::tibble(date = weekly_dates(6), target_group = "Short", value = 1:6)
+  )
+  fc <- fit_process_baseline_seasonal(df, 3, c(0.1, 0.5, 0.9), "A")
+  expect_equal(unique(fc$target_group), "Fine")
+  expect_match(skipped_groups(fc)[["Short"]], "needs at least 10 weeks")
+})
+
+test_that("INFLAenza gives a group that stopped reporting early its own offset", {
+  # R/inla.R can't be source()d without INLA; evaluate just prep_data_inla().
+  skip_if_not_installed("forcats")
+  suppressPackageStartupMessages(library(forcats))
+  source(test_path("../../R/validate_season_groups.R"))
+  for (e in as.list(parse(test_path("../../R/inla.R")))) {
+    if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("prep_data_inla"))) {
+      eval(e, envir = globalenv())
+    }
+  }
+  d <- weekly_dates(12)
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = d, target_group = "A", value = 10, offset = 100),
+    tibble::tibble(date = head(d, 8), target_group = "Stopped", value = 5, offset = 50)
+  )
+  prepped <- suppressMessages(prep_data_inla(df, weeks_ahead = 2))
+  future <- prepped[is.na(prepped$value), ]
+  expect_equal(nrow(future), 4)
+  expect_false(anyNA(future$offset))
+  expect_equal(future$offset[future$target_group == "Stopped"], c(50, 50))
 })

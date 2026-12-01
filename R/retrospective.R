@@ -28,6 +28,24 @@ retrospective_null_coalesce <- function(x, y) {
   if (is.null(x)) y else x
 }
 
+# A model error's message, plus the functions it was raised in. Errors from
+# purrr/dplyr arrive as "In index: N. Caused by error: ..." with no hint of
+# where they happened; the function names make such failures traceable.
+retrospective_error_message <- function(e) {
+  msg <- conditionMessage(e)
+  calls <- character()
+  cnd <- e
+  for (i in 1:5) {
+    if (is.null(cnd)) break
+    cl <- conditionCall(cnd)
+    if (is.call(cl) && is.symbol(cl[[1]])) calls <- c(calls, as.character(cl[[1]]))
+    cnd <- cnd$parent
+  }
+  calls <- unique(calls)
+  if (length(calls) == 0) return(msg)
+  paste0(msg, "\n(raised in: ", paste0(calls, "()", collapse = " > "), ")")
+}
+
 retrospective_parameter_specs <- function(has_population = FALSE) {
   list(
     baseline_regular = list(),
@@ -2657,10 +2675,11 @@ run_retrospective_forecasts_single <- function(data,
             data_type = data_type
           )
 
-          list(ok = TRUE, data = formatted, dropped = checked$dropped, message = "")
+          list(ok = TRUE, data = formatted, dropped = checked$dropped,
+               reasons = checked$reasons, message = "")
         },
         error = function(e) {
-          list(ok = FALSE, data = NULL, message = conditionMessage(e))
+          list(ok = FALSE, data = NULL, message = retrospective_error_message(e))
         }
       )
 
@@ -2670,8 +2689,8 @@ run_retrospective_forecasts_single <- function(data,
           run_id = run_id,
           model_id = model_id,
           model = run_label,
-          message = paste0("No valid forecast (missing or infinite values) for: ",
-                           paste(result$dropped, collapse = ", "))
+          message = paste0("No valid forecast for: ",
+                           describe_skipped_groups(result$reasons))
         )
       }
       if (isTRUE(result$ok)) {
@@ -3081,7 +3100,7 @@ run_retrospective_forecasts <- function(data,
       error = function(e) {
         retrospective_group_failure_result(
           group_value = group_value,
-          error_message = conditionMessage(e),
+          error_message = retrospective_error_message(e),
           run_configs = run_configs,
           ensemble_models = ensemble_models,
           ensemble_method = ensemble_method

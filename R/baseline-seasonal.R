@@ -55,11 +55,11 @@ fit_process_baseline_seasonal <- function(
       )
 
     if (nrow(train_df) < 10 || dplyr::n_distinct(train_df$season_week) < 5) {
-      return(NULL)
+      stop("needs at least 10 weeks of data covering 5 or more different weeks of the season",
+           call. = FALSE)
     }
 
     k_basis <- min(20, dplyr::n_distinct(train_df$season_week) - 1)
-    if (k_basis < 4) return(NULL)
 
     s <- mgcv::s
     # Cyclic smooths join the cycle at the knot ends. Without explicit knots
@@ -167,22 +167,21 @@ fit_process_baseline_seasonal <- function(
       select(horizon, target_group, output_type, output_type_id, value)
   }
 
-  # One group that can't be fit (e.g. an all-zero series) shouldn't stop the
-  # forecast for every other group; it is simply left out.
-  results <- df |>
-    mutate(date = as.Date(date)) |>
-    group_split(target_group) |>
-    purrr::map_dfr(function(g) tryCatch(fit_one_group(g), error = function(e) NULL))
+  # One group that can't be fit (too short, or an all-zero series) shouldn't
+  # stop the forecast for every other group; it is left out and reported.
+  df <- df |> mutate(date = as.Date(date))
+  results <- tryCatch(
+    fit_groups_safely(sort(unique(as.character(df$target_group))), function(grp) {
+      fit_one_group(df |> filter(target_group == grp))
+    }),
+    error = function(e) {
+      stop("The Seasonal Baseline could not be fit for any group: ", conditionMessage(e),
+           call. = FALSE)
+    }
+  )
 
-  if (nrow(results) == 0) {
-    stop(
-      "The Seasonal Baseline needs at least 10 weeks of data covering 5 or more ",
-      "different weeks of the season for a group. None of the groups had enough data.",
-      call. = FALSE
-    )
-  }
-
-  results |>
+  skipped <- skipped_groups(results)
+  out <- results |>
     mutate(output_type_id = as.character(output_type_id)) |>
     dplyr::select(
       horizon,
@@ -191,4 +190,6 @@ fit_process_baseline_seasonal <- function(
       output_type_id,
       value
     )
+  if (length(skipped) > 0) attr(out, "skipped_groups") <- skipped
+  out
 }

@@ -138,9 +138,13 @@ prep_data_inla <- function(df, weeks_ahead, group_levels=NULL, season_groups=NUL
 
   # for forecasts, assume the offset is to be the most recent offset term for
   # each group. This only matters if the offset changes over time, e.g.
-  # between years:
+  # between years. Each group's OWN latest row: a group that stopped reporting
+  # before the others has no row on the overall latest date, and taking the
+  # offset from that date left it NA, so all its forecasts were NA.
   group_pred_offset <- ret |>
-    slice_max(date) |>
+    group_by(target_group) |>
+    slice_max(date, n = 1, with_ties = FALSE) |>
+    ungroup() |>
     distinct(target_group, offset)
 
   pred_df <- left_join(

@@ -5,7 +5,7 @@ install.packages(c("dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "
 install.packages(c("ggplot2", "scales", "cowplot", "gridExtra", "ggtext"))
 
 # Shiny ========================================================================
-install.packages(c("shiny", "shinyjs", "bslib", "DT", "markdown", "shinyFiles"))
+install.packages(c("shiny", "shinyjs", "bslib", "DT", "markdown", "shinyFiles", "zip"))
 
 # Forecasting ==================================================================
 install.packages(c("mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "hubEvals", "hubEnsembles", "sn", "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts"))

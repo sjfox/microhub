@@ -510,11 +510,14 @@ fit_process_inla <- function(
   seasonal <- match.arg(seasonal, INLA_SEASONAL_CHOICES)
   hyper_epwk <- list(prec=list(prior="pc.prec", param=c(1, 0.01)))
 
+  # The AR(1) precision must be named `prec` (or `theta1`). The former name
+  # `theta` is silently ignored by INLA, which fell back to its loggamma
+  # default, so the uncertainty setting previously had no effect at all.
   hyper_wk <- switch(
     forecast_uncertainty,
-    "default" = list(theta = list(prior = "pc.prec", param = c(1, 0.01))),
-    "small" = list(theta = list(prior = "pc.prec", param = c(0.2, 0.01))),
-    "tiny" = list(theta = list(prior = "pc.prec", param = c(0.05, 0.01))),
+    "default" = list(prec = list(prior = "pc.prec", param = c(1, 0.01))),
+    "small" = list(prec = list(prior = "pc.prec", param = c(0.2, 0.01))),
+    "tiny" = list(prec = list(prior = "pc.prec", param = c(0.05, 0.01))),
     stop("Invalid selection for forecast_uncertainty_parameter")
   )
 

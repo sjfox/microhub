@@ -137,6 +137,27 @@ get_weeks_to_drop <- function(data_to_drop){
   )
 }
 
+## Most models forecast forward from each group's own last week, while the
+## reference date and horizons are set from the latest week overall. When a
+## group is a week or two behind (common for small jurisdictions), its
+## forecasts would be labelled with the wrong target weeks. Trim every group
+## back to the latest week that all groups have, as long as the lag is short.
+## Groups that stopped reporting long ago (> max_lag_weeks) are left alone.
+align_group_end_dates <- function(df, max_lag_weeks = 4L) {
+  if (nrow(df) == 0 || !"target_group" %in% names(df)) return(df)
+  ends <- df |>
+    dplyr::filter(!is.na(value)) |>
+    dplyr::group_by(target_group) |>
+    dplyr::summarise(last_date = max(as.Date(date)), .groups = "drop")
+  if (nrow(ends) < 2) return(df)
+  latest <- max(ends$last_date)
+  lag_weeks <- as.numeric(latest - ends$last_date) / 7
+  recent <- ends$last_date[lag_weeks <= max_lag_weeks]
+  common_end <- min(recent)
+  if (common_end >= latest) return(df)
+  df |> dplyr::filter(as.Date(date) <= common_end)
+}
+
 get_fcast_data <- function(df,
                            forecast_date,
                            data_to_drop,
@@ -164,7 +185,8 @@ get_fcast_data <- function(df,
 
   df <- df |>
     dplyr::filter(!(date %in% dates_to_remove)) |>
-    arrange(date)
+    arrange(date) |>
+    align_group_end_dates()
 
   ## Optionally leave whole seasons out of training (e.g. pandemic years),
   ## closing the gap so models see one continuous weekly series.

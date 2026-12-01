@@ -61,11 +61,8 @@ write_forecast_exports_by_model <- function(df, output_zip, format, reference_da
     write_forecast_export(model_df, paths[[i]], format)
   }
 
-  oldwd <- getwd()
-  on.exit(setwd(oldwd), add = TRUE)
-  setwd(temp_dir)
-  zip_status <- utils::zip(zipfile = output_zip, files = file_names)
-  if (!identical(zip_status, 0L)) {
+  zip::zip(zipfile = output_zip, files = file_names, root = temp_dir, mode = "mirror")
+  if (!file.exists(output_zip)) {
     stop("Failed to create model forecast zip file.", call. = FALSE)
   }
 

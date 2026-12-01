@@ -2487,15 +2487,19 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
 write_retrospective_zip <- function(output_dir) {
   output_dir <- normalizePath(output_dir, mustWork = TRUE)
   zip_path <- paste0(output_dir, ".zip")
-  old_wd <- getwd()
-  on.exit(setwd(old_wd), add = TRUE)
 
   dir.create(dirname(zip_path), recursive = TRUE, showWarnings = FALSE)
   if (file.exists(zip_path)) {
     unlink(zip_path)
   }
-  setwd(output_dir)
-  utils::zip(zipfile = zip_path, files = list.files(".", recursive = TRUE), flags = "-q")
+  # zip::zip needs no external `zip` program (often missing on Windows) and
+  # does not change the working directory of a running Shiny session.
+  zip::zip(
+    zipfile = zip_path,
+    files = list.files(output_dir, recursive = TRUE),
+    root = output_dir,
+    mode = "mirror"
+  )
   zip_path
 }
 
@@ -2546,7 +2550,9 @@ run_retrospective_forecasts_single <- function(data,
                                         neighbor_graph = NULL,
                                         season_groups = NULL,
                                         data_type = "count",
-                                        excluded_seasons = NULL) {
+                                        excluded_seasons = NULL,
+                                        data_to_drop = 0L,
+                                        training_data_fn = NULL) {
   legacy_model_selection <- is.null(run_configs)
   if (is.null(auto_ensemble)) {
     auto_ensemble <- legacy_model_selection
@@ -2632,8 +2638,24 @@ run_retrospective_forecasts_single <- function(data,
       progress_callback(reference_date_index, length(reference_dates), reference_date)
     }
 
-    train_data <- data |>
-      dplyr::filter(date < reference_date)
+    # Training data as it would have been available in real time:
+    # either a data snapshot ("vintage") supplied by training_data_fn, or the
+    # final data cut at the reference date. data_to_drop then removes the most
+    # recent weeks, exactly like the weekly forecast's "Data to drop" setting.
+    train_data <- if (is.function(training_data_fn)) {
+      training_data_fn(reference_date) |>
+        dplyr::mutate(date = as.Date(date)) |>
+        dplyr::filter(date < reference_date)
+    } else {
+      data |>
+        dplyr::filter(date < reference_date)
+    }
+    n_drop <- suppressWarnings(as.integer(data_to_drop))
+    if (length(n_drop) == 1 && !is.na(n_drop) && n_drop > 0) {
+      drop_dates <- sort(unique(train_data$date), decreasing = TRUE)[seq_len(n_drop)]
+      train_data <- dplyr::filter(train_data, !(date %in% drop_dates))
+    }
+    train_data <- align_group_end_dates(train_data)
     if (length(excluded_seasons) > 0) {
       train_data <- remove_seasons(train_data, excluded_seasons, seasonality)
     }
@@ -2894,7 +2916,9 @@ run_retrospective_forecasts <- function(data,
                                         season_groups = NULL,
                                         data_type = "count",
                                         run_name = NULL,
-                                        excluded_seasons = NULL) {
+                                        excluded_seasons = NULL,
+                                        data_to_drop = 0L,
+                                        training_data_fn = NULL) {
   # Saved before any group-splitting, alongside the source data, so a loaded run
   # carries the graph it was actually fit with.
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
@@ -2965,7 +2989,9 @@ run_retrospective_forecasts <- function(data,
       progress_callback = progress_callback,
       write_zip = TRUE,
       data_type = data_type,
-      excluded_seasons = excluded_seasons
+      excluded_seasons = excluded_seasons,
+      data_to_drop = data_to_drop,
+      training_data_fn = training_data_fn
     ))
   }
 
@@ -3066,7 +3092,17 @@ run_retrospective_forecasts <- function(data,
         progress_callback = group_progress,
         write_zip = FALSE,
         data_type = group_data_type_value,
-        excluded_seasons = excluded_seasons
+        excluded_seasons = excluded_seasons,
+        data_to_drop = data_to_drop,
+        training_data_fn = if (is.function(training_data_fn)) {
+          local({
+            gv <- group_value
+            function(ref) {
+              snap <- training_data_fn(ref)
+              if (group_col %in% names(snap)) snap[snap[[group_col]] == gv, , drop = FALSE] else snap
+            }
+          })
+        } else NULL
       ),
       error = function(e) {
         retrospective_group_failure_result(

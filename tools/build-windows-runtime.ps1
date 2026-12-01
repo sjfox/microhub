@@ -103,7 +103,7 @@ pak::pkg_install(c(
   'dplyr', 'readr', 'lubridate', 'tidyr', 'purrr', 'forcats', 'tibble',
   'stringr', 'ggplot2', 'cowplot', 'scales', 'gridExtra', 'ggtext',
   'shiny', 'shinyjs', 'bslib', 'DT', 'markdown', 'sn',
-  'mgcv', 'gam', 'MMWRweek', 'lightgbm', 'slider', 'scoringutils',
+  'mgcv', 'gam', 'MMWRweek', 'lightgbm', 'slider', 'scoringutils', 'zip',
   'later', 'shinyFiles', 'arrow', 'hubEnsembles', 'hubEvals',
   'reticulate', 'ps', 'tsibble', 'fable', 'fabletools', 'feasts',
   'cmu-delphi/epiprocess@main',
@@ -176,7 +176,7 @@ function Test-Runtime($rHome, $pythonDir) {
 
   $code = @'
 pkgs <- c('shiny', 'later', 'dplyr', 'ggplot2', 'DT', 'bslib', 'shinyjs',
-          'mgcv', 'gam', 'lightgbm', 'slider', 'scoringutils', 'MMWRweek',
+          'mgcv', 'gam', 'lightgbm', 'slider', 'scoringutils', 'MMWRweek', 'zip',
           'epiprocess', 'simplets', 'fmesher', 'INLA',
           'shinyFiles', 'arrow', 'hubEnsembles', 'hubEvals', 'reticulate',
           'ps', 'tsibble', 'fable', 'fabletools', 'feasts')

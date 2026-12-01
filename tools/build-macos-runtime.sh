@@ -55,7 +55,7 @@ install_r_packages() {
       "dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "tibble",
       "stringr", "ggplot2", "cowplot", "scales", "gridExtra", "ggtext",
       "shiny", "shinyjs", "bslib", "DT", "markdown", "sn",
-      "mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils",
+      "mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "zip",
       "later", "shinyFiles", "arrow", "hubEnsembles", "hubEvals",
       "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts",
       "cmu-delphi/epiprocess@main",
@@ -292,7 +292,7 @@ verify() {
   RETICULATE_PYTHON="$PREFIX/python/bin/python3" \
   "$r_bin" --no-save --no-restore --no-echo -e '
     pkgs <- c("shiny", "later", "dplyr", "ggplot2", "DT", "bslib", "shinyjs",
-              "mgcv", "gam", "lightgbm", "slider", "scoringutils", "MMWRweek",
+              "mgcv", "gam", "lightgbm", "slider", "scoringutils", "MMWRweek", "zip",
               "epiprocess", "simplets", "fmesher", "INLA",
               "shinyFiles", "arrow", "hubEnsembles", "hubEvals", "reticulate",
               "ps", "tsibble", "fable", "fabletools", "feasts")

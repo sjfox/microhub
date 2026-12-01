@@ -6,9 +6,22 @@ fit_process_baseline_seasonal <- function(
   quantiles_needed,
   seasonality,
   n_sim = 10000,
-  data_type = "count"
+  data_type = "count",
+  seed = 1L
 ) {
   df <- clean_data
+  # Reproducible draws without disturbing the caller's random state.
+  if (!is.null(seed)) {
+    old_seed <- if (exists(".Random.seed", envir = globalenv())) get(".Random.seed", envir = globalenv()) else NULL
+    on.exit({
+      if (is.null(old_seed)) {
+        if (exists(".Random.seed", envir = globalenv())) rm(".Random.seed", envir = globalenv())
+      } else {
+        assign(".Random.seed", old_seed, envir = globalenv())
+      }
+    }, add = TRUE)
+    set.seed(seed)
+  }
   is_proportion <- identical(data_type, "proportion")
 
   weeks_in_mmwr_year <- function(y) {
@@ -42,6 +55,12 @@ fit_process_baseline_seasonal <- function(
     if (k_basis < 4) return(NULL)
 
     s <- mgcv::s
+    # Cyclic smooths join the cycle at the knot ends. Without explicit knots
+    # mgcv uses the min/max observed week, which forces week 1 to equal the
+    # LAST week (a 51-week cycle). Place the ends half a week outside the
+    # season so the last week flows into week 1 of the next season.
+    cycle_len <- max(52L, max(train_df$season_week, na.rm = TRUE))
+    cc_knots <- list(season_week = c(0.5, cycle_len + 0.5))
     model <- if (is_proportion) {
       # Native beta-regression GAM: fit the raw proportion directly as a
       # Beta-distributed response with a logit link on its mean, instead of
@@ -54,6 +73,7 @@ fit_process_baseline_seasonal <- function(
       mgcv::gam(
         value ~ s(season_week, bs = "cc", k = k_basis),
         data = train_df,
+        knots = cc_knots,
         family = mgcv::betar(link = "logit"),
         method = "REML"
       )
@@ -61,6 +81,7 @@ fit_process_baseline_seasonal <- function(
       mgcv::gam(
         gam_y ~ s(season_week, bs = "cc", k = k_basis),
         data = train_df,
+        knots = cc_knots,
         method = "REML"
       )
     }
@@ -120,10 +141,20 @@ fit_process_baseline_seasonal <- function(
       select(horizon, target_group, output_type, output_type_id, value)
   }
 
-  df |>
+  results <- df |>
     mutate(date = as.Date(date)) |>
     group_split(target_group) |>
-    purrr::map_dfr(fit_one_group) |>
+    purrr::map_dfr(fit_one_group)
+
+  if (nrow(results) == 0) {
+    stop(
+      "The Seasonal Baseline needs at least 10 weeks of data covering 5 or more ",
+      "different weeks of the season for a group. None of the groups had enough data.",
+      call. = FALSE
+    )
+  }
+
+  results |>
     mutate(output_type_id = as.character(output_type_id)) |>
     dplyr::select(
       horizon,

@@ -47,7 +47,6 @@ run_all_model_choices <- c(
   "flexGBQR" = "newgbqr",
   "STArima" = "starima",
   "Ensemble" = "ensemble",
-  "Spline Copycat (legacy)" = "copycat",
   "FourCAT" = "fourcat"
 )
 

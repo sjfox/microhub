@@ -16,11 +16,6 @@ default_model_settings <- function(has_population = FALSE) {
       interaction = "exchangeable",
       seasonal = "shared"
     ),
-    copycat = list(
-      recent_weeks_touse = 100,
-      resp_week_range = 2,
-      share_groups = TRUE
-    ),
     calcopycat = list(
       recent_weeks_touse = 12,
       resp_week_range = 2,
@@ -105,7 +100,6 @@ clear_default_model_suite_outputs <- function() {
     "baseline_opt_plot_download"
   )
   clear_model_run_output("inla", "inla_plots", "inla_plot_download")
-  clear_model_run_output("copycat", "copycat_plots", "copycat_plot_download")
   clear_model_run_output("newgbqr", "newgbqr_plots", "newgbqr_plot_download")
   clear_model_run_output("starima", "starima_plots", "starima_plot_download")
   clear_model_run_output("calcopycat", "calcopycat_plots", "calcopycat_plot_download")
@@ -371,95 +365,6 @@ run_inla_model <- function(
   })
 }
 
-run_copycat_model <- function(
-  recent_weeks_touse = input_or_default(input$recent_weeks_touse, 100),
-  resp_week_range = input_or_default(input$resp_week_range, 2),
-  share_groups = input_or_default(input$copycat_share_groups, "shared") == "shared",
-  weight_exponent = input_or_default(input$copycat_weight_exponent, 2),
-  add_poisson_noise = input_or_default(input$copycat_poisson_noise, "Yes") == "Yes",
-  points_per_knot = input_or_default(input$copycat_points_per_knot, 5),
-  max_matches = input_or_default(input$copycat_max_matches, NA),
-  noise_dispersion = input_or_default(input$copycat_noise_dispersion, 100),
-  show_progress = TRUE
-) {
-  weight_exponent <- as.integer(round(as.numeric(weight_exponent)))[1]
-  if (is.na(weight_exponent)) weight_exponent <- 2L
-  weight_exponent <- min(max(weight_exponent, 1L), 3L)
-
-  points_per_knot <- as.integer(round(as.numeric(points_per_knot)))[1]
-  if (is.na(points_per_knot)) points_per_knot <- 5L
-  points_per_knot <- min(max(points_per_knot, 3L), 6L)
-
-  ## A blank/invalid field means "use every eligible historical match" --
-  ## the same as this model's long-standing default before the cap was
-  ## user-tunable.
-  max_matches <- suppressWarnings(as.numeric(max_matches))[1]
-  if (is.na(max_matches) || max_matches < 1) {
-    max_matches <- Inf
-  } else {
-    max_matches <- floor(max_matches)
-  }
-
-  req(rv$raw_data)
-  prepare_forecast_run("copycat")
-  with_optional_model_progress("Spline Copycat", show_progress, {
-    model_progress(0.3, "Fitting model...", show_progress)
-
-    results <- fit_process_copycat(
-      df = fcast_data(),
-      fcast_horizon = fcast_horizon(),
-      quantiles_needed = rv$quantiles_needed,
-      recent_weeks_touse = recent_weeks_touse,
-      resp_week_range = resp_week_range,
-      seasonality = input$seasonality,
-      share_groups = isTRUE(share_groups),
-      weight_exponent = weight_exponent,
-      add_poisson_noise = isTRUE(add_poisson_noise),
-      points_per_knot = points_per_knot,
-      max_matches = max_matches,
-      data_type = data_type(),
-      noise_dispersion = noise_dispersion
-    )
-
-    formatted <- format_forecasts(
-      forecast_df = results,
-      model_name = "Spline Copycat",
-      data_df = fcast_data(),
-      data_to_drop = input$data_to_drop,
-      forecast_date = input$forecast_date,
-      forecast_output = input$forecast_output,
-      data_type = data_type(),
-      growth_cap = isTRUE(input$limit_growth)
-    )
-
-    rv$copycat <- formatted
-    model_progress(0.8, "Plotting results...", show_progress)
-
-    plot_grid_obj <- build_model_plot(
-      formatted,
-      "Forecast with the Spline Copycat model."
-    )
-    plot_path <- paste0(
-      session_plot_dir, "/plot-copycat_",
-      get_reference_date_label(formatted),
-      ".png"
-    )
-
-    output$copycat_plots <- renderPlot({
-      save_model_plot_png(plot_path, plot_grid_obj)
-      enable("copycat_plot_download")
-      plot_grid_obj
-    })
-
-    output$copycat_plot_download <- downloadHandler(
-      filename = function() basename(plot_path),
-      content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
-    )
-
-    model_progress(1, "Done", show_progress)
-    invisible(formatted)
-  })
-}
 
 run_calcopycat_model <- function(
   recent_weeks_touse = input_or_default(input$recent_weeks_touse_cal, 12),

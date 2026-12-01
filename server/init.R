@@ -22,7 +22,6 @@ rv <- reactiveValues(
   baseline_opt = NULL,
   inla = NULL,
   valid_pop = NULL,
-  copycat = NULL,
   calcopycat = NULL,
   fourcat = NULL,
   newgbqr = NULL,
@@ -48,8 +47,6 @@ disable("run_baseline_opt")
 disable("run_baseline_seasonal")
 disable("run_inla")
 disable("inla_plot_download")
-disable("run_copycat")
-disable("copycat_plot_download")
 disable("run_calcopycat")
 disable("calcopycat_plot_download")
 disable("run_fourcat")
@@ -91,7 +88,6 @@ has_forecasts_in_memory <- function(rv) {
     has_forecast_rows(rv$baseline_seasonal),
     has_forecast_rows(rv$baseline_opt),
     has_forecast_rows(rv$inla),
-    has_forecast_rows(rv$copycat),
     has_forecast_rows(rv$calcopycat),
     has_forecast_rows(rv$fourcat),
     has_forecast_rows(rv$newgbqr),
@@ -110,7 +106,6 @@ reset_forecast_state <- function(rv, session) {
   rv$baseline_seasonal <- NULL
   rv$baseline_opt <- NULL
   rv$inla <- NULL
-  rv$copycat <- NULL
   rv$calcopycat <- NULL
   rv$fourcat <- NULL
   rv$newgbqr <- NULL
@@ -137,7 +132,6 @@ reset_forecast_state <- function(rv, session) {
   output$baseline_seasonal_plots <- renderPlot(NULL)
   output$baseline_opt_plots <- renderPlot(NULL)
   output$inla_plots <- renderPlot(NULL)
-  output$copycat_plots <- renderPlot(NULL)
   output$calcopycat_plots <- renderPlot(NULL)
   output$fourcat_plots <- renderPlot(NULL)
   output$newgbqr_plots <- renderPlot(NULL)
@@ -148,8 +142,7 @@ reset_forecast_state <- function(rv, session) {
   disable("baseline_seasonal_plot_download")
   disable("baseline_opt_plot_download")
   disable("inla_plot_download")
-  disable("copycat_plot_download")
-  disable("calcopycat_plot_download")
+    disable("calcopycat_plot_download")
   disable("fourcat_plot_download")
   disable("newgbqr_plot_download")
   disable("starima_plot_download")

@@ -126,7 +126,7 @@ load_app_code <- function(root) {
     library(INLA); library(MMWRweek); library(lightgbm); library(slider)
   })
   old <- setwd(root); on.exit(setwd(old))
-  for (f in c("baseline-regular.R", "baseline-seasonal.R", "STArima.R", "inla.R", "copycat.R",
+  for (f in c("baseline-regular.R", "baseline-seasonal.R", "STArima.R", "inla.R",
               "CalCopycat.R", "newGBQR_main_fxns.R", "newGBQR_helper_fxns.R", "parGBQR.R",
               "plot.R", "utils.R", "data_utils.R", "validate_neighbor_graph.R",
               "validate_season_groups.R", "FourCAT.R", "ensemble.R", "forecast_checks.R",

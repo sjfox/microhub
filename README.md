@@ -41,7 +41,7 @@ The dashboard currently includes:
 
 -   Three baseline models: **Regular Baseline**, **Optimal Baseline**, and **Seasonal Baseline**
 -   Four main individual models: **Copycat**, **INFLAenza**, **flexGBQR**, and **STArima**
--   Development models in the **Development** tab: **Spline Copycat (legacy)** and **FourCAT**
+-   Development model in the **Development** tab: **FourCAT**
 -   Ensemble functionality to aggregate forecasts from any combination of individual models
 -   Retrospective forecast runs for evaluating selected models across past reference weeks
 
@@ -115,7 +115,7 @@ Run the `install-packages.R` script located in the `R/` folder. This script inst
 
 ### 5. Development model setup (optional)
 
-The **Development** tab includes experimental models. **Spline Copycat** uses the standard R package setup above and does not require additional installation. **FourCAT** is a development deep learning model that requires Python 3.11 and a one-time environment setup. If you do not intend to run FourCAT, skip this section — all main workflow models will work without it.
+The **Development** tab includes experimental models. **FourCAT** is a development deep learning model that requires Python 3.11 and a one-time environment setup. If you do not intend to run FourCAT, skip this section — all main workflow models will work without it.
 
 #### 5a. Install Python 3.11 for FourCAT
 
@@ -263,7 +263,7 @@ The initial score table shows relative WIS, 95% interval coverage, and evaluated
 
 ### Research and advanced settings
 
-**Research** contains individual model runs, INFLAenza spatial/seasonal uploads, model tuning, benchmarks, and the experimental Spline Copycat (legacy) and FourCAT models. The comparison page's **Research options** additionally exposes parameter combinations, configuration names, grouped datasets, and incremental extension of completed experiments. Standard comparisons do not require these controls.
+**Research** contains individual model runs, INFLAenza spatial/seasonal uploads, model tuning, benchmarks, and the experimental FourCAT model. The comparison page's **Research options** additionally exposes parameter combinations, configuration names, grouped datasets, and incremental extension of completed experiments. Standard comparisons do not require these controls.
 
 FourCAT still requires its optional Python environment for source installations; see setup above. Docker and desktop builds install every package the app loads (including shinyFiles, hubEvals, hubEnsembles, arrow and fable/feasts for STArima). The desktop app saves comparison runs to a per-user folder (`tools::R_user_dir("MicroHub", "data")`) rather than inside the application; set `MICROHUB_DATA_DIR` to choose another location.
 
@@ -294,7 +294,7 @@ A seasonally-adjusted baseline that incorporates historical seasonal patterns to
 
 ### Copycat
 
-A method-of-analogues model. It finds past weeks, at the same time of year in earlier years, whose recent trend matched the last few weeks of your data, and projects what happened next in those weeks as possible futures. Optional settings in Research add matching on season size and change how many recent weeks are matched. (This was the development model "CalCopycat"; the earlier spline-based Copycat is kept in Development as **Spline Copycat (legacy)**.)
+A method-of-analogues model. It finds past weeks, at the same time of year in earlier years, whose recent trend matched the last few weeks of your data, and projects what happened next in those weeks as possible futures. Optional settings in Research add matching on season size and change how many recent weeks are matched. (This was the development model "CalCopycat"; the earlier spline-based Copycat has been removed.)
 
 ### INFLAenza
 

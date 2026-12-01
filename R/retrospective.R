@@ -12,14 +12,13 @@ retrospective_model_choices <- c(
   "Copycat" = "calcopycat",
   "flexGBQR" = "newgbqr",
   "STArima" = "starima",
-  "Spline Copycat (legacy)" = "copycat",
   "FourCAT" = "fourcat"
 )
 
 # CalCopycat is grouped with the other still-maturing models below (it was
 # recently rebuilt around a season-free date-indexed matching engine -- see
 # R/CalCopycat.R).
-retrospective_development_model_choices <- c("copycat", "fourcat")
+retrospective_development_model_choices <- c("fourcat")
 
 retrospective_default_model_choices <- retrospective_model_choices[
   !(retrospective_model_choices %in% retrospective_development_model_choices)
@@ -82,57 +81,6 @@ retrospective_parameter_specs <- function(has_population = FALSE) {
           "exchangeable_main", "iid_main",
           "besagproper"
         )
-      )
-    ),
-    copycat = list(
-      recent_weeks_touse = list(
-        label = "Weeks to use",
-        type = "numeric",
-        default = 100L,
-        min = 3L,
-        max = 100L,
-        step = 1L
-      ),
-      resp_week_range = list(
-        label = "Response week range",
-        type = "numeric",
-        default = 2L,
-        min = 0L,
-        max = 10L,
-        step = 1L
-      ),
-      share_groups = list(
-        label = "Share target groups",
-        type = "logical",
-        default = TRUE
-      ),
-      weight_exponent = list(
-        label = "Weight exponent",
-        type = "numeric",
-        default = 2L,
-        min = 1L,
-        max = 3L,
-        step = 1L
-      ),
-      add_poisson_noise = list(
-        label = "Add Poisson noise",
-        type = "logical",
-        default = TRUE
-      ),
-      points_per_knot = list(
-        label = "Data points per knot",
-        type = "numeric",
-        default = 5L,
-        min = 3L,
-        max = 6L,
-        step = 1L
-      ),
-      max_matches = list(
-        label = "Max historical matches",
-        type = "optional_numeric",
-        default = NA_real_,
-        min = 1L,
-        step = 1L
       )
     ),
     calcopycat = list(
@@ -248,7 +196,7 @@ retrospective_model_label <- function(model_id) {
   # parGBQR is no longer offered (it is flexGBQR's "fast" fitting speed) but
   # saved comparisons may still contain it.
   labels <- c(stats::setNames(names(retrospective_model_choices), retrospective_model_choices),
-              pargbqr = "parGBQR")
+              pargbqr = "parGBQR", copycat = "Spline Copycat (legacy)")
   label <- if (model_id %in% names(labels)) unname(labels[[model_id]]) else NULL
   if (is.null(label) || is.na(label)) model_id else label
 }
@@ -2406,26 +2354,6 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
           neighbor_graph = neighbor_graph,
           seasonal = params$seasonal,
           season_groups = season_groups,
-          data_type = data_type
-        )
-      }
-    ),
-    copycat = list(
-      label = "Spline Copycat",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$copycat, params)
-        fit_process_copycat(
-          df = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          recent_weeks_touse = params$recent_weeks_touse,
-          resp_week_range = params$resp_week_range,
-          seasonality = seasonality,
-          share_groups = params$share_groups,
-          weight_exponent = params$weight_exponent,
-          add_poisson_noise = params$add_poisson_noise,
-          points_per_knot = params$points_per_knot,
-          max_matches = if (is.na(params$max_matches)) Inf else params$max_matches,
           data_type = data_type
         )
       }

@@ -35,26 +35,14 @@ modal_registry <- tibble::tribble(
   "modal_pargbqr_model_type",            "Model Fitting",                   "modal-gbqr-model-type",
   "modal_pargbqr_methodology",           "parGBQR Methodology",             "pargbqr",
   "modal_starima_methodology",           "STArima Methodology",             "starima",
-  "modal_copycat_methodology",           "Spline Copycat Methodology",             "modal-copycat",
-  "modal_copycat_weight_exponent",        "Weight Exponent",                "modal-copycat-weight-exponent",
-  "modal_copycat_poisson_noise",          "Add Poisson Noise",              "modal-copycat-poisson-noise",
-  "modal_copycat_noise_dispersion",       "Noise Dispersion",                "modal-copycat-noise-dispersion",
-  "modal_copycat_points_per_knot",        "Data Points per Knot",           "modal-copycat-points-per-knot",
-  "modal_copycat_max_matches",            "Max Historical Matches",         "modal-copycat-max-matches",
   "modal_calcopycat_methodology",        "Copycat Methodology",          "copycat-cal",
   "modal_recent_weeks",                  "Recent Weeks to Use",             "modal-recent-weeks",
-  "modal_resp_week_range",               "Respiratory Week Range",          "modal-resp-week-range",
   "modal_calcopycat_week_range",          "Respiratory Week Range",         "modal-calcopycat-week-range",
-  "modal_calcopycat_share_groups",       "Group Trajectories",              "modal-copycat-share-groups",
-  "modal_copycat_share_groups",          "Group Trajectories",              "modal-copycat-share-groups"
+  "modal_calcopycat_share_groups",       "Group Trajectories",              "modal-copycat-share-groups"
 )
 
 # Each modal's DOM container id is derived from its (guaranteed-unique) input
-# id rather than hand-typed. This is what lets modal_calcopycat_share_groups
-# and modal_copycat_share_groups safely share one content file: their DOM ids
-# are still distinct (derived from distinct input ids), so the old
-# "-plain" suffix workaround needed to avoid a DOM id collision is no longer
-# needed.
+# id rather than hand-typed, so two modals can safely share one content file.
 modal_registry$dom_id <- paste0("modal-", gsub("_", "-", modal_registry$id))
 modal_registry_find_root <- function(start_dir) {
   current <- normalizePath(start_dir, mustWork = FALSE)

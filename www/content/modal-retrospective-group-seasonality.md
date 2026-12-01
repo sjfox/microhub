@@ -12,6 +12,6 @@ Each value of `retrospective_group` gets its own **Zone** dropdown (A–E) inste
     -   **Zone D** — Southern Hemisphere / tropical summer peak (roughly March–November, often broader/earlier)
     -   **Zone E** — Southern Hemisphere winter peak (roughly May–November)
 
-Getting this exactly right matters less than getting it close: the assigned zone is used by the **Copycat**, **CalCopycat**, **Seasonal Baseline**, **newGBQR**, **parGBQR**, and **FourCAT** models mainly to define the start/end weeks of the season and to line up the current season with comparable historical seasons for that group. (newGBQR and parGBQR also learn peak timing empirically from each group's own uploaded data rather than relying on the zone alone.)
+Getting this exactly right matters less than getting it close: the assigned zone is used by the **Copycat**, **Seasonal Baseline**, **flexGBQR** and **FourCAT** models mainly to define the start/end weeks of the season and to line up the current season with comparable historical seasons for that group. (flexGBQR also learns peak timing empirically from each group's own uploaded data rather than relying on the zone alone.)
 
 Every group defaults to Zone E until you change it — double-check each one before running, especially if your groups span different hemispheres or climates.

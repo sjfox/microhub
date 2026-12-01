@@ -20,3 +20,13 @@ data/sirsea2*
 **/__pycache__/
 *.Rproj
 *.log
+# Not needed at runtime
+dev-notes/
+validation/
+tests/
+src-tauri/
+desktop-ui/
+node_modules/
+"old INLA/"
+"Claude outputs/"
+.github/

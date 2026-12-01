@@ -189,15 +189,32 @@ test_that("groups with missing or infinite forecasts are dropped and reported, n
   expect_true(any(grepl("No valid forecast", res$failures$message)))
 })
 
-test_that("Seasonal Baseline follows the current level after a drop in reporting", {
+test_that("Seasonal Baseline is a typical-year forecast by default and can follow the current level", {
   dates <- weekly_dates(52 * 6)
   sw <- season_week_of(dates, "A")
   shape <- 200 + 150 * sin(2 * pi * (sw - 1) / 52)
   scale <- ifelse(seq_along(dates) > 52 * 5, 0.1, 1)  # last season reports 10x fewer
   df <- tibble::tibble(date = dates, target_group = "Overall", value = round(shape * scale))
-  fc <- fit_process_baseline_seasonal(df, 2, c(0.5), "A")
   last_level <- mean(tail(df$value, 3))
-  expect_true(all(fc$value < 3 * last_level))
+
+  typical <- fit_process_baseline_seasonal(df, 2, c(0.5), "A")
+  expect_true(all(typical$value > 3 * last_level))
+
+  anchored <- fit_process_baseline_seasonal(df, 2, c(0.5), "A", anchor = TRUE)
+  expect_true(all(anchored$value < 3 * last_level))
+})
+
+test_that("Compare past performance passes the Seasonal Baseline's level setting through", {
+  expect_false(retrospective_default_settings()$baseline_seasonal$follow_current_level)
+  runner <- retrospective_model_runners(retrospective_default_settings())$baseline_seasonal$run
+  dates <- weekly_dates(52 * 6)
+  sw <- season_week_of(dates, "A")
+  scale <- ifelse(seq_along(dates) > 52 * 5, 0.1, 1)
+  df <- tibble::tibble(date = dates, target_group = "Overall",
+                       value = round((200 + 150 * sin(2 * pi * (sw - 1) / 52)) * scale))
+  off <- runner(df, 2, c(0.5), "A")
+  on <- runner(df, 2, c(0.5), "A", params = list(follow_current_level = TRUE))
+  expect_true(all(on$value < off$value / 3))
 })
 
 test_that("STArima keeps Box-Cox lambda at or above the floor", {

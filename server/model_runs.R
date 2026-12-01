@@ -178,7 +178,8 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
       fcast_horizon = fcast_horizon(),
       quantiles_needed = rv$quantiles_needed,
       seasonality = input$seasonality,
-      data_type = data_type()
+      data_type = data_type(),
+      anchor = isTRUE(input$seasonal_follow_level)
     )
 
     formatted <- format_forecasts(

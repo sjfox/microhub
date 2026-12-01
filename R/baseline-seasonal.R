@@ -8,7 +8,9 @@ fit_process_baseline_seasonal <- function(
   n_sim = 10000,
   data_type = "count",
   seed = 1L,
-  anchor = getOption("microhub.seasonal_anchor", TRUE)
+  # FALSE (default): a pure "typical year" forecast from the seasonal curve.
+  # TRUE: "Follow the current level" -- shift the curve to recent data.
+  anchor = FALSE
 ) {
   df <- clean_data
   # Reproducible draws without disturbing the caller's random state.

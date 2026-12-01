@@ -290,7 +290,7 @@ A variant of the regular baseline that uses an 8-week trailing window to estimat
 
 ### Seasonal Baseline
 
-A seasonally-adjusted baseline that incorporates historical seasonal patterns to project forward. Useful when strong seasonal structure is present in the data.
+A seasonally-adjusted baseline that incorporates historical seasonal patterns to project forward. Useful when strong seasonal structure is present in the data. By default it forecasts a typical year for this time of the season. The optional **Follow the current level** setting (in its advanced settings and in Compare past performance) moves that curve up or down to match the last 3 weeks of data, for when reporting levels have changed over the years.
 
 ### Copycat
 

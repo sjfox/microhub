@@ -337,7 +337,7 @@ test_that("retrospective default settings exactly match model-specific tab param
   settings <- retrospective_default_settings(has_population = TRUE)
 
   expect_length(settings$baseline_regular, 0)
-  expect_length(settings$baseline_seasonal, 0)
+  expect_equal(names(settings$baseline_seasonal), "follow_current_level")
   expect_length(settings$baseline_opt, 0)
   expect_equal(names(settings$inla), c("forecast_uncertainty", "use_offset", "seasonal", "interaction"))
   expect_equal(names(settings$copycat), c(

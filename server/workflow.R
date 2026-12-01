@@ -6,7 +6,7 @@ forecast_setting_ids <- c(
   "copycat_share_groups", "copycat_weight_exponent", "copycat_poisson_noise",
   "copycat_noise_dispersion", "copycat_points_per_knot", "copycat_max_matches",
   "recent_weeks_touse_cal", "resp_week_range_cal", "calcopycat_share_groups", "calcopycat_level_matching",
-  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method"
+  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method", "seasonal_follow_level"
 )
 current_forecast_signature <- reactive({
   list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
@@ -162,6 +162,7 @@ observeEvent(input$reset_research_settings, {
     calcopycat_share_groups = "shared", newgbqr_model_type = "global", newgbqr_fit_method = "fast")
   for (id in names(radio_defaults)) updateRadioButtons(session, id, selected = radio_defaults[[id]])
   updateCheckboxInput(session, "calcopycat_level_matching", value = FALSE)
+  updateCheckboxInput(session, "seasonal_follow_level", value = FALSE)
   updateRadioButtons(session, "use_population_column", selected =
     if (!is.null(rv$raw_data$population) && identical(data_type(), "count")) "Yes" else "No")
   updateSelectizeInput(session, "forecast_uncertainty_parameter", selected = "default")

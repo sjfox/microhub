@@ -32,7 +32,13 @@ retrospective_null_coalesce <- function(x, y) {
 retrospective_parameter_specs <- function(has_population = FALSE) {
   list(
     baseline_regular = list(),
-    baseline_seasonal = list(),
+    baseline_seasonal = list(
+      follow_current_level = list(
+        label = "Follow the current level",
+        type = "logical",
+        default = FALSE
+      )
+    ),
     baseline_opt = list(),
     inla = list(
       forecast_uncertainty = list(
@@ -2349,12 +2355,16 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
     baseline_seasonal = list(
       label = "Seasonal Baseline",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
+        params <- utils::modifyList(
+          retrospective_null_coalesce(settings$baseline_seasonal, list()), params
+        )
         fit_process_baseline_seasonal(
           clean_data = train_data,
           fcast_horizon = horizon,
           quantiles_needed = quantiles_needed,
           seasonality = seasonality,
-          data_type = data_type
+          data_type = data_type,
+          anchor = isTRUE(params$follow_current_level)
         )
       }
     ),

@@ -6,6 +6,11 @@ nav_panel(
       p("Use Forecast to upload data, generate a combined forecast, and download your results. Compare past performance evaluates models on historical data. Research contains model tuning and experimental models."),
       actionButton("start_forecasting", "Start a forecast", class = "btn-primary")
     ),
+    tags$div(
+      class = "page-section",
+      h3("Reading your results: key terms", class = "section-title"),
+      includeMarkdown("www/content/glossary.md")
+    ),
     # Banner Section
     tags$div(
       class = "banner-bg",

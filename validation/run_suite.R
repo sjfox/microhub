@@ -253,9 +253,16 @@ if (PLAN) {
 }
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-saveRDS(list(models = MODELS, horizon = HORIZON, quantiles = QUANTILES, every = EVERY,
-             pilot = PILOT, started = Sys.time(), jobs = jobs, git = system("git rev-parse HEAD", intern = TRUE)),
-        file.path(OUT_DIR, "run_info.rds"))
+info_path <- file.path(OUT_DIR, "run_info.rds")
+# A partial rerun (--only) keeps the original run's full job list.
+if (is.null(ONLY) || !file.exists(info_path)) {
+  all_jobs <- build_jobs() |>
+    dplyr::mutate(n_groups = lengths(groups), n_dates = ceiling(lengths(ref_dates) / EVERY))
+  saveRDS(list(models = MODELS, horizon = HORIZON, quantiles = QUANTILES, every = EVERY,
+               pilot = PILOT, started = Sys.time(), jobs = all_jobs,
+               git = system("git rev-parse HEAD", intern = TRUE)),
+          info_path)
+}
 
 # Biggest jobs first so the long ones are not left until the end.
 jobs <- jobs |> dplyr::arrange(dplyr::desc(n_groups * n_dates))

@@ -83,6 +83,9 @@ extract_pure_server_functions(
     "sanitize_download_model_name",
     "download_model_file_names",
     "write_forecast_export",
-    "write_forecast_exports_by_model"
+    "write_forecast_exports_by_model",
+    "hub_safe_name",
+    "to_hub_submission",
+    "write_hub_submission_zip"
   )
 )

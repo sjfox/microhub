@@ -46,6 +46,68 @@ write_forecast_export <- function(df, path, format) {
   invisible(path)
 }
 
+# Hub submission format =========================================================
+# Hubverse forecast hubs expect one file per model named
+# <reference_date>-<team>-<model>.csv with the columns below, only
+# horizons >= 0, and a `location` (here: the target group) and `target`.
+
+hub_safe_name <- function(x) {
+  x <- gsub("[^A-Za-z0-9]+", "_", as.character(x))
+  x <- gsub("^_+|_+$", "", x)
+  ifelse(nchar(x) == 0, "model", x)
+}
+
+to_hub_submission <- function(df, target, location_map = NULL) {
+  target <- trimws(as.character(target %||% ""))
+  if (!nzchar(target)) target <- "wk inc"
+  out <- df |>
+    dplyr::mutate(
+      reference_date = as.Date(reference_date),
+      target_end_date = as.Date(target_end_date),
+      horizon = as.integer(round(as.numeric(horizon))),
+      location = as.character(target_group)
+    ) |>
+    dplyr::filter(horizon >= 0)
+  if (!is.null(location_map) && length(location_map) > 0) {
+    mapped <- unname(location_map[out$location])
+    out$location <- ifelse(is.na(mapped), out$location, mapped)
+  }
+  out |>
+    dplyr::transmute(
+      model = as.character(model),
+      reference_date = format(reference_date, "%Y-%m-%d"),
+      target = target,
+      horizon,
+      location,
+      target_end_date = format(target_end_date, "%Y-%m-%d"),
+      output_type = as.character(output_type),
+      output_type_id = as.character(output_type_id),
+      value = as.numeric(value)
+    ) |>
+    dplyr::arrange(model, location, horizon, as.numeric(output_type_id))
+}
+
+write_hub_submission_zip <- function(df, output_zip, team, target, location_map = NULL) {
+  team <- hub_safe_name(if (is.null(team) || !nzchar(trimws(team))) "MicroHub" else team)
+  hub <- to_hub_submission(df, target, location_map)
+  if (nrow(hub) == 0) stop("There are no forecasts for this week or later to submit.", call. = FALSE)
+  temp_dir <- tempfile("microhub-hub-submission_")
+  dir.create(temp_dir)
+  on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
+  files <- character()
+  for (m in unique(hub$model)) {
+    model_df <- hub[hub$model == m, , drop = FALSE]
+    ref <- max(model_df$reference_date)
+    model_dir <- paste0(team, "-", hub_safe_name(m))
+    dir.create(file.path(temp_dir, model_dir), showWarnings = FALSE)
+    f <- file.path(model_dir, paste0(ref, "-", model_dir, ".csv"))
+    readr::write_csv(dplyr::select(model_df, -model), file.path(temp_dir, f))
+    files <- c(files, f)
+  }
+  zip::zip(zipfile = output_zip, files = files, root = temp_dir, mode = "mirror")
+  invisible(output_zip)
+}
+
 write_forecast_exports_by_model <- function(df, output_zip, format, reference_date_label) {
   format <- normalize_download_format(format)
   model_names <- unique(as.character(df$model))
@@ -242,7 +304,9 @@ output$download_results <- downloadHandler(
     format <- normalize_download_format(input$download_format)
     reference_date_label <- get_reference_date_label(selected_download_results())
 
-    if (identical(input$download_packaging, "individual")) {
+    if (identical(input$download_packaging, "hub")) {
+      paste0("microhub-hub-submission_", reference_date_label, ".zip")
+    } else if (identical(input$download_packaging, "individual")) {
       paste0("microhub-output-by-model_", reference_date_label, ".zip")
     } else {
       paste0(
@@ -258,7 +322,14 @@ output$download_results <- downloadHandler(
     results <- selected_download_results()
     reference_date_label <- get_reference_date_label(results)
 
-    if (identical(input$download_packaging, "individual")) {
+    if (identical(input$download_packaging, "hub")) {
+      write_hub_submission_zip(
+        df = results,
+        output_zip = filename,
+        team = input$hub_team,
+        target = input$hub_target
+      )
+    } else if (identical(input$download_packaging, "individual")) {
       write_forecast_exports_by_model(
         df = results,
         output_zip = filename,

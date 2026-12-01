@@ -51,9 +51,19 @@ nav_panel(
           "Download as:",
           choices = c(
             "Single combined file" = "single",
-            "Separate file per model (.zip)" = "individual"
+            "Separate file per model (.zip)" = "individual",
+            "Forecast hub submission files (.zip)" = "hub"
           ),
           selected = "single"
+        ),
+        conditionalPanel(
+          "input.download_packaging == 'hub'",
+          tags$p(
+            class = "plot-helper-text",
+            "Creates one CSV per model in the standard hub format (file name: date-team-model.csv), keeping only this week and later. Each target group is written as the location, so name your groups with the hub's location codes."
+          ),
+          textInput("hub_team", "Team name (short, no spaces):", value = "MicroHub"),
+          textInput("hub_target", "Target name used by the hub:", value = "wk inc", placeholder = "e.g. wk inc flu hosp")
         )
         ),
         downloadButton(

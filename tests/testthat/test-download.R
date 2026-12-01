@@ -148,3 +148,27 @@ test_that("write_forecast_exports_by_model can package Parquet files", {
   expect_equal(copycat$model, "Copycat")
   expect_equal(copycat$value, 30)
 })
+
+test_that("hub submission export writes one hubverse file per model", {
+  df <- tibble::tibble(
+    model = rep(c("Ensemble", "Regular Baseline"), each = 4),
+    reference_date = as.Date("2026-12-05"),
+    horizon = rep(c(-1, 0, 1, 2), 2),
+    target_end_date = as.Date("2026-12-05") + 7 * rep(c(-1, 0, 1, 2), 2),
+    target_group = "US",
+    output_type = "quantile",
+    output_type_id = "0.5",
+    value = 1:8
+  )
+  hub <- to_hub_submission(df, target = "wk inc flu hosp")
+  expect_named(hub, c("model", "reference_date", "target", "horizon", "location",
+                      "target_end_date", "output_type", "output_type_id", "value"))
+  expect_true(all(hub$horizon >= 0))
+  expect_equal(unique(hub$target), "wk inc flu hosp")
+
+  zip_path <- tempfile(fileext = ".zip")
+  write_hub_submission_zip(df, zip_path, team = "My Team", target = "wk inc flu hosp")
+  files <- zip::zip_list(zip_path)$filename
+  expect_setequal(files, c("My_Team-Ensemble/2026-12-05-My_Team-Ensemble.csv",
+                           "My_Team-Regular_Baseline/2026-12-05-My_Team-Regular_Baseline.csv"))
+})

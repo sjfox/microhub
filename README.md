@@ -20,6 +20,7 @@
     -   [Ensemble](#ensemble)
     -   [Downloading Results](#downloading-results)
     -   [Retrospective Forecasts](#retrospective-forecasts)
+-   [For developers](#for-developers)
 -   [Model Descriptions](#model-descriptions)
 -   [Acknowledgements](#acknowledgements)
 -   [Contact](#contact)
@@ -39,8 +40,8 @@ The tool was originally developed to generate forecasts for Severe Acute Respira
 The dashboard currently includes:
 
 -   Three baseline models: **Regular Baseline**, **Optimal Baseline**, and **Seasonal Baseline**
--   Three main individual models: **Copycat**, **INFLAenza**, and **newGBQR**
--   Development models in the **Development** tab: **CalCopycat** and **FourCAT**
+-   Four main individual models: **Copycat**, **INFLAenza**, **flexGBQR**, and **STArima**
+-   Development models in the **Development** tab: **Spline Copycat (legacy)** and **FourCAT**
 -   Ensemble functionality to aggregate forecasts from any combination of individual models
 -   Retrospective forecast runs for evaluating selected models across past reference weeks
 
@@ -114,7 +115,7 @@ Run the `install-packages.R` script located in the `R/` folder. This script inst
 
 ### 5. Development model setup (optional)
 
-The **Development** tab includes experimental models. **CalCopycat** uses the standard R package setup above and does not require additional installation. **FourCAT** is a development deep learning model that requires Python 3.11 and a one-time environment setup. If you do not intend to run FourCAT, skip this section — all main workflow models will work without it.
+The **Development** tab includes experimental models. **Spline Copycat** uses the standard R package setup above and does not require additional installation. **FourCAT** is a development deep learning model that requires Python 3.11 and a one-time environment setup. If you do not intend to run FourCAT, skip this section — all main workflow models will work without it.
 
 #### 5a. Install Python 3.11 for FourCAT
 
@@ -228,51 +229,52 @@ To stop the app, press `Ctrl+C` in the terminal running Docker Compose.
 
 ## Using the Tool
 
-### Data Format
+The app has four main sections: **Forecast**, **Compare past performance**, **Research**, and **Help**.
 
-Before running any models, upload your surveillance data using the **Data Upload & Settings** tab. Your CSV file must contain the following columns:
+### Produce a weekly forecast
 
-| Column | Type | Description |
-|---|---|---|
-| `date` | Date (MM/DD/YYYY) | Epidemiological week date |
-| `target_group` | Character | Population subgroup (e.g. Overall, Adult, Pediatric) |
-| `value` | Numeric | Case count or hospitalizations for that week |
+1. Open **Forecast → Data & run**. Upload a CSV, or select **Try example data**. Templates are beside the upload control. The example uses a forecast date appropriate to its historical data.
+2. Review the detected data type, forecast date, country/seasonal pattern, weeks ahead, and how many recent incomplete weeks to exclude. Correct inferred settings when necessary.
+3. Select **Generate forecast**. The standard model set is preselected; **Customize models** lets you choose a subset. Experimental models are available only in Research.
+4. Review **Results**. A median ensemble is built automatically when at least two non-baseline models succeed. Its actual members are listed, and the forecast selector lets you inspect individual models. **Customize combined forecast** provides alternative ensemble methods, membership, and outside-model uploads.
+5. Open **Export** for forecast data and the PDF report. CSV is the default. Additional formats, packaging, and plot collections are under **More export options**. Reports support English, Spanish, and Portuguese.
+6. To submit to a forecast hub, choose **More export options → Forecast hub submission files (.zip)**, enter your team name and the hub's target name (for example `wk inc flu hosp`). The zip holds one file per model named `<reference_date>-<team>-<model>.csv`, with the hubverse columns (`reference_date`, `target`, `horizon`, `location`, `target_end_date`, `output_type`, `output_type_id`, `value`) and only horizons 0 and later. Each target group becomes the `location`, so name your target groups with the hub's location codes.
 
-A downloadable data template is available in the **Data Upload & Settings** tab.
+**Things to check** on the Results page lists plain-language warnings, for example when the latest week looks incomplete (less than half of the weeks before it), when data are stale, or when models disagree strongly. Nothing is changed automatically.
 
-### Settings
+CSV input requires `date`, `target_group`, and numeric `value` columns; an optional `population` column supports population adjustment. Use the downloaded template for examples. Counts and proportions on a 0–1 scale are supported.
 
-The following settings apply to all models and should be configured before running any forecasts:
+**Advanced settings** on the Forecast page hold two training-data safeguards that also apply to **Compare past performance** and are saved with each comparison:
 
-| Setting | Description |
-|---|---|
-| **Forecast Date** | The date the forecast is being run. Defaults to the current date when the app is opened or a dataset is uploaded. |
-| **Data to Drop** | Number of recent weeks to exclude from model input to account for data backfill lag (0–4 weeks). |
-| **Forecast Output** | Whether to keep all formatted horizons or only horizons greater than or equal to 0. |
-| **Local Seasonality** | Flu seasonality zone for your location (Zones A–E). The app defaults this from the uploaded filename when it contains a recognized country name; otherwise it defaults to Paraguay. |
-| **Forecast Horizon** | Number of weeks ahead to forecast (1–6 weeks). |
+-   **Seasons to leave out of training** lists every season in your data before the current one. Leave out seasons whose data do not reflect normal patterns, such as the COVID-19 pandemic seasons (**Leave out the COVID-19 pandemic seasons** ticks the seasons starting in 2020 and 2021). Only whole seasons can be left out: earlier seasons are moved up to close the gap, so every model still sees one continuous weekly series, and the latest weeks keep their real dates. Seasons start at MMWR week 31 in northern zones (A–C) and week 5 in southern zones (D–E); the same definition is used by the Seasonal Baseline, flexGBQR and Copycat. When seasons are left out, the Data tab shows the joined training series, and **Things to check** flags any large jump where seasons were joined. At least two seasons and 52 weeks must remain. In comparisons, forecast dates inside a left-out season are skipped.
+-   **Limit implausibly fast growth** (on by default) keeps each non-baseline model's forecast range below the fastest rises seen in your own data.
 
-#### Data to Drop
+Model settings in **Research** apply to both individual runs and **Generate forecast**. Changing settings marks existing results outdated; rerun before exporting or combining them. Rerunning an individual model clears its previous ensemble so it can be rebuilt with the new result. A batch ensemble uses only successful members of that batch.
 
-The **Data to Drop** setting is particularly important for real-time forecasting. Recent surveillance data is often incomplete due to reporting delays — selecting 1 or more weeks removes the most recent observations from the model input and extends the forecast horizon accordingly, so the output still covers the full requested window ahead.
+### Compare past performance
 
-### Running Models
+The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose first/last forecast dates, weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays), then select **Compare models**. Standard comparisons use one default configuration per model, include Regular Baseline as the reference, and automatically build a median ensemble when possible.
 
-Each model has its own tab in the navigation bar. Navigate to a model tab, adjust any model-specific settings if needed, and click the **Run** button. Results are displayed as a plot and can be downloaded as a PNG.
+Comparisons run in a separate R process so the app remains usable. **Stop after current fit** finishes the active model fit and keeps completed forecasts. A stopped run is incomplete; saving it preserves those partial results. Running it again starts a complete comparison. Configuration controls are locked while a comparison runs.
 
-Models can be run in any order and in any combination. Each model runs independently.
+The initial score table shows relative WIS, 95% interval coverage, and evaluated forecast counts. Lower relative WIS is better; 1 equals the named reference. Enable **Show all scoring metrics** for the full table or expand the forecast and score breakdowns for more detail. Results use finalized data, not archived real-time snapshots, and do not guarantee future performance.
 
-### Ensemble
+**Save comparison (.zip)** saves a reopenable project. **Open saved comparison (.zip)** loads it directly without manual extraction. Research options retain support for older extracted output folders. Reopening a project enables Research options to preserve its exact configurations.
 
-Once at least two models have been run, navigate to the **Ensemble** tab. Select which models to include and click **Run Ensemble**. The ensemble combines forecasts by taking the median value across the selected models at each quantile, horizon, and target group. You can also upload an outside model forecast using the template provided in the Ensemble tab and include it as an ensemble member.
+### Research and advanced settings
 
-### Downloading Results
+**Research** contains individual model runs, INFLAenza spatial/seasonal uploads, model tuning, benchmarks, and the experimental Spline Copycat (legacy) and FourCAT models. The comparison page's **Research options** additionally exposes parameter combinations, configuration names, grouped datasets, and incremental extension of completed experiments. Standard comparisons do not require these controls.
 
-Navigate to the **Download** tab to preview and download all forecast outputs as a single CSV file. The file is formatted for direct submission to hubverse-compatible forecasting hubs. The Download tab can also export all generated app plots as a multi-page PDF, with one model plot per page.
+FourCAT still requires its optional Python environment for source installations; see setup above. Docker and desktop builds install every package the app loads (including shinyFiles, hubEvals, hubEnsembles, arrow and fable/feasts for STArima). The desktop app saves comparison runs to a per-user folder (`tools::R_user_dir("MicroHub", "data")`) rather than inside the application; set `MICROHUB_DATA_DIR` to choose another location.
 
-### Retrospective Forecasts
+---
 
-The **Retrospective** tab lets you upload a historical dataset, choose a range of past reference weeks, select models, and run forecasts as if they had been generated at each historical reference week. Results are packaged as a downloadable ZIP file.
+## For developers
+
+-   **Tests:** `Rscript run_tests.R` runs the unit tests and `Rscript tests/workflow-smoke.R` runs the app's main workflow headlessly. Both run on every pull request (`.github/workflows/tests.yml`), and the Docker image is only published when they pass.
+-   **Model validation suite:** `validation/` scores every model on real data before a release. `Rscript validation/fetch_data.R` downloads US hospital admissions for influenza, COVID-19 and RSV (national, states and territories, with the weekly data snapshots published by the CDC forecast hubs) and WHO FluNet/FluID series for 12 countries with different seasonal patterns. `Rscript validation/run_suite.R --workers 28` runs weekly retrospective forecasts for two seasons in parallel (about 1–2 hours on a 32-core machine; rerunning resumes), and `Rscript validation/summarize.R` writes `validation/results/full/report.html` with relative WIS, coverage and pass/fail release checks. See `validation/data/README.md` for sources and caveats.
+-   **Version:** `R/version.R` is the single source of the app version. `tools/check-version.sh` checks that `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` match, and that a release tag equals `v` + that version.
+-   Planning notes and reviews from development are in `dev-notes/`.
 
 ---
 
@@ -292,19 +294,19 @@ A seasonally-adjusted baseline that incorporates historical seasonal patterns to
 
 ### Copycat
 
-A trajectory-matching model that identifies historical epidemic seasons with similar recent dynamics and uses them to project forward. Performs well when current season dynamics resemble historical patterns.
+A method-of-analogues model. It finds past weeks, at the same time of year in earlier years, whose recent trend matched the last few weeks of your data, and projects what happened next in those weeks as possible futures. Optional settings in Research add matching on season size and change how many recent weeks are matched. (This was the development model "CalCopycat"; the earlier spline-based Copycat is kept in Development as **Spline Copycat (legacy)**.)
 
 ### INFLAenza
 
 A Bayesian hierarchical model implemented using R-INLA. Uses a random walk seasonal component and an autoregressive temporal component to produce calibrated probabilistic forecasts. Well-suited for multi-group surveillance data.
 
-### newGBQR
+### flexGBQR
 
-newGBQR is a year-round gradient-boosted quantile regression model. It removes fixed in-season windows, learns peak timing empirically from the uploaded data, and uses cyclic week-of-year and recent-trend features to produce quantile forecasts across multiple horizons.
+flexGBQR is a year-round gradient-boosted quantile regression model. It learns from recent trends, the time of year and the typical peak timing in your data. Training seasons follow your country's epidemic zone, and by default only in-season weeks are used for training. Its **Fitting speed** setting chooses **Quick**, the default (one median model per bag, with the range built from past errors by horizon and time of year, formerly "parGBQR"; about 6 times faster), or **Thorough** (one LightGBM model per requested quantile, formerly "newGBQR").
 
-### CalCopycat
+### STArima
 
-CalCopycat is a development model that extends Copycat with leave-one-out historical calibration. It is available in the **Development** tab and does not require additional setup beyond the standard R package installation.
+STArima combines seasonal decomposition with autoregressive time-series forecasting: a Box-Cox variance-stabilizing transform, an STL decomposition of the seasonal pattern (when enough history is available), an automatically selected ARIMA fit to the seasonally-adjusted series, and bootstrapped residual simulation to produce empirical quantiles.
 
 ### FourCAT
 

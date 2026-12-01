@@ -1,0 +1,1 @@
+Spline Copycat is the earlier version of Copycat. It matches smoothed seasonal curves and is kept for comparison only; in backtests its ranges were too narrow (its 95% ranges contained the outcome only about half the time). Use Copycat for routine forecasts.

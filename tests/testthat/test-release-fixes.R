@@ -1,0 +1,166 @@
+# Regression tests for bugs fixed before the release that follows v2.0.0.
+
+source(test_path("../../R/baseline-seasonal.R"))
+source(test_path("../../R/FourCAT.R"))
+
+weekly_dates <- function(n, end = as.Date("2026-11-28")) {
+  seq(end - 7 * (n - 1), end, by = "week")
+}
+
+# Seasonal baseline -------------------------------------------------------------
+
+test_that("Seasonal Baseline treats the season as a full cycle (no 51-week wrap)", {
+  dates <- weekly_dates(52 * 6)
+  sw <- season_week_of(dates, "A")
+  truth <- function(w) 200 + 150 * sin(2 * pi * (w - 1) / 52)
+  df <- tibble::tibble(date = dates, target_group = "Overall", value = round(truth(sw)))
+
+  fc <- fit_process_baseline_seasonal(df, fcast_horizon = 4,
+                                      quantiles_needed = c(0.025, 0.5, 0.975),
+                                      seasonality = "A")
+  med <- fc |> dplyr::filter(output_type_id == "0.5") |> dplyr::arrange(horizon)
+  last_w <- tail(sw, 1)
+  cycle <- season_length_weeks(season_start_year(max(dates), "A"), "A")
+  fut_w <- ((last_w + seq_len(4) - 1) %% cycle) + 1
+  rel_err <- abs(med$value - truth(fut_w)) / truth(fut_w)
+  expect_true(all(rel_err < 0.1))
+})
+
+test_that("Seasonal Baseline is reproducible and leaves the caller's random state alone", {
+  df <- tibble::tibble(date = weekly_dates(160), target_group = "Overall",
+                       value = rpois(160, 50))
+  set.seed(99); before <- runif(1); set.seed(99)
+  a <- fit_process_baseline_seasonal(df, 3, c(0.1, 0.5, 0.9), "B")
+  after <- runif(1)
+  b <- fit_process_baseline_seasonal(df, 3, c(0.1, 0.5, 0.9), "B")
+  expect_equal(a, b)
+  expect_equal(before, after)
+})
+
+test_that("Seasonal Baseline explains when no group has enough data", {
+  df <- tibble::tibble(date = weekly_dates(6), target_group = "Overall", value = 1:6)
+  expect_error(fit_process_baseline_seasonal(df, 2, c(0.5), "A"), "needs at least 10 weeks")
+})
+
+# Groups that end on different weeks -----------------------------------------------
+
+test_that("align_group_end_dates trims to the latest week every recent group has", {
+  d <- weekly_dates(10)
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = d, target_group = "A", value = 1),
+    tibble::tibble(date = head(d, -1), target_group = "B", value = 1)
+  )
+  out <- align_group_end_dates(df)
+  expect_equal(max(out$date), d[9])
+  expect_equal(dplyr::n_distinct(out$date[out$target_group == "A"]), 9)
+})
+
+test_that("align_group_end_dates leaves long-stopped groups alone", {
+  d <- weekly_dates(30)
+  df <- dplyr::bind_rows(
+    tibble::tibble(date = d, target_group = "A", value = 1),
+    tibble::tibble(date = head(d, 10), target_group = "Old", value = 1)
+  )
+  expect_equal(align_group_end_dates(df), df)
+})
+
+# Retrospective: reporting lag and data snapshots ---------------------------------------
+
+fake_runner_recording <- function(env) {
+  list(fake = list(
+    label = "Fake",
+    run = function(train_data, horizon, quantiles_needed, seasonality, ...) {
+      env$max_dates <- c(env$max_dates, max(train_data$date))
+      env$values <- c(env$values, tail(train_data$value, 1))
+      tidyr::expand_grid(horizon = seq_len(horizon), output_type_id = as.character(quantiles_needed)) |>
+        dplyr::mutate(target_group = "Overall", output_type = "quantile", value = 1)
+    }
+  ))
+}
+
+test_that("retrospective runs can drop recent weeks and use data snapshots", {
+  d <- weekly_dates(60)
+  data <- tibble::tibble(date = d, target_group = "Overall", value = seq_along(d))
+  ref <- d[55]
+
+  env <- new.env(); env$max_dates <- as.Date(character()); env$values <- numeric()
+  run_retrospective_forecasts(
+    data = data, reference_dates = ref, models = "fake", horizon = 2,
+    seasonality = "A", quantiles_needed = c(0.5),
+    output_dir = withr::local_tempdir(), runners = fake_runner_recording(env),
+    data_to_drop = 2L
+  )
+  expect_equal(env$max_dates[[1]], d[52])
+
+  env2 <- new.env(); env2$max_dates <- as.Date(character()); env2$values <- numeric()
+  snapshot <- function(reference_date) {
+    data |> dplyr::filter(date < reference_date) |> dplyr::mutate(value = -1)
+  }
+  run_retrospective_forecasts(
+    data = data, reference_dates = ref, models = "fake", horizon = 2,
+    seasonality = "A", quantiles_needed = c(0.5),
+    output_dir = withr::local_tempdir(), runners = fake_runner_recording(env2),
+    training_data_fn = snapshot
+  )
+  expect_equal(env2$values[[1]], -1)
+})
+
+test_that("retrospective zip is built without an external zip program or setwd", {
+  dir <- withr::local_tempdir()
+  writeLines("a", file.path(dir, "one.csv"))
+  dir.create(file.path(dir, "sub"))
+  writeLines("b", file.path(dir, "sub", "two.csv"))
+  wd <- getwd()
+  z <- write_retrospective_zip(dir)
+  expect_equal(getwd(), wd)
+  expect_setequal(zip::zip_list(z)$filename, c("one.csv", "sub/two.csv"))
+})
+
+# FourCAT horizon labels ------------------------------------------------------------
+
+test_that("FourCAT horizons follow the target date, one week after the last observation = 1", {
+  d <- weekly_dates(60)
+  clean <- tibble::tibble(date = d, target_group = "Overall", value = 100)
+  last <- max(d)
+  fake_cli <- function(...) {
+    tidyr::expand_grid(h = 0:4, quantile = c(0.025, 0.5, 0.975)) |>
+      dplyr::mutate(
+        grouping_var = "target_group||Overall",
+        reference_date = last + 7,
+        horizon = h,
+        target_end_date = last + 7 * (h + 1),
+        value = 100 + h
+      ) |>
+      dplyr::select(-h)
+  }
+  ckpt_dir <- withr::local_tempdir()
+  file.create(file.path(ckpt_dir, "checkpoint_1.pt"))
+  old_dir <- FOURCAT_CKPT_DIR
+  old_cli <- run_fourcat_cli
+  assign("FOURCAT_CKPT_DIR", ckpt_dir, envir = globalenv())
+  assign("run_fourcat_cli", fake_cli, envir = globalenv())
+  withr::defer({
+    assign("FOURCAT_CKPT_DIR", old_dir, envir = globalenv())
+    assign("run_fourcat_cli", old_cli, envir = globalenv())
+  })
+
+  out <- fit_process_fourcat(clean, fcast_horizon = 3, quantiles_needed = c(0.025, 0.5, 0.975),
+                             zone = "A", seeds = 1L)
+  med <- out |> dplyr::filter(output_type_id == "0.5") |> dplyr::arrange(horizon)
+  expect_equal(med$horizon, 1:3)
+  expect_equal(med$value, c(100, 101, 102))
+})
+
+# STArima with missing weeks -------------------------------------------------------
+
+test_that("STArima fills a few missing weeks instead of failing", {
+  skip_if_not_installed("fable")
+  d <- weekly_dates(170)
+  set.seed(3)
+  df <- tibble::tibble(date = d, target_group = "X",
+                       value = round(100 + 60 * sin(2 * pi * seq_along(d) / 52) + rnorm(170, 0, 5)))
+  df <- df[-c(60, 61, 120), ]
+  out <- suppressWarnings(fit_process_starima(df, 2, c(0.1, 0.5, 0.9), n_sim = 100L))
+  expect_equal(sort(unique(out$horizon)), 1:2)
+  expect_true(all(is.finite(out$value)))
+})

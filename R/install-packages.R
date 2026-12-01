@@ -1,14 +1,14 @@
 # Data wrangling and manipulation ==============================================
-install.packages(c("dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "tibble", "stringr"))
+install.packages(c("dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "tibble", "stringr", "arrow"))
 
 # Plotting =====================================================================
 install.packages(c("ggplot2", "scales", "cowplot", "gridExtra", "ggtext"))
 
 # Shiny ========================================================================
-install.packages(c("shiny", "shinyjs", "bslib", "DT", "markdown"))
+install.packages(c("shiny", "shinyjs", "bslib", "DT", "markdown", "shinyFiles", "zip"))
 
 # Forecasting ==================================================================
-install.packages(c("mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "sn", "reticulate"))
+install.packages(c("mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "hubEvals", "hubEnsembles", "sn", "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts"))
 
 # Package installation helpers =================================================
 install_github_package <- function(package_ref) {
@@ -43,5 +43,6 @@ install.packages(
   dep = TRUE
 )
 
-install_github_package("cmu-delphi/epiprocess@main")
-install_github_package("reichlab/simplets")
+# GitHub packages are pinned to tested commits; update deliberately and rerun tests.
+install_github_package("cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f")
+install_github_package("reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283")

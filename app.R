@@ -1,7 +1,7 @@
 # Force bslib to recompile Sass on every start (prevents stale color cache)
 options(sass.cache = FALSE)
 
-# Attach libraries =============================================================
+# Attach libraries ==========================d===================================
 
 # Data wrangling and manipulation
 library(dplyr)
@@ -35,24 +35,34 @@ library(shiny)
 library(shinyjs)
 library(bslib)
 library(DT)
+library(shinyFiles)
 
 # Source R scripts =============================================================
 
+source("R/version.R")
 source("R/baseline-regular.R")
 source("R/baseline-seasonal.R")
+source("R/STArima.R")
 source("R/inla.R")
 source("R/copycat.R")
 source("R/CalCopycat.R")
 source("R/newGBQR_main_fxns.R")
 source("R/newGBQR_helper_fxns.R")
+source("R/parGBQR.R")
 source("R/plot.R")
 source("R/report.R")
 source("R/utils.R")
 source("R/data_utils.R")
 source("R/validate_outside_model.R")
+source("R/validate_neighbor_graph.R")
+source("R/validate_season_groups.R")
+source("R/modal_registry.R")
 source("R/ui_helpers.R")
 source("R/FourCAT.R")
+source("R/ensemble.R")
+source("R/forecast_checks.R")
 source("R/retrospective.R")
+source("R/comparison_archive.R")
 
 # Load epizone lookup data =====================================================
 
@@ -67,11 +77,12 @@ epizone_choices <- setNames(epizone_data$COUNTRY, epizone_data$COUNTRY)
 
 # Set global options ===========================================================
 
-options(shiny.timeout = 3600)
+options(shiny.timeout = 3600, shiny.maxRequestSize = 100 * 1024^2)
 
 # Define UI ====================================================================
 
 ui <- page_navbar(
+  fillable = FALSE,
   header = tags$head(
     tags$link(rel = "stylesheet", type = "text/css", href = "styles.css"),
     useShinyjs(),
@@ -95,14 +106,29 @@ ui <- page_navbar(
   ),
   navbar_options = navbar_options(bg = "#002454", theme = "dark"),
 
-  source("ui/tab_home.R",     local = TRUE)$value,
-  source("ui/tab_data.R",     local = TRUE)$value,
-  source("ui/tab_baseline.R", local = TRUE)$value,
-  source("ui/tab_individual_models.R", local = TRUE)$value,
-  source("ui/tab_ensemble.R", local = TRUE)$value,
-  source("ui/tab_download.R", local = TRUE)$value,
+  id = "main_nav",
+  nav_panel("Forecast", value = "forecast",
+    uiOutput("forecast_freshness_ui"),
+    navset_card_underline(id = "forecast_nav",
+      source("ui/tab_data.R", local = TRUE)$value,
+      source("ui/tab_ensemble.R", local = TRUE)$value,
+      source("ui/tab_download.R", local = TRUE)$value
+    )
+  ),
   source("ui/tab_retrospective.R", local = TRUE)$value,
-  source("ui/tab_development.R", local = TRUE)$value
+  nav_panel("Research", value = "research",
+    tags$p(class = "workflow-intro", "Explore individual models and experimental settings. Changes here also apply to Generate forecast. Experimental models are excluded from the standard workflow."),
+    uiOutput("research_freshness_ui"),
+    actionButton("reset_research_settings", "Reset model settings to defaults", class = "btn-outline-secondary"),
+    navset_card_underline(
+      source("ui/tab_individual_models.R", local = TRUE)$value,
+      source("ui/tab_baseline.R", local = TRUE)$value,
+      source("ui/tab_development.R", local = TRUE)$value
+    )
+  ),
+  source("ui/tab_home.R", local = TRUE)$value,
+  nav_spacer(),
+  nav_item(tags$span(class = "app-version", title = "MicroHub version", paste0("v", MICROHUB_VERSION)))
 )
 
 # Define server ================================================================
@@ -117,10 +143,13 @@ server <- function(input, output, session) {
   source("server/copycat.R",     local = TRUE)
   source("server/calcopycat.R", local = TRUE)
   source("server/newgbqr.R",     local = TRUE)
+  source("server/starima.R",     local = TRUE)
   source("server/fourcat.R",     local = TRUE)
   source("server/download.R",    local = TRUE)
   source("server/ensemble.R",    local = TRUE)
   source("server/retrospective.R", local = TRUE)
+  source("server/workflow.R", local = TRUE)
+  source("server/comparison_jobs.R", local = TRUE)
 }
 
 shinyApp(ui, server)

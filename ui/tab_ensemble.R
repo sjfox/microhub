@@ -1,14 +1,40 @@
 nav_panel(
-  title = "Ensemble",
-  model_tab_shell(
-    summary_text = "The Ensemble combines selected models into one shared forecast by taking the median prediction across them. It is useful when you want a more stable result that is less sensitive to the quirks of any single model.",
-    methodology_link_id = "modal_ensemble_methodology",
-    controls = tagList(
+  title = "2. Results", value = "results",
+  uiOutput("forecast_result_summary_ui"),
+  conditionalPanel("output.forecast_has_results",
+    card(
+      card_header("Forecast"),
+      selectInput("forecast_result_model", "View forecast", choices = NULL),
+      plotOutput("forecast_result_plot", height = "600px"),
+      downloadButton("ensemble_plot_download", "Download this plot (.png)")
+    ),
+    uiOutput("forecast_warnings_ui"),
+    tags$details(tags$summary("Model run details"), uiOutput("forecast_run_status_ui"))
+  ),
+tags$details(tags$summary("Customize combined forecast"),
       control_section(
         "Run Model",
         actionButton(
           "run_ensemble",
-          "Run Ensemble"
+          "Update combined forecast"
+        )
+      ),
+      control_section(
+        "Ensemble Method",
+        radioButtons(
+          "ensemble_method",
+          "How should member forecasts be combined?",
+          choices = c(
+            "Median (robust, recommended)" = "median",
+            "Average"                      = "mean",
+            "Blend distributions (wider ranges)" = "linear_pool"
+          ),
+          selected = "median"
+        ),
+        helpText(
+          "Median and Average combine the models' forecasts point by point; Median is ",
+          "least affected by one unusual model. Blend distributions mixes the models' ",
+          "full forecast ranges, which usually gives wider ranges when models disagree."
         )
       ),
       control_section(
@@ -42,11 +68,5 @@ nav_panel(
         uiOutput("outside_model_validation_ui"),
         uiOutput("outside_models_loaded_ui")
       )
-    ),
-    plot_output = plotOutput("ensemble_plots", height = "600px"),
-    download_button = downloadButton(
-      "ensemble_plot_download",
-      "Download Ensemble Plot (.png)"
     )
-  )
-) # end nav_panel Ensemble
+)

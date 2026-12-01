@@ -495,7 +495,11 @@ class WindowedForecastDataset(Dataset):
             T = s['X'].shape[0]
             max_h = max(self.horizons)
             if self.allow_incomplete_targets:
-                t_end_max = T
+                # Real-time mode: include the window that ends at the LAST
+                # observation (t_end == T), so h=0 is the first unobserved week.
+                # Using T here (range is exclusive) silently dropped the newest
+                # observation and shifted every forecast one week late.
+                t_end_max = T + 1
             else:
                 t_end_max = T - max_h
             for t_end in range(self.input_len, t_end_max):
@@ -547,7 +551,11 @@ class WindowedForecastDataset(Dataset):
                     ys.append(np.nan)
             y = np.array(ys, dtype=np.float32)
 
-        ref_date = pd.Timestamp(s['dates'][t_end])
+        if t_end < len(s['dates']):
+            ref_date = pd.Timestamp(s['dates'][t_end])
+        else:
+            # First week after the last observation (real-time forecasting).
+            ref_date = pd.Timestamp(s['dates'][-1]) + pd.Timedelta(days=7)
 
         # V4: zone index for this series
         zone_idx = self.series_zone_idx[sid]

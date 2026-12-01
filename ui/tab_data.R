@@ -1,5 +1,11 @@
 nav_panel(
-  title = "Data",
+  title = "1. Data & run", value = "setup",
+  tags$p(class = "workflow-intro", "Upload weekly data, review the settings, then generate your forecast. Model tuning is available in Research."),
+  div(class = "forecast-actions",
+      actionButton("run_all_default_models", "Generate forecast", class = "btn-primary btn-lg"),
+      actionButton("view_forecast_results", "View results", class = "btn-outline-primary")
+  ),
+  uiOutput("run_all_status_ui"),
   layout_columns(
     col_widths = c(4, 8),
     card(
@@ -13,30 +19,57 @@ nav_panel(
           ".csv"
         )
       ),
+      tags$details(tags$summary("Need a template?"),
+      tags$hr(),
+      strong("Download Data Template"),
+      helpText(HTML("Download the template and replace the example data with your target data.")),
+      modal_info_link(
+        "modal_template",
+        label = " See instructions for using the data template.",
+        icon = icon("circle-info"),
+        style = "font-size: .875em;"
+      ),
+      radioButtons(
+        "template_choice",
+        label = NULL,
+        choices = c(
+          "Without population" = "microhub-template.csv",
+          "With population"    = "microhub-template-population.csv"
+        ),
+        selected = "microhub-template.csv"
+      ),
+      downloadButton(
+        "download_template",
+        label = "Download Template (.csv)"
+      )
+      ),
+      actionButton("load_example_data", "Try example data", class = "btn-outline-secondary btn-sm"),
       uiOutput("active_dataset_ui"),
       div(id = "error_message"),
+      tags$hr(),
       strong("Settings for All Models"),
+      radioButtons(
+        "data_type",
+        label = tagList(
+          "Data Type",
+          modal_info_link("modal_data_type")
+        ),
+        choices = c("Counts" = "count", "Proportion (0-1)" = "proportion"),
+        selected = "count"
+      ),
       dateInput(
         "forecast_date",
         label = tagList(
           "Forecast Date",
-          actionLink(
-            "modal_forecast_date",
-            icon("info-circle"),
-            style = "margin-left: 5px;"
-          )
+          modal_info_link("modal_forecast_date")
         ),
         value = Sys.Date()
       ),
       selectInput(
         "data_to_drop",
         label = tagList(
-          "Data to Drop",
-          actionLink(
-            "modal_data_drop",
-            icon("info-circle"),
-            style = "margin-left: 5px;"
-          )
+          "Exclude recent incomplete weeks",
+          modal_info_link("modal_data_drop")
         ),
         choices = c("0 weeks",
                     "1 week" = "1 week",
@@ -45,25 +78,12 @@ nav_panel(
                     "4 weeks" = "4 week"),
         selected = "0 weeks"
       ),
-      selectInput(
-        "forecast_output",
-        label = "Forecast output",
-        choices = c(
-          "All" = "all",
-          "Horizon >= 0" = "horizon_gte_0"
-        ),
-        selected = "all"
-      ),
       # Country selector — drives the hidden seasonality radio below
       selectizeInput(
         inputId  = "country_select",
         label = tagList(
-          "Local Seasonality",
-          actionLink(
-            "modal_seasonality",
-            icon("info-circle"),
-            style = "margin-left: 5px;"
-          )
+          "Country / seasonal pattern",
+          modal_info_link("modal_seasonality")
         ),
         choices  = epizone_choices,
         selected = "Paraguay",
@@ -87,47 +107,48 @@ nav_panel(
       numericInput(
         "forecast_horizon",
         label = tagList(
-          "Forecast Horizon (Weeks)",
-          actionLink(
-            "modal_forecast_horizon",
-            icon("info-circle"),
-            style = "margin-left: 5px;"
-          )
+          "Weeks ahead",
+          modal_info_link("modal_forecast_horizon")
         ),
         value = 4,
         min = 1,
         max = 6
       ),
       tags$hr(),
-      strong("Run All Models"),
-      helpText(HTML("Run every model with default model settings using the shared data settings above.")),
-      actionButton(
-        "run_all_default_models",
-        "Run All Models"
+      uiOutput("forecast_setup_summary_ui"),
+      tags$details(
+        tags$summary("Customize models"),
+        helpText("All selected models use the settings shown in Research. The combined forecast is built automatically when at least two non-baseline models succeed."),
+        checkboxGroupInput("run_all_models", NULL,
+          choices = run_all_model_choices[!run_all_model_choices %in% c("copycat", "fourcat", "ensemble")],
+          selected = setdiff(run_all_default_model_choices, "ensemble"))
       ),
-      uiOutput("run_all_status_ui"),
+      tags$details(tags$summary("Advanced settings"),
+      # Choices are filled in from the uploaded data (server/workflow.R).
+      checkboxGroupInput(
+        "excluded_seasons",
+        label = "Seasons to leave out of training",
+        choices = character(0)
+      ),
+      uiOutput("excluded_seasons_help_ui"),
+      actionLink("exclude_pandemic_seasons", "Leave out the COVID-19 pandemic seasons"),
+      tags$span(HTML(" &middot; ")),
+      actionLink("exclude_no_seasons", "Use all seasons"),
       tags$hr(),
-      strong("Download Data Template"),
-      helpText(HTML("Download the template and replace the example data with your target data.")),
-      actionLink(
-        "modal_template",
-        " See instructions for using the data template.",
-        icon = icon("circle-info"),
-        style = "font-size: .875em;"
-      ),
-      radioButtons(
-        "template_choice",
-        label = NULL,
+      checkboxInput("limit_growth", "Limit implausibly fast growth (recommended)", value = TRUE),
+      helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in your own data (99th percentile). Baseline models are left unchanged."),
+      tags$hr(),
+      selectInput(
+        "forecast_output",
+        label = "Forecast output",
         choices = c(
-          "Without population" = "microhub-template.csv",
-          "With population"    = "microhub-template-population.csv"
+          "All" = "all",
+          "Forecast week and later" = "horizon_gte_0"
         ),
-        selected = "microhub-template.csv"
-      ),
-      downloadButton(
-        "download_template",
-        label = "Download Template (.csv)"
+        selected = "all"
       )
+      )
+
     ), # end card
     tags$div(
       class = "data-tab-scroll-panel",
@@ -164,6 +185,7 @@ nav_panel(
         card_header("Uploaded Time Series"),
         plotOutput("uploaded_time_series_plot", height = "380px")
       ),
+      uiOutput("training_series_ui"),
       card(
         card_header("Respiratory Season Comparison"),
         plotOutput("uploaded_resp_season_plot", height = "380px")

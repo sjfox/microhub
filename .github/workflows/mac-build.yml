@@ -1,4 +1,4 @@
-name: Build Mac Desktop App + Publish
+name: Build Mac Desktop App (+ optional publish)
 
 # Build the offline R + Python runtime, then bundle it
 # with the Shiny app into a DMG and publish it.
@@ -6,9 +6,18 @@ name: Build Mac Desktop App + Publish
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the build to the public MicroHub release (leave off for test builds; they are saved as run artifacts)"
+        type: boolean
+        default: false
   # Additive: lets build-all.yml invoke this. Manual runs are unaffected, and
   # the two platform pipelines remain entirely independent of each other.
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -224,7 +233,19 @@ jobs:
           echo "dmg verified"
           hdiutil detach "$mountpoint" -force
 
+      # Test builds (publish off) stop here: the DMG is kept as a run artifact
+      # (zipped by upload-artifact) and the public release is left untouched.
+      - name: Upload DMG as artifact (test build)
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: MicroHub-macos-arm64
+          path: Mac-MicroHub.dmg
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Attach the DMG to the MicroHub release
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

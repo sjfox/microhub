@@ -1,0 +1,1 @@
+flexGBQR is a machine-learning model (gradient-boosted quantile regression) that learns from recent trends, the time of year and the typical peak timing in your data. By default it uses Quick: a single central model whose range comes from its past errors. Thorough fits a separate model for each part of the forecast range and is about 6 times slower.

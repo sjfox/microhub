@@ -1,0 +1,196 @@
+# A background process uses only a frozen request; later UI edits cannot alter it.
+comparison_job <- reactiveValues(busy = FALSE, dir = NULL, message = NULL, cancelled = FALSE)
+comparison_control_ids <- c("comparison_setup", "use_forecast_data", "retrospective_file", "retrospective_archive",
+  "retrospective_load_run_dir", "retrospective_research", "retrospective_data_type",
+  "retrospective_country_select", "retrospective_start_week", "retrospective_end_week",
+  "retrospective_horizon", "retrospective_models", "add_retrospective_config",
+  "reset_retrospective_configs", "remove_retrospective_config", "retrospective_run_name",
+  "retrospective_neighbor_graph_file", "retrospective_season_groups_file", "run_retrospective_ensemble")
+
+# Liveness check that never signals the worker. tools::pskill() is unsafe here:
+# on Windows it always calls TerminateProcess, whatever signal is requested.
+comparison_worker_alive <- function(pid) {
+  if (requireNamespace("ps", quietly = TRUE)) {
+    return(tryCatch(ps::ps_is_running(ps::ps_handle(pid)), error = function(e) FALSE))
+  }
+  if (.Platform$OS.type == "windows") {
+    out <- tryCatch(suppressWarnings(system2("tasklist",
+      c("/FI", shQuote(paste0("PID eq ", pid)), "/NH"), stdout = TRUE, stderr = FALSE)),
+      error = function(e) character())
+    return(any(grepl(paste0("\\b", pid, "\\b"), out)))
+  }
+  tryCatch(tools::pskill(pid, signal = 0L), error = function(e) TRUE)
+}
+
+# Safeguards shared with the weekly forecast (Forecast > Advanced settings).
+comparison_safeguards <- reactive({
+  list(
+    growth_cap = isTRUE(input_or_default(input$limit_growth, TRUE)),
+    excluded_seasons = sort(as.integer(input$excluded_seasons)),
+    data_to_drop = get_weeks_to_drop(input_or_default(input$retrospective_data_to_drop, "0 weeks"))
+  )
+})
+# Forecast dates inside a left-out season are skipped (the engine does the
+# same; this keeps the date count and run gate honest).
+drop_excluded_season_dates <- function(dates) {
+  excluded <- comparison_safeguards()$excluded_seasons
+  if (length(excluded) == 0 || length(dates) == 0) return(dates)
+  dates[!retrospective_reference_season(dates, input$retrospective_seasonality) %in% excluded]
+}
+# A comparison is never extended under different safeguards: changing them
+# means the next run starts fresh.
+observeEvent(comparison_safeguards(), {
+  mark_retrospective_result_stale(time_period_changed = TRUE)
+}, ignoreInit = TRUE)
+
+start_comparison_job <- function() {
+  req(!isTRUE(comparison_job$busy))
+  if (!is_valid_weeks_ahead(input$retrospective_horizon)) {
+    showNotification(weeks_ahead_message, type = "error")
+    return(invisible(NULL))
+  }
+  incremental <- isTRUE(input$retrospective_research) && !is.null(retrospective$result) &&
+    !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
+  run_name <- trimws(input_or_default(input$retrospective_run_name, ""))
+  if (!nzchar(run_name)) run_name <- tools::file_path_sans_ext(retrospective$upload_name)
+  args <- list(data = retrospective$raw_data, excluded_seasons = comparison_safeguards()$excluded_seasons,
+    reference_dates = selected_retrospective_reference_dates(),
+    horizon = input$retrospective_horizon, seasonality = input$retrospective_seasonality,
+    quantiles_needed = rv$quantiles_needed, run_configs = retrospective$configs,
+    neighbor_graph = retrospective$neighbor_graph, season_groups = retrospective$season_groups,
+    group_col = retrospective_group_col_name, group_seasonality = current_retrospective_group_seasonality(),
+    group_data_type = current_retrospective_group_data_type(), data_type = retrospective_data_type(),
+    data_to_drop = comparison_safeguards()$data_to_drop)
+  if (incremental) {
+    args$existing_result <- retrospective$result
+  } else {
+    args$output_dir <- file.path(microhub_data_dir("output", "retrospective"), retrospective_run_folder_stamp(run_name))
+    args$auto_ensemble <- !isTRUE(input$retrospective_research)
+    args$reference_model <- if (!isTRUE(input$retrospective_research)) "Regular Baseline" else NULL
+    args$run_name <- run_name
+  }
+  job_dir <- tempfile("microhub-comparison-")
+  dir.create(job_dir)
+  saveRDS(list(root = getwd(), incremental = incremental, args = args,
+    growth_cap = comparison_safeguards()$growth_cap,
+    safeguards = comparison_safeguards()), file.path(job_dir, "request.rds"))
+  comparison_job$started <- Sys.time()
+  comparison_job$dir <- job_dir
+  comparison_job$incremental <- incremental
+  comparison_job$run_name <- run_name
+  comparison_job$cancelled <- FALSE
+  comparison_job$busy <- TRUE
+  comparison_job$message <- "Starting comparison. You can keep using Forecast while models run."
+  lapply(comparison_control_ids, shinyjs::disable)
+  disable("run_retrospective")
+  # RHOME tells Rscript which R to run. Without it, Rscript uses the R_HOME
+  # compiled in at build time, which in the relocated desktop runtime points
+  # at a system R that does not exist ("Rscript execution error: No such
+  # file or directory").
+  Sys.setenv(RHOME = R.home())
+  status <- tryCatch(system2(file.path(R.home("bin"), "Rscript"),
+    args = c(shQuote(file.path(getwd(), "server", "comparison_worker.R")), shQuote(job_dir)),
+    stdout = file.path(job_dir, "worker.log"), stderr = file.path(job_dir, "worker.log"), wait = FALSE), error = identity)
+  if (inherits(status, "error") || !identical(as.integer(status), 0L)) {
+    comparison_job$busy <- FALSE
+    comparison_job$message <- "The comparison process could not start. Check that the local R runtime can launch Rscript."
+    lapply(comparison_control_ids, shinyjs::enable)
+  }
+}
+
+observe({
+  req(isTRUE(comparison_job$busy))
+  invalidateLater(1000, session)
+  job_dir <- comparison_job$dir
+  completed <- file.path(job_dir, "done.rds")
+  if (!file.exists(completed)) {
+    pid_path <- file.path(job_dir, "pid")
+    pid <- if (file.exists(pid_path)) suppressWarnings(as.integer(readLines(pid_path, warn = FALSE)[1])) else NA_integer_
+    alive <- if (!is.na(pid)) comparison_worker_alive(pid) else TRUE
+    elapsed <- as.numeric(difftime(Sys.time(), comparison_job$started, units = "secs"))
+    log_path <- file.path(job_dir, "worker.log")
+    # The worker writes its pid before anything else, so output with no pid
+    # means R itself failed to start: report it now rather than after 60 s.
+    failed_start <- is.na(pid) && (elapsed > 60 ||
+      (elapsed > 5 && file.exists(log_path) && isTRUE(file.size(log_path) > 0)))
+    if (!isTRUE(alive) || failed_start) {
+      comparison_job$busy <- FALSE
+      log_path <- file.path(job_dir, "worker.log")
+      log_tail <- if (file.exists(log_path)) tail(readLines(log_path, warn = FALSE), 3) else character()
+      comparison_job$message <- paste(
+        "The comparison process stopped unexpectedly. Previous results are still available; run again to retry.",
+        if (length(log_tail)) paste("Details:", paste(log_tail, collapse = " ")) else "")
+      lapply(comparison_control_ids, shinyjs::enable)
+      return()
+    }
+    progress <- if (file.exists(file.path(job_dir, "progress.rds")))
+      tryCatch(suppressWarnings(readRDS(file.path(job_dir, "progress.rds"))), error = function(e) NULL) else NULL
+    if (!is.null(progress) && !comparison_job$cancelled) comparison_job$message <- progress
+    return()
+  }
+  finished <- tryCatch(readRDS(completed), error = function(e) NULL)
+  if (is.null(finished)) return()
+  comparison_job$busy <- FALSE
+  lapply(comparison_control_ids, shinyjs::enable)
+  if (!is.null(finished$error)) {
+    comparison_job$message <- paste("Comparison failed:", finished$error, "Previous results are still available. Adjust the setup and try again.")
+    return()
+  }
+  retrospective$result <- finished$result
+  retrospective$result_stale <- FALSE
+  retrospective$time_period_stale <- isTRUE(finished$cancelled)
+  retrospective$stale_modal_shown <- FALSE
+  retrospective$run_name <- comparison_job$run_name
+  if (!comparison_job$incremental) {
+    retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(finished$result)
+  }
+  retrospective$ensemble_members <- retrospective_null_coalesce(finished$result$ensemble_models, character())
+  comparison_job$cancelled <- isTRUE(finished$cancelled)
+  comparison_job$message <- if (isTRUE(finished$cancelled))
+    "Stopped. Completed forecasts have been kept and can be saved. Run again to start a complete comparison." else
+    if (NROW(finished$result$failures) > 0)
+      paste("Comparison finished with", NROW(finished$result$failures), "failed fit(s). Check Run summary and model status before comparing scores.") else
+      "Comparison complete. Review scores below and save the comparison to reopen it later."
+  if (!is.null(finished$result$zip_path) && file.exists(finished$result$zip_path)) enable("download_retrospective_zip")
+})
+observeEvent(input$stop_comparison, {
+  req(isTRUE(comparison_job$busy))
+  file.create(file.path(comparison_job$dir, "cancel"))
+  comparison_job$cancelled <- TRUE
+  comparison_job$message <- "Stopping after the current model fit. Completed forecasts will be kept."
+})
+output$comparison_job_ui <- renderUI({
+  if (is.null(comparison_job$message)) return(NULL)
+  tagList(div(class = "alert alert-info", role = "status", comparison_job$message),
+    if (isTRUE(comparison_job$busy) && !isTRUE(comparison_job$cancelled))
+      actionButton("stop_comparison", "Stop after current fit", class = "btn-outline-secondary"))
+})
+session$onSessionEnded(function() {
+  isolate(if (isTRUE(comparison_job$busy)) file.create(file.path(comparison_job$dir, "cancel")))
+})
+
+observeEvent(input$retrospective_archive, {
+  req(!isTRUE(comparison_job$busy), input$retrospective_archive)
+  extracted <- tryCatch(open_comparison_archive(input$retrospective_archive$datapath), error = identity)
+  if (inherits(extracted, "error")) {
+    showNotification(conditionMessage(extracted), type = "error", duration = NULL)
+    return()
+  }
+  if (!is.null(retrospective$result)) {
+    retrospective$pending_load_dir <- extracted
+    showModal(modalDialog(title = "Open saved comparison?",
+      "This replaces the current comparison. Save it first if you need to keep it.",
+      footer = tagList(modalButton("Keep current comparison"), actionButton("confirm_retrospective_load_run", "Open comparison"))))
+  } else process_retrospective_load(extracted)
+})
+
+output$comparison_safeguards_ui <- renderUI({
+  sg <- comparison_safeguards()
+  zone <- input_or_default(input$retrospective_seasonality, input$seasonality)
+  tags$p(class = "plot-helper-text",
+    "Uses the Forecast tab's advanced settings: ",
+    if (length(sg$excluded_seasons) == 0) "every season used for training" else
+      paste0("seasons left out of training: ", paste(season_label(sg$excluded_seasons, zone), collapse = ", "),
+             " (forecast dates inside them are skipped)"),
+    "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off.")
+})

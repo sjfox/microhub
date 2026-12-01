@@ -137,6 +137,7 @@ plot_forecasts <- function(
     facet_wrap(~ target_group, ncol = facet_cols, scales = "free_y") +
     labs(
       title = target_name,
+      subtitle = forecast_plot_key(has_dropped = nrow(dropped_points) > 0),
       x = NULL,
       y = "Value"
     ) +
@@ -144,9 +145,21 @@ plot_forecasts <- function(
     theme_minimal() +
     theme(
       title = element_text(face = "bold"),
+      plot.subtitle = element_text(face = "plain", size = 9, colour = "gray30"),
       strip.text = element_text(face = "bold"),
       axis.title.y = element_text(face = "plain", vjust = 2.5)
     )
+}
+
+# Plain-language key for the forecast plot, so readers don't need to know
+# what quantiles or prediction intervals are.
+forecast_plot_key <- function(has_dropped = FALSE) {
+  paste0(
+    "Black dots: reported data.  ",
+    if (isTRUE(has_dropped)) "Blue dots: recent weeks left out as incomplete.  " else "",
+    "Red dots: same weeks one year earlier.\n",
+    "Line: most likely value.  Dark band: 50% likely range.  Light band: 95% likely range."
+  )
 }
 
 choose_forecast_facet_cols <- function(n_target_groups) {

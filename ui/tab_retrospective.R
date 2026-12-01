@@ -1,136 +1,93 @@
 nav_panel(
-  title = "Retrospective",
-  layout_columns(
-    col_widths = c(4, 8),
-    card(
-      strong("Data"),
-      fileInput(
-        "retrospective_file",
-        "Choose CSV File",
-        accept = c(
-          "text/csv",
-          "text/comma-separated-values,text/plain",
-          ".csv"
-        )
-      ),
+  title = "Compare past performance", value = "compare",
+  tags$p(class = "workflow-intro", "Compare models on past weeks using your uploaded data. Start with one configuration per model; open Research options for experiments."),
+  checkboxInput("retrospective_research", "Research options: parameter experiments and saved runs", FALSE),
+  layout_columns(col_widths = c(4, 8),
+    card(id = "comparison_setup",
+      strong("1. Data"),
+      actionButton("use_forecast_data", "Use forecast dataset", class = "btn-outline-primary"),
       uiOutput("retrospective_upload_status_ui"),
-      tags$hr(),
-      strong("Retrospective Settings"),
-      selectizeInput(
-        inputId = "retrospective_country_select",
-        label = "Local Seasonality",
-        choices = epizone_choices,
-        selected = "Paraguay",
-        width = "100%",
-        options = list(
-          placeholder = "Type to search countries...",
-          maxOptions = length(epizone_choices)
-        )
+      tags$details(tags$summary("Use another dataset or open saved results"),
+        fileInput("retrospective_file", "Upload weekly data", accept = ".csv"),
+        fileInput("retrospective_archive", "Open saved comparison (.zip)", accept = ".zip"),
+        downloadButton("download_retrospective_template", "Download data template"),
+        conditionalPanel("input.retrospective_research",
+          helpText("For an older extracted project, choose its output folder."),
+          shinyFiles::shinyDirButton("retrospective_load_run_dir", "Open extracted folder", "Select a retrospective output folder"))
       ),
-      shinyjs::hidden(
-        radioButtons(
-          inputId = "retrospective_seasonality",
-          label = NULL,
-          choices = list("A" = "A", "B" = "B", "C" = "C", "D" = "D", "E" = "E"),
-          selected = "E"
-        )
+      tags$hr(), strong("2. Evaluation period"),
+      div(id = "retrospective_single_data_type_block",
+        radioButtons("retrospective_data_type", "Data type",
+          c("Counts" = "count", "Proportion (0–1)" = "proportion"), "count", inline = TRUE)),
+      div(id = "retrospective_single_seasonality_block",
+        selectizeInput("retrospective_country_select", "Country / seasonal pattern", epizone_choices, "Paraguay"),
+        shinyjs::hidden(radioButtons("retrospective_seasonality", NULL, c("A", "B", "C", "D", "E"), "E")),
+        uiOutput("retrospective_zone_badge_ui")),
+      uiOutput("retrospective_group_seasonality_ui"),
+      selectInput("retrospective_start_week", "First forecast date", NULL),
+      selectInput("retrospective_end_week", "Last forecast date", NULL),
+      numericInput("retrospective_horizon", "Weeks ahead", 4, min = 1, max = 6),
+      selectInput("retrospective_data_to_drop",
+        label = tagList("Exclude recent incomplete weeks", modal_info_link("modal_data_drop")),
+        choices = c("0 weeks", "1 week" = "1 week", "2 weeks" = "2 week", "3 weeks" = "3 week", "4 weeks" = "4 week"),
+        selected = "0 weeks"),
+      helpText("Use the same setting as your weekly forecast so the comparison reflects the delay you work with in practice."),
+      uiOutput("comparison_safeguards_ui"),
+      strong("3. Compare models"),
+      helpText("Regular Baseline is included as the comparison reference. A median ensemble is built automatically in the standard comparison."),
+      tags$details(tags$summary("Choose models"),
+        checkboxGroupInput("retrospective_models", NULL,
+          choices = retrospective_model_choices[!retrospective_model_choices %in% retrospective_development_model_choices],
+          selected = retrospective_default_model_choices)),
+      conditionalPanel("input.retrospective_research",
+        tags$details(tags$summary("Configure experiments"),
+          selectInput("retrospective_config_model", "Model", retrospective_model_choices),
+          uiOutput("retrospective_parameter_inputs_ui"),
+          textInput("retrospective_config_label", "Configuration name (optional)", ""),
+          actionButton("add_retrospective_config", "Add configuration"),
+          actionButton("reset_retrospective_configs", "Reset configurations"),
+          uiOutput("retrospective_remove_config_ui"),
+          div(class = "retrospective-config-scroll", DTOutput("retrospective_config_table"))),
+        textInput("retrospective_run_name", "Experiment name (optional)", ""),
+        tags$details(tags$summary("INFLAenza spatial and seasonal files"),
+          helpText("These files apply only to this comparison dataset. Select their corresponding settings in an INFLAenza configuration."),
+          fileInput("retrospective_neighbor_graph_file", "Neighbor graph", accept = ".csv"),
+          uiOutput("retrospective_neighbor_graph_status_ui"),
+          fileInput("retrospective_season_groups_file", "Seasonal groups", accept = ".csv"),
+          uiOutput("retrospective_season_groups_status_ui"))
       ),
-      uiOutput("retrospective_zone_badge_ui"),
-      selectInput(
-        "retrospective_start_week",
-        "First Reference Week",
-        choices = NULL
-      ),
-      selectInput(
-        "retrospective_end_week",
-        "Last Reference Week",
-        choices = NULL
-      ),
-      numericInput(
-        "retrospective_horizon",
-        "Forecast Horizon (Weeks)",
-        value = 4,
-        min = 1,
-        max = 6
-      ),
-      checkboxGroupInput(
-        "retrospective_models",
-        "Models",
-        choices = retrospective_model_choices,
-        selected = retrospective_default_model_choices
-      ),
-      div(
-        style = "display:flex; gap:8px; margin:6px 0 14px 0;",
-        actionButton(
-          "select_all_retrospective_models",
-          "Select All",
-          style = "flex:1;"
-        ),
-        actionButton(
-          "clear_retrospective_models",
-          "Clear All",
-          style = "flex:1;"
-        )
-      ),
-      actionButton(
-        "run_retrospective",
-        "Run Retrospective"
-      ),
-      downloadButton(
-        "download_retrospective_zip",
-        "Download Retrospective ZIP"
-      )
+      uiOutput("retrospective_run_size_ui"),
+      actionButton("run_retrospective", "Compare models", class = "btn-primary btn-lg"),
+      uiOutput("retrospective_run_blockers_ui"),
+      uiOutput("comparison_job_ui"),
+      downloadButton("download_retrospective_zip", "Save comparison (.zip)")
     ),
-    tags$div(
-      class = "data-tab-scroll-panel",
-      div(
-        class = "alert alert-warning",
-        style = "padding:10px 12px; margin-bottom:1rem;",
-        tags$strong("Interpret with caution. "),
-        "These retrospective results are calculated using the finalized uploaded dataset, not archived data snapshots as they were available in real time. Scores are useful for comparing models on this dataset, but they should not be interpreted as expected real-time forecast performance."
-      ),
-      card(
-        card_header("Retrospective Summary"),
-        uiOutput("retrospective_run_summary_ui")
-      ),
-      card(
-        card_header("Forecast Visualization"),
-        tags$p(
-          class = "plot-helper-text",
-          "Observed target data with thinned forecast medians and prediction intervals across the retrospective evaluation period."
-        ),
-        uiOutput("retrospective_forecast_plot_message_ui"),
-        plotOutput("retrospective_ensemble_forecast_plot", height = "460px")
-      ),
-      card(
-        card_header("Scoring Summary"),
-        tags$p(
-          class = "plot-helper-text",
-          "Weighted interval score (WIS) is lower when forecasts are sharper and better calibrated. Relative WIS compares each model to Regular Baseline for the same forecast targets when Regular Baseline was run."
-        ),
-        navset_card_underline(
-          nav_panel(
-            "Overall",
-            DTOutput("retrospective_score_overall_table")
-          ),
-          nav_panel(
-            "Target Groups",
-            downloadButton(
-              "download_retrospective_score_target_group_plot",
-              "Download Plot"
-            ),
-            plotOutput("retrospective_score_target_group_plot", height = "420px"),
-            DTOutput("retrospective_score_target_group_table")
-          ),
-          nav_panel(
-            "Forecast Dates",
-            downloadButton(
-              "download_retrospective_score_forecast_date_plot",
-              "Download Plot"
-            ),
-            plotOutput("retrospective_score_forecast_date_plot", height = "420px"),
-            DTOutput("retrospective_score_forecast_date_table")
-          )
+    div(
+      div(class = "alert alert-info",
+        strong("About this comparison. "),
+        "This uses finalized uploaded data, not archived real-time snapshots. Scores describe this dataset; they do not guarantee future forecast performance."),
+      uiOutput("comparison_empty_ui"),
+      conditionalPanel("output.comparison_has_results",
+        tags$details(tags$summary("Run summary and model status"), uiOutput("retrospective_run_summary_ui")),
+        conditionalPanel("input.retrospective_research",
+          tags$details(tags$summary("Change reference or customize ensemble"), uiOutput("retrospective_ensemble_controls_ui"))),
+        uiOutput("retrospective_overall_pooled_card_ui"),
+        card(card_header("Model performance"),
+          uiOutput("retrospective_group_select_ui"),
+          p("Relative WIS: lower is better; 1 equals the named baseline. Coverage describes how often observations fall inside forecast intervals. Compare the number of evaluated targets before interpreting a ranking."),
+          uiOutput("retrospective_group_scoring_reference_note_ui"),
+          checkboxInput("comparison_all_metrics", "Show all scoring metrics", FALSE),
+          DTOutput("retrospective_score_overall_table"),
+          tags$details(tags$summary("Explore forecasts and score breakdowns"),
+            uiOutput("retrospective_plot_model_ui"),
+            uiOutput("retrospective_forecast_plot_message_ui"),
+            plotOutput("retrospective_ensemble_forecast_plot", height = "460px"),
+            navset_underline(
+              nav_panel("Target groups", downloadButton("download_retrospective_score_target_group_plot", "Download plot"),
+                plotOutput("retrospective_score_target_group_plot"), DTOutput("retrospective_score_target_group_table")),
+              nav_panel("Forecast dates", downloadButton("download_retrospective_score_forecast_date_plot", "Download plot"),
+                plotOutput("retrospective_score_forecast_date_plot"), DTOutput("retrospective_score_forecast_date_table"))
+            ))
         )
       )
     )

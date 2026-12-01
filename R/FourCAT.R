@@ -65,6 +65,12 @@ find_fourcat_python <- function(venv_name = FOURCAT_VENV) {
   existing[[1]]
 }
 
+fourcat_extract_target_group <- function(grouping_var) {
+  grouping_var <- as.character(grouping_var)
+  parsed <- stringr::str_split_fixed(grouping_var, "\\|\\|", 2)
+  dplyr::if_else(nzchar(parsed[, 2]), parsed[, 2], parsed[, 1])
+}
+
 run_fourcat_cli <- function(
     data_folder,
     checkpoint,
@@ -224,8 +230,14 @@ fit_process_fourcat <- function(
     zone,
     seeds             = c(41L, 42L, 43L),
     input_len         = 32L,
-    min_series_length = 40L
+    min_series_length = 40L,
+    data_type         = "count"
 ) {
+  # data_type is accepted only for signature parity with every other
+  # fit_process_*() model -- it has NO effect on FourCAT's own inference.
+  # The checkpoint was trained purely on count data and is not adapted for
+  # proportions (see modal-data-type.md); this parameter is deliberately a
+  # no-op here rather than silently reinterpreting the model's output.
 
   # --- 1. Write temp CSVs in FourCAT loader format ---
   tmp_data_dir <- wrangle_fourcat(clean_data, zone = zone)
@@ -273,36 +285,46 @@ fit_process_fourcat <- function(
   # exactly one reference_date across all groups and seeds, preventing
   # duplicate (grouping_var, horizon, quantile) rows that break spread() in
   # plot_forecasts().
-  latest_ref_date <- max(as.Date(all_seeds$reference_date), na.rm = TRUE)
-
+  # Keep the latest window per series (not one global date) so a group whose
+  # data end earlier still gets a forecast; horizons are re-derived below.
   all_seeds <- all_seeds |>
-    dplyr::filter(as.Date(reference_date) == latest_ref_date)
+    dplyr::group_by(grouping_var) |>
+    dplyr::filter(as.Date(reference_date) == max(as.Date(reference_date), na.rm = TRUE)) |>
+    dplyr::ungroup()
 
 
   # --- 4. Ensemble: mean across seeds at each (grouping_var, horizon, quantile) ---
   ensembled <- all_seeds |>
-    dplyr::group_by(grouping_var, horizon, quantile) |>
+    dplyr::mutate(target_end_date = as.Date(target_end_date)) |>
+    dplyr::group_by(grouping_var, horizon, target_end_date, quantile) |>
     dplyr::summarise(value = mean(value, na.rm = TRUE), .groups = "drop")
+
+  # Horizon is derived from the target date relative to each group's last
+  # observation (1 = the first week after the data end), so the label can never
+  # drift from the date the model actually predicted.
+  last_obs <- clean_data |>
+    dplyr::group_by(target_group) |>
+    dplyr::summarise(last_obs_date = max(as.Date(date)), .groups = "drop")
 
   # --- 5. Reformat to match the output contract of all other models ---
   # Required columns: horizon, target_group, output_type, output_type_id, value
   #
-  # grouping_var in FourCAT is stored as "target_group||grouping_var_type"
-  # (set by SurveillanceDataLoader._compose_grouping_key). We split on "||"
-  # to recover the original target_group name.
+  # Newer FourCAT loaders may return either a raw target group or a delimited
+  # grouping key, depending on which grouping columns were present.
 
   result <- ensembled |>
     dplyr::mutate(
-      target_group   = stringr::str_split_fixed(as.character(grouping_var), "\\|\\|", 2)[, 2],
+      target_group   = fourcat_extract_target_group(grouping_var),
       output_type    = "quantile",
       output_type_id = as.character(round(as.numeric(quantile), 3)),
       value          = pmax(value, 0),          # clip negatives before rounding
-      value          = round(value, 0),
-      horizon        = as.integer(horizon) + 1L # convert 0-indexed to 1-indexed
-      # to match the other models
-      # (format_forecasts expects
-      # horizon >= 1 before re-labeling)
+      value          = round(value, 0)
     ) |>
+    dplyr::left_join(last_obs, by = "target_group") |>
+    dplyr::mutate(
+      horizon = as.integer(round(as.numeric(target_end_date - last_obs_date) / 7))
+    ) |>
+    dplyr::filter(horizon >= 1L) |>
     dplyr::filter(horizon <= fcast_horizon) |>
     dplyr::select(horizon, target_group, output_type, output_type_id, value) |>
     dplyr::arrange(target_group, horizon, output_type_id)

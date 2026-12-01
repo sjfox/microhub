@@ -1,0 +1,73 @@
+name: Tests
+
+# Runs the R test suite and the Shiny workflow smoke test.
+# Runs on every pull request, and on pushes to main/tags it is called by the Docker
+# publish workflow so an image is only published from code that passes.
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  r-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: "no"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version numbers agree
+        run: |
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then tools/check-version.sh "$GITHUB_REF_NAME"; else tools/check-version.sh; fi
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libcurl4-openssl-dev libssl-dev libxml2-dev libudunits2-dev \
+            libgdal-dev libgeos-dev libproj-dev libfontconfig1-dev \
+            libharfbuzz-dev libfribidi-dev libfreetype6-dev libpng-dev \
+            libtiff5-dev libjpeg-dev cmake
+
+      - name: Cache R packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.R_LIBS_USER }}
+          key: r-${{ runner.os }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('R/install-packages.R', '.github/workflows/tests.yml') }}
+          restore-keys: r-${{ runner.os }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-
+
+      - name: Install R packages
+        run: |
+          # setup-r (use-public-rspm) already points CRAN at binaries built for
+          # this runner's Ubuntu release; don't hard-code a release here.
+          options(Ncpus = 4)
+          install.packages(c("pak", "testthat", "withr", "zip"))
+          pkgs <- c("dplyr", "readr", "lubridate", "tidyr", "purrr", "forcats", "tibble", "stringr", "arrow",
+                    "ggplot2", "scales", "cowplot", "gridExtra", "ggtext",
+                    "shiny", "shinyjs", "bslib", "DT", "markdown", "shinyFiles",
+                    "mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "hubEvals", "hubEnsembles",
+                    "sn", "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts",
+                    "cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f", "reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283")
+          pak::pkg_install(pkgs, ask = FALSE, upgrade = FALSE)
+          if (!requireNamespace("INLA", quietly = TRUE)) {
+            install.packages("INLA", repos = c(getOption("repos"), INLA = "https://inla.r-inla-download.org/R/stable"), dep = TRUE)
+          }
+        shell: Rscript {0}
+
+      - name: Run unit tests
+        run: Rscript run_tests.R
+
+      - name: Run workflow smoke test
+        run: Rscript tests/workflow-smoke.R

@@ -1,4 +1,4 @@
-name: Build Windows Desktop App + Publish
+name: Build Windows Desktop App (+ optional publish)
 
 # Produces ONE portable MicroHub.exe. No installer, no admin rights: the R and
 # Python runtime is compiled into the binary and unpacked to
@@ -6,8 +6,17 @@ name: Build Windows Desktop App + Publish
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the build to the public MicroHub release (leave off for test builds; they are saved as run artifacts)"
+        type: boolean
+        default: false
   # Additive: lets build-all.yml invoke this. Manual runs are unaffected.
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
 
 jobs:
   runtime:
@@ -197,7 +206,9 @@ jobs:
 
       # Attaches to the same release the macOS workflow publishes, so one page
       # carries both downloads. Creates the release only if it does not exist.
+      # Test builds (publish off) keep only the artifact above.
       - name: Attach to the MicroHub release
+        if: ${{ inputs.publish }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

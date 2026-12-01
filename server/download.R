@@ -1,8 +1,139 @@
 # Download tab ================================================================
 
+normalize_download_format <- function(format) {
+  if (is.null(format) || length(format) == 0 || is.na(format[[1]])) {
+    return("csv")
+  }
+
+  format <- tolower(as.character(format)[[1]])
+  if (identical(format, "parquet")) "parquet" else "csv"
+}
+
+download_file_extension <- function(format) {
+  normalize_download_format(format)
+}
+
+sanitize_download_model_name <- function(model) {
+  safe_name <- gsub("[^A-Za-z0-9]+", "_", as.character(model))
+  safe_name <- gsub("^_+|_+$", "", safe_name)
+  safe_name[is.na(safe_name) | nchar(safe_name) == 0] <- "model"
+  substr(safe_name, 1, 80)
+}
+
+download_model_file_names <- function(models, reference_date_label, format) {
+  safe_names <- make.unique(sanitize_download_model_name(models), sep = "_")
+  paste0(
+    safe_names,
+    "_",
+    reference_date_label,
+    ".",
+    download_file_extension(format)
+  )
+}
+
+write_forecast_export <- function(df, path, format) {
+  format <- normalize_download_format(format)
+
+  if (identical(format, "parquet")) {
+    if (!requireNamespace("arrow", quietly = TRUE)) {
+      stop("The arrow package is required to export Parquet files.", call. = FALSE)
+    }
+    arrow::write_parquet(df, path)
+  } else {
+    readr::write_csv(df, path)
+  }
+
+  invisible(path)
+}
+
+# Hub submission format =========================================================
+# Hubverse forecast hubs expect one file per model named
+# <reference_date>-<team>-<model>.csv with the columns below, only
+# horizons >= 0, and a `location` (here: the target group) and `target`.
+
+hub_safe_name <- function(x) {
+  x <- gsub("[^A-Za-z0-9]+", "_", as.character(x))
+  x <- gsub("^_+|_+$", "", x)
+  ifelse(nchar(x) == 0, "model", x)
+}
+
+to_hub_submission <- function(df, target, location_map = NULL) {
+  target <- trimws(as.character(target %||% ""))
+  if (!nzchar(target)) target <- "wk inc"
+  out <- df |>
+    dplyr::mutate(
+      reference_date = as.Date(reference_date),
+      target_end_date = as.Date(target_end_date),
+      horizon = as.integer(round(as.numeric(horizon))),
+      location = as.character(target_group)
+    ) |>
+    dplyr::filter(horizon >= 0)
+  if (!is.null(location_map) && length(location_map) > 0) {
+    mapped <- unname(location_map[out$location])
+    out$location <- ifelse(is.na(mapped), out$location, mapped)
+  }
+  out |>
+    dplyr::transmute(
+      model = as.character(model),
+      reference_date = format(reference_date, "%Y-%m-%d"),
+      target = target,
+      horizon,
+      location,
+      target_end_date = format(target_end_date, "%Y-%m-%d"),
+      output_type = as.character(output_type),
+      output_type_id = as.character(output_type_id),
+      value = as.numeric(value)
+    ) |>
+    dplyr::arrange(model, location, horizon, as.numeric(output_type_id))
+}
+
+write_hub_submission_zip <- function(df, output_zip, team, target, location_map = NULL) {
+  team <- hub_safe_name(if (is.null(team) || !nzchar(trimws(team))) "MicroHub" else team)
+  hub <- to_hub_submission(df, target, location_map)
+  if (nrow(hub) == 0) stop("There are no forecasts for this week or later to submit.", call. = FALSE)
+  temp_dir <- tempfile("microhub-hub-submission_")
+  dir.create(temp_dir)
+  on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
+  files <- character()
+  for (m in unique(hub$model)) {
+    model_df <- hub[hub$model == m, , drop = FALSE]
+    ref <- max(model_df$reference_date)
+    model_dir <- paste0(team, "-", hub_safe_name(m))
+    dir.create(file.path(temp_dir, model_dir), showWarnings = FALSE)
+    f <- file.path(model_dir, paste0(ref, "-", model_dir, ".csv"))
+    readr::write_csv(dplyr::select(model_df, -model), file.path(temp_dir, f))
+    files <- c(files, f)
+  }
+  zip::zip(zipfile = output_zip, files = files, root = temp_dir, mode = "mirror")
+  invisible(output_zip)
+}
+
+write_forecast_exports_by_model <- function(df, output_zip, format, reference_date_label) {
+  format <- normalize_download_format(format)
+  model_names <- unique(as.character(df$model))
+  file_names <- download_model_file_names(model_names, reference_date_label, format)
+  temp_dir <- tempfile("microhub-output-by-model_")
+  dir.create(temp_dir)
+  on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
+
+  paths <- file.path(temp_dir, file_names)
+  for (i in seq_along(model_names)) {
+    model_df <- df |>
+      dplyr::filter(as.character(model) == model_names[[i]])
+    write_forecast_export(model_df, paths[[i]], format)
+  }
+
+  zip::zip(zipfile = output_zip, files = file_names, root = temp_dir, mode = "mirror")
+  if (!file.exists(output_zip)) {
+    stop("Failed to create model forecast zip file.", call. = FALSE)
+  }
+
+  invisible(output_zip)
+}
+
 # Combine all model results into one data frame
 combined_results <- reactive({
-  req(rv$raw_data)
+  req(rv$raw_data, forecasts_current())
 
   combined <- bind_rows(
     rv$baseline_regular,
@@ -13,6 +144,7 @@ combined_results <- reactive({
     rv$calcopycat,
     rv$fourcat,
     rv$newgbqr,
+    rv$starima,
     if (length(rv$outside_models) > 0) bind_rows(rv$outside_models) else NULL,
     rv$ensemble
   )
@@ -24,8 +156,8 @@ combined_results <- reactive({
       model           = factor(model),
       reference_date  = format(reference_date, "%Y-%m-%d"),
       horizon         = round(horizon, 0),
-      target_end_date = format(target_end_date, "%Y-%m-%d"),
-      value           = round(value, 0)
+      target_end_date = format(target_end_date, "%Y-%m-%d")
+
     )
 })
 
@@ -37,19 +169,21 @@ available_download_models <- reactive({
     as.character()
 })
 
-# Keep the download model selector in sync with available forecasts
+# Keep intentional exclusions when a model is rerun. Only genuinely new models are added.
+download_models_seen <- NULL
 observe({
   choices <- available_download_models()
   current_selection <- isolate(input$download_models)
 
-  if (is.null(current_selection) || length(current_selection) == 0) {
+  if (is.null(download_models_seen)) {
     selected <- choices
   } else {
     selected <- intersect(current_selection, choices)
-    newly_available <- setdiff(choices, current_selection)
+    newly_available <- setdiff(choices, download_models_seen)
     selected <- c(selected, newly_available)
   }
 
+  download_models_seen <<- choices
   updateSelectizeInput(
     session,
     "download_models",
@@ -68,6 +202,7 @@ selected_download_results <- reactive({
 })
 
 available_model_plot_results <- reactive({
+  if (!forecasts_current()) return(list())
   plot_results <- list(
     list(
       name = "Regular Baseline",
@@ -91,13 +226,13 @@ available_model_plot_results <- reactive({
     ),
     list(
       name = "Copycat",
-      forecast_df = rv$copycat,
+      forecast_df = rv$calcopycat,
       caption = "Forecast with the Copycat model."
     ),
     list(
-      name = "CalCopycat",
-      forecast_df = rv$calcopycat,
-      caption = "Forecast with the CalCopycat model."
+      name = "Spline Copycat",
+      forecast_df = rv$copycat,
+      caption = "Forecast with the Spline Copycat model (legacy)."
     ),
     list(
       name = "FourCAT",
@@ -105,9 +240,14 @@ available_model_plot_results <- reactive({
       caption = "Forecast with the FourCAT model."
     ),
     list(
-      name = "newGBQR",
+      name = "flexGBQR",
       forecast_df = rv$newgbqr,
-      caption = "Forecast with the newGBQR model."
+      caption = "Forecast with the flexGBQR model."
+    ),
+    list(
+      name = "STArima",
+      forecast_df = rv$starima,
+      caption = "Forecast with the STArima model."
     ),
     list(
       name = "Ensemble",
@@ -130,7 +270,7 @@ build_download_plot_specs <- function(plot_results) {
 
 # Enable download button when results are available
 observe({
-  if (!is.null(selected_download_results()) && nrow(selected_download_results()) > 0) {
+  if (forecasts_current() && length(input$download_models) > 0 && has_forecasts_in_memory(rv)) {
     enable("download_results")
   } else {
     disable("download_results")
@@ -158,17 +298,47 @@ output$results_preview <- renderDT({
   )
 })
 
-# Download results CSV
+# Download forecast results
 output$download_results <- downloadHandler(
   filename = function() {
-    paste0(
-      "microhub-output_",
-      get_reference_date_label(selected_download_results()),
-      ".csv"
-    )
+    format <- normalize_download_format(input$download_format)
+    reference_date_label <- get_reference_date_label(selected_download_results())
+
+    if (identical(input$download_packaging, "hub")) {
+      paste0("microhub-hub-submission_", reference_date_label, ".zip")
+    } else if (identical(input$download_packaging, "individual")) {
+      paste0("microhub-output-by-model_", reference_date_label, ".zip")
+    } else {
+      paste0(
+        "microhub-output_",
+        reference_date_label,
+        ".",
+        download_file_extension(format)
+      )
+    }
   },
   content = function(filename) {
-    write.csv(x = selected_download_results(), file = filename, row.names = FALSE)
+    format <- normalize_download_format(input$download_format)
+    results <- selected_download_results()
+    reference_date_label <- get_reference_date_label(results)
+
+    if (identical(input$download_packaging, "hub")) {
+      write_hub_submission_zip(
+        df = results,
+        output_zip = filename,
+        team = input$hub_team,
+        target = input$hub_target
+      )
+    } else if (identical(input$download_packaging, "individual")) {
+      write_forecast_exports_by_model(
+        df = results,
+        output_zip = filename,
+        format = format,
+        reference_date_label = reference_date_label
+      )
+    } else {
+      write_forecast_export(results, filename, format)
+    }
   }
 )
 
@@ -195,7 +365,7 @@ output$download_plots_pdf <- downloadHandler(
 
 # Enable the report button once an Ensemble has been generated
 observe({
-  if (has_forecast_rows(rv$ensemble)) {
+  if (forecasts_current() && has_forecast_rows(rv$ensemble)) {
     enable("download_report_pdf")
   } else {
     disable("download_report_pdf")
@@ -209,12 +379,10 @@ output$download_report_pdf <- downloadHandler(
            input$report_language %||% "en", ".pdf")
   },
   content = function(filename) {
-    req(has_forecast_rows(rv$ensemble), rv$raw_data)
+    req(forecasts_current(), has_forecast_rows(rv$ensemble), rv$raw_data)
     lang <- input$report_language %||% "en"
     tryCatch({
-      country <- country_from_upload_filename(
-        rv$active_upload_name, epizone_data, default = "Country"
-      )
+      country <- input$country_select
       report <- build_forecast_report(
         country         = country,
         raw_data        = rv$raw_data,
@@ -222,10 +390,16 @@ output$download_report_pdf <- downloadHandler(
         forecast_date   = input$forecast_date,
         data_to_drop    = input$data_to_drop,
         seasonality     = input$seasonality,
-        ensemble_models = input$ensemble_models,
+        # The models/method that actually produced rv$ensemble, snapshotted at
+        # "Run Ensemble" time -- NOT input$ensemble_models/input$ensemble_method,
+        # which reflect whatever is currently selected in the UI and may have
+        # since changed without the ensemble being re-run.
+        ensemble_models = rv$ensemble_members,
+        ensemble_method = rv$ensemble_method,
         output_models   = setdiff(available_download_models(), "Ensemble"),
         quantiles       = rv$quantiles_needed,
-        language        = lang
+        language        = lang,
+        data_type       = data_type()
       )
       write_forecast_report_pdf(report, filename)
     }, error = function(e) {

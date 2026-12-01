@@ -41,7 +41,8 @@ observeEvent(input$outside_model_file, {
 
   result <- validate_outside_model(
     file         = input$outside_model_file$datapath,
-    reference_df = combined_results() |> dplyr::filter(model != "Ensemble")
+    reference_df = combined_results() |> dplyr::filter(model != "Ensemble"),
+    data_type    = data_type()
   )
 
   rv$last_outside_model_validation <- result
@@ -135,7 +136,7 @@ output$outside_models_loaded_ui <- renderUI({
       selectInput(
         "remove_om_select",
         label    = NULL,
-        choices  = c("\u2014 select to remove \u2014" = "", names(loaded)),
+        choices  = c("(select to remove)" = "", names(loaded)),
         selected = "",
         width    = "100%"
       ),
@@ -172,7 +173,7 @@ observe({
   if (length(model_choices) >= 2) {
     current_selection    <- isolate(input$ensemble_models)
     non_baseline_choices <- model_choices[!grepl("Baseline", model_choices, ignore.case = TRUE)]
-    new_selection        <- intersect(union(current_selection, non_baseline_choices), model_choices)
+    new_selection <- if (is.null(rv$ensemble_members)) non_baseline_choices else intersect(current_selection, model_choices)
     updateSelectizeInput(session, "ensemble_models",
                          choices  = model_choices,
                          selected = new_selection,
@@ -184,59 +185,66 @@ observe({
 
 # Enable run_ensemble button once two models have been selected
 observe({
-  toggleState("run_ensemble", condition = length(input$ensemble_models) >= 2)
+  toggleState("run_ensemble", condition = forecasts_current() && length(input$ensemble_models) >= 2)
 })
 
-observeEvent(input$run_ensemble, {
-  req(rv$raw_data)
-  req(length(combined_results()) >= 2)
+# Build the ensemble from an explicit set of members/method, store it on `rv`
+# (alongside the members/method actually used, so downstream consumers like
+# the PDF report never have to guess from whatever the live inputs happen to
+# say later), and render its plot + download handler. Shared by the manual
+# "Run Ensemble" button below and by the "Run All Default Models" flow
+# (server/model_runs.R), which builds a default ensemble automatically once
+# the individual models finish.
+#
+# Returns the ensemble tibble on success, or NULL (leaving `rv$ensemble`
+# untouched) if fewer than two of `members` were actually available to
+# combine.
+run_and_render_ensemble <- function(members, method) {
+  req(forecasts_current())
+  ensemble_results <- NULL
+
   withProgress(message = "Ensemble", value = 0, {
     incProgress(0.1, detail = "Processing...")
 
-    ensemble_results <- combined_results() |>
-      filter(model %in% input$ensemble_models) |>
-      summarize(
-        value = round(median(value), 0),
-        .by = c(reference_date, horizon, target_end_date,
-                target_group, output_type, output_type_id)
-      ) |>
-      mutate(
-        reference_date  = as.Date(reference_date),
-        target_end_date = as.Date(target_end_date)
-      )
-
-    rv$ensemble <- ensemble_results |> mutate(model = "Ensemble", .before = 1)
-
-    incProgress(0.8, detail = "Plotting results...")
-
-    ensemble_grid <- plot_forecasts(
-      forecast_df = ensemble_results,
-      data_df = plot_data(),
-      seasonality = input$seasonality
-    )
-    ensemble_grid <- ggdraw(add_sub(
-      ensemble_grid,
-      "Forecast with the Ensemble model.",
-      x = 1, hjust = 1, size = 11, color = "gray20"
-    ))
-
-    ensemble_plot_path <- paste0(
-      "figures/plot-ensemble_",
-      get_reference_date_label(ensemble_results),
-      ".png"
+    ensemble_results <- build_ensemble(
+      forecasts = combined_results(),
+      members   = members,
+      method    = method,
+      data_type = data_type()
     )
 
-    output$ensemble_plots <- renderPlot({
-      save_model_plot_png(ensemble_plot_path, ensemble_grid)
-      enable("ensemble_plot_download")
-      ensemble_grid
-    })
+    if (!is.null(ensemble_results) && nrow(ensemble_results) > 0) {
+      rv$ensemble         <- ensemble_results
+      rv$ensemble_members <- members
+      rv$ensemble_method  <- method
+    }
 
     incProgress(1)
   })
 
-  output$ensemble_plot_download <- downloadHandler(
-    filename = function() ensemble_plot_path,
-    content  = function(file) file.copy(ensemble_plot_path, file, overwrite = TRUE)
+  invisible(ensemble_results)
+}
+
+observeEvent(input$run_ensemble, {
+  req(rv$raw_data)
+  available <- setdiff(as.character(unique(combined_results()$model)), "Ensemble")
+  members <- intersect(input$ensemble_models, available)
+  if (length(members) < 2) {
+    showNotification("Choose at least two models that have forecasts for this run.", type = "warning")
+    return(invisible(NULL))
+  }
+
+  result <- tryCatch(
+    run_and_render_ensemble(members = members, method = input$ensemble_method),
+    error = function(e) structure(list(), message = conditionMessage(e), class = "ensemble_error")
   )
+  if (inherits(result, "ensemble_error") || is.null(result) || nrow(result) == 0) {
+    why <- attr(result, "message")
+    showNotification(paste0("The combined forecast could not be updated",
+      if (!is.null(why) && nzchar(why)) paste0(": ", why) else
+        ". The selected models may not share forecast dates, horizons or quantiles.", "."),
+      type = "error", duration = NULL)
+    return(invisible(NULL))
+  }
+  showNotification("Combined forecast updated.", type = "message")
 })

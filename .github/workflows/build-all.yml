@@ -8,17 +8,26 @@ name: Build Mac and Windows Desktop Apps
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Attach the build to the public MicroHub release (leave off for test builds; they are saved as run artifacts)"
+        type: boolean
+        default: false
 
 jobs:
   macos:
     name: macOS
     uses: ./.github/workflows/mac-build.yml
+    with:
+      publish: ${{ inputs.publish }}
     permissions:
       contents: write
 
   windows:
     name: Windows
     uses: ./.github/workflows/windows-build.yml
+    with:
+      publish: ${{ inputs.publish }}
     permissions:
       contents: write
 
@@ -74,7 +83,11 @@ jobs:
             echo "A failure on either platform cancels the run, so the other"
             echo "may show as cancelled rather than failed."
             echo ""
-            echo "Both are attached to the MicroHub release when they succeed."
+            if [ "${{ inputs.publish }}" = "true" ]; then
+              echo "Both are attached to the MicroHub release when they succeed."
+            else
+              echo "Test build: download both from this run's Artifacts; the public release was not changed."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "${{ needs.macos.result }}" != "success" ] || [ "${{ needs.windows.result }}" != "success" ]; then

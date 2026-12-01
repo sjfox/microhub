@@ -1,0 +1,1 @@
+Copycat looks for past weeks whose recent trend looked like the last few weeks of your data, at the same time of year in earlier years, then projects what happened next in those weeks as possible futures. It answers the question: what happened next the last time things looked like this?

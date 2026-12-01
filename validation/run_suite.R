@@ -179,7 +179,17 @@ run_job <- function(job, root, out_dir, models, horizon, quantiles, every, pilot
       final_part <- truth |> dplyr::filter(date <= as.Date(reference_date) - 7)
       if (length(avail) == 0) return(final_part)
       snap <- vint |> dplyr::filter(as_of == max(avail)) |> dplyr::select(date, target_group, value)
-      dplyr::bind_rows(snap, final_part |> dplyr::filter(target_group %in% no_vintage_groups))
+      # Snapshots only hold recent history (stored from Aug 2022, and the
+      # first COVID snapshot has just 2 weeks), so fill each group's earlier
+      # weeks with final data: older values have long since stopped changing.
+      snap_start <- snap |> dplyr::group_by(target_group) |>
+        dplyr::summarise(first_snap = min(date), .groups = "drop")
+      older <- final_part |>
+        dplyr::inner_join(snap_start, by = "target_group") |>
+        dplyr::filter(date < first_snap) |>
+        dplyr::select(date, target_group, value)
+      dplyr::bind_rows(older, snap, final_part |> dplyr::filter(target_group %in% no_vintage_groups)) |>
+        dplyr::arrange(target_group, date)
     }
   }
 

@@ -42,8 +42,12 @@ read_job <- function(file, job_id) {
   if (is.null(x) || nrow(x) == 0) return(NULL)
   mutate(x, job_id = job_id)
 }
-forecasts <- map_dfr(jobs$job_id, ~ read_job("forecasts.rds", .x))
+# Spline Copycat (legacy) is no longer validated; older runs that include it
+# are summarised without it.
+retired_models <- c("Spline Copycat")
+forecasts <- map_dfr(jobs$job_id, ~ read_job("forecasts.rds", .x)) |> filter(!model %in% retired_models)
 failures <- map_dfr(jobs$job_id, ~ read_job("failures.rds", .x))
+if (nrow(failures) > 0) failures <- filter(failures, !model %in% retired_models)
 timing <- map_dfr(jobs$job_id, ~ read_job("timing.rds", .x))
 
 truth <- jobs |> distinct(job_id, data_file) |>
@@ -203,7 +207,7 @@ base64enc_file <- function(f) {
   jsonlite::base64_enc(raw)
 }
 
-model_order <- c("Ensemble", "INFLAenza", "Copycat", "flexGBQR", "STArima", "Spline Copycat (legacy)",
+model_order <- c("Ensemble", "INFLAenza", "Copycat", "flexGBQR", "STArima",
                  "FourCAT", "Seasonal Baseline", "Opt Baseline", "Regular Baseline")
 mo <- function(x) factor(x, levels = unique(c(model_order, sort(unique(x)))))
 

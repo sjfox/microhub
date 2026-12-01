@@ -21,7 +21,7 @@ Every model runs through the app's standard retrospective pipeline (`run_retrosp
 | WHO FluNet influenza positives | Southern temperate: AUS, CHL, ARG, PRY, ZAF, URY. Tropical: SGP, BRA, COL, PER, THA. Northern: FRA | Weekly, 2025 and 2026 southern seasons (France: 2024-25 and 2025-26 winters) | Final data with the latest week dropped |
 | WHO FluID SARI cases | CHL, ARG, PRY, ZAF, BRA, COL | as above | as above |
 
-Models: Regular, Opt and Seasonal Baselines, INFLAenza, Copycat, flexGBQR (Quick), STArima, Spline Copycat (legacy) and FourCAT, plus a median ensemble of the standard models (INFLAenza, Copycat, flexGBQR, STArima), as in the app's **Generate forecast**. Horizons 0–3 weeks after the reference date.
+Models: Regular, Opt and Seasonal Baselines, INFLAenza, Copycat, flexGBQR (Quick), STArima and FourCAT, plus a median ensemble of the standard models (INFLAenza, Copycat, flexGBQR, STArima), as in the app's **Generate forecast**. Horizons 0–3 weeks after the reference date.
 
 ## Release checks (in `checks.csv` and the report)
 
@@ -40,6 +40,6 @@ Scores use the latest available data as truth. WIS is computed from the quantile
 ## Caveats
 
 - All training data are final (revised) values, so scores are somewhat optimistic compared with real-time forecasting. The hubs' `as_of` snapshots are still downloaded (`us_*_vintages.csv.gz`) but not used: they have gaps of weeks to months (e.g. Oct–Nov 2024 for flu, Oct–Nov 2025 for all three diseases).
-- NHSN reporting was voluntary May–Oct 2024 (counts biased low); RSV is only reliable from the 2024-25 season, so RSV models have little history and some models (Spline Copycat) cannot run early on.
+- NHSN reporting was voluntary May–Oct 2024 (counts biased low); RSV is only reliable from the 2024-25 season, so RSV models have little history and some models (e.g. Copycat) cannot run early on.
 - WHO data have no published snapshots; dropping the latest week only approximates reporting delay.
 - The small US territories (GU, VI, AS, MP) are not included. Small countries (URY, ZAF FluNet) have many near-zero weeks, where relative WIS is noisy.

@@ -47,7 +47,7 @@ WORKERS <- as.integer(arg_value("--workers", as.character(max(1, parallel::detec
 CHUNK   <- as.integer(arg_value("--chunk", "8"))
 
 MODELS <- c("baseline_regular", "baseline_opt", "baseline_seasonal", "inla",
-            "calcopycat", "newgbqr", "starima", "copycat", "fourcat")
+            "calcopycat", "newgbqr", "starima", "fourcat")
 if (!is.null(arg_value("--models"))) MODELS <- strsplit(arg_value("--models"), ",")[[1]]
 
 ROOT      <- normalizePath(".")

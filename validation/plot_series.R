@@ -10,7 +10,7 @@ OUT_DIR <- file.path(RES_DIR, "plots")
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
 
 us_states <- c("US", "CA", "CO", "VT")
-eval_start <- list(us = as.Date("2024-10-05"), us_rsv = as.Date("2025-10-04"), sh = as.Date("2025-03-02"), fra = as.Date("2024-10-06"))
+eval_start <- list(us = as.Date("2024-10-05"), us_rsv = as.Date("2025-10-04"), sh = as.Date("2025-03-30"), trop = as.Date("2025-03-02"), fra = as.Date("2024-10-06"))
 
 ensemble_h1 <- function(job_id, groups) {
   readRDS(file.path(RES_DIR, job_id, "forecasts.rds")) |>
@@ -66,7 +66,8 @@ who_plot <- function(prefix, iso, label) {
   final <- read_csv(file.path(DATA_DIR, sprintf("%s%s.csv", prefix, iso)), show_col_types = FALSE)
   job <- if (prefix == "who_") paste0("who_flu_", iso) else paste0("who_sari_", iso)
   fc <- ensemble_h1(job, unique(final$target_group))
-  panel(final, fc, NULL, if (iso == "FRA") eval_start$fra else eval_start$sh, paste(label, iso))
+  start <- if (iso == "FRA") eval_start$fra else if (iso %in% c("BRA", "COL", "PER", "SGP", "THA")) eval_start$trop else eval_start$sh
+  panel(final, fc, NULL, start, paste(label, iso))
 }
 flunet <- c("ARG", "AUS", "CHL", "PRY", "URY", "ZAF", "BRA", "COL", "PER", "SGP", "THA", "FRA")
 save_grid(map(flunet, ~ who_plot("who_", .x, "FluNet")), "who_flunet_series.png", 4,

@@ -74,16 +74,34 @@ sundays <- function(from, to) {
   seq(first, to, by = "week")
 }
 
-# Two full US seasons (2024-25 and 2025-26), reference dates are Saturdays.
-US_REFS <- saturdays("2024-10-05", "2026-09-26")
+# Forecast dates are limited to each place's respiratory season, where
+# forecasts are actually used. Seasons are MMWR-week windows:
+#   northern temperate (US flu and RSV, France): weeks 40-20, early October to
+#     mid-May (CDC's influenza season)
+#   southern temperate: the same window shifted half a year, weeks 14-46,
+#     early April to mid-November
+#   tropical: year-round (no consistent season); US COVID-19 is also year-round
+NORTH_SEASON <- c(40L, 20L)
+SOUTH_SEASON <- c(14L, 46L)
+in_season <- function(dates, weeks) {
+  w <- MMWRweek::MMWRweek(dates)[["MMWRweek"]]
+  keep <- if (weeks[[1]] <= weeks[[2]]) w >= weeks[[1]] & w <= weeks[[2]] else w >= weeks[[1]] | w <= weeks[[2]]
+  dates[keep]
+}
+
+# US (reference dates are Saturdays): the 2024-25 and 2025-26 seasons.
+US_REFS     <- saturdays("2024-10-05", "2026-09-26")        # COVID-19, year-round
+US_FLU_REFS <- in_season(US_REFS, NORTH_SEASON)
 # RSV: the 2025-26 season only. The RSV series starts in late 2023 and reporting
 # became mandatory in Nov 2024, so early 2024-25 forecasts had under a year of
 # history (Copycat could not run at all before Dec 2024).
-US_RSV_REFS <- saturdays("2025-10-04", "2026-09-26")
-# Southern-hemisphere 2025 and 2026 seasons; the same window is used for the
-# tropics. France covers the 2024-25 and 2025-26 northern winters.
-SH_REFS <- sundays("2025-03-02", "2026-11-15")
-NH_REFS <- sundays("2024-10-06", "2026-09-27")
+US_RSV_REFS <- in_season(saturdays("2025-10-04", "2026-09-26"), NORTH_SEASON)
+# WHO (reference dates are Sundays): the 2025 and 2026 southern seasons, the
+# same span year-round for the tropics, and France's 2024-25 and 2025-26 winters.
+WHO_REFS   <- sundays("2025-03-02", "2026-11-15")
+SH_REFS    <- in_season(WHO_REFS, SOUTH_SEASON)
+TROP_REFS  <- WHO_REFS
+NH_REFS    <- in_season(sundays("2024-10-06", "2026-09-27"), NORTH_SEASON)
 
 who_zone <- c(AUS = "E", CHL = "E", ARG = "E", PRY = "E", ZAF = "E", URY = "E",
               SGP = "C", BRA = "D", COL = "D", PER = "D", THA = "D", FRA = "A")
@@ -100,15 +118,19 @@ build_jobs <- function() {
                             col_select = "target_group")$target_group |> unique() |> sort()
     tibble(job_id = sprintf("us_%s", d), source = "US NHSN", disease = d,
            geography = "National, states, DC and PR", groups = list(setdiff(locs, US_EXCLUDED)),
-           seasonality = "A", data_file = data_file, ref_dates = list(if (d == "rsv") US_RSV_REFS else US_REFS),
+           seasonality = "A", data_file = data_file, ref_dates = list(switch(d, flu = US_FLU_REFS, rsv = US_RSV_REFS, US_REFS)),
            data_to_drop = 0L)
   })
+
+  who_refs <- function(iso) {
+    switch(who_role[[iso]], "Northern temperate" = NH_REFS, "Southern temperate" = SH_REFS, TROP_REFS)
+  }
 
   flunet <- tibble(iso = names(who_zone)) |>
     transmute(job_id = paste0("who_flu_", iso), source = "WHO FluNet", disease = "flu",
               geography = paste(who_role[iso], iso, sep = ": "), groups = as.list(iso),
               seasonality = unname(who_zone[iso]), data_file = paste0("who_", iso, ".csv"),
-              ref_dates = purrr::map(iso, ~ if (.x == "FRA") NH_REFS else SH_REFS),
+              ref_dates = purrr::map(iso, who_refs),
               data_to_drop = 1L)
 
   sari_iso <- c("CHL", "ARG", "PRY", "ZAF", "BRA", "COL")
@@ -116,7 +138,7 @@ build_jobs <- function() {
     transmute(job_id = paste0("who_sari_", iso), source = "WHO FluID SARI", disease = "sari",
               geography = paste(who_role[iso], iso, sep = ": "), groups = as.list(paste(iso, "SARI")),
               seasonality = unname(who_zone[iso]), data_file = paste0("who_sari_", iso, ".csv"),
-              ref_dates = list(SH_REFS), data_to_drop = 1L)
+              ref_dates = purrr::map(iso, who_refs), data_to_drop = 1L)
 
   dplyr::bind_rows(us, flunet, sari)
 }

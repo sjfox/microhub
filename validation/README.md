@@ -17,9 +17,17 @@ Every model runs through the app's standard retrospective pipeline (`run_retrosp
 
 | Data | Locations | Forecast dates | Training data |
 |---|---|---|---|
-| US NHSN hospital admissions: influenza, COVID-19, RSV | One dataset per disease: national, 50 states, DC and PR (53 locations) | Every Saturday, 2024-10-05 to 2026-09-26 (2024-25 and 2025-26 seasons); RSV 2025-10-04 to 2026-09-26 (2025-26 season only) | Final data before each forecast date |
-| WHO FluNet influenza positives | Southern temperate: AUS, CHL, ARG, PRY, ZAF, URY. Tropical: SGP, BRA, COL, PER, THA. Northern: FRA | Weekly, 2025 and 2026 southern seasons (France: 2024-25 and 2025-26 winters) | Final data with the latest week dropped |
-| WHO FluID SARI cases | CHL, ARG, PRY, ZAF, BRA, COL | as above | as above |
+| US NHSN hospital admissions: influenza, COVID-19, RSV | One dataset per disease: national, 50 states, DC and PR (53 locations) | Every Saturday in season. Influenza: 2024-25 and 2025-26 seasons. RSV: 2025-26 season only. COVID-19: year-round, 2024-10-05 to 2026-09-26 | Final data before each forecast date |
+| WHO FluNet influenza positives | Southern temperate: AUS, CHL, ARG, PRY, ZAF, URY. Tropical: SGP, BRA, COL, PER, THA. Northern: FRA | Weekly in season: 2025 and 2026 southern seasons; tropics year-round, 2025-03-02 to 2026-11-15; France 2024-25 and 2025-26 winters | Final data with the latest week dropped |
+| WHO FluID SARI cases | CHL, ARG, PRY, ZAF (southern season), BRA, COL (year-round) | as above | as above |
+
+Forecasts are only scored within each place's respiratory season (MMWR weeks of the reference date):
+
+| Region | Season | Dates |
+|---|---|---|
+| Northern temperate (US influenza and RSV, France) | weeks 40–20 | early October to mid-May (CDC's influenza season) |
+| Southern temperate | weeks 14–46 | early April to mid-November (the northern window shifted half a year) |
+| Tropical, and US COVID-19 | year-round | no consistent season |
 
 Models: Regular, Opt and Seasonal Baselines, INFLAenza, Copycat, flexGBQR (Quick), STArima and FourCAT, plus a median ensemble of the standard models (INFLAenza, Copycat, flexGBQR, STArima), as in the app's **Generate forecast**. Horizons 0–3 weeks after the reference date.
 

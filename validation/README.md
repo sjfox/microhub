@@ -6,15 +6,18 @@ Run before each release to check that every model still produces sensible, well-
 Rscript validation/fetch_data.R            # download / refresh data (cached in validation/data/raw)
 Rscript validation/run_suite.R --plan      # list jobs
 Rscript validation/run_suite.R --pilot     # 2 forecast dates per job, a few minutes
-Rscript validation/run_suite.R --workers 28   # full run; rerun to resume
+Rscript validation/run_suite.R --workers 20   # full run; rerun to resume (US workers use up to ~5 GB each)
 Rscript validation/summarize.R             # -> validation/results/full/report.html
+Rscript validation/plot_series.R           # -> validation/results/full/plots/*.png
 ```
+
+Every model runs through the app's standard retrospective pipeline (`run_retrospective_forecasts()`) on the final data, so the suite tests exactly what **Compare past performance** does. Each job's forecast dates are split into chunks (`--chunk`, default 8) that run in parallel; forecast dates are independent, so this gives the same results as one run.
 
 ## What is run
 
 | Data | Locations | Forecast dates | Training data |
 |---|---|---|---|
-| US NHSN hospital admissions: influenza, COVID-19, RSV | National; states, DC, PR and territories (GU, VI, AS, MP) in 10 HHS-region jobs | Every Saturday, 2024-10-05 to 2026-09-26 (2024-25 and 2025-26 seasons) | As published on the Wednesday before each date (hub `as_of` snapshots); territories and dates before the first snapshot use final data |
+| US NHSN hospital admissions: influenza, COVID-19, RSV | One dataset per disease: national, 50 states, DC and PR (53 locations) | Every Saturday, 2024-10-05 to 2026-09-26 (2024-25 and 2025-26 seasons) | Final data before each forecast date |
 | WHO FluNet influenza positives | Southern temperate: AUS, CHL, ARG, PRY, ZAF, URY. Tropical: SGP, BRA, COL, PER, THA. Northern: FRA | Weekly, 2025 and 2026 southern seasons (France: 2024-25 and 2025-26 winters) | Final data with the latest week dropped |
 | WHO FluID SARI cases | CHL, ARG, PRY, ZAF, BRA, COL | as above | as above |
 
@@ -36,6 +39,7 @@ Scores use the latest available data as truth. WIS is computed from the quantile
 
 ## Caveats
 
+- All training data are final (revised) values, so scores are somewhat optimistic compared with real-time forecasting. The hubs' `as_of` snapshots are still downloaded (`us_*_vintages.csv.gz`) but not used: they have gaps of weeks to months (e.g. Oct–Nov 2024 for flu, Oct–Nov 2025 for all three diseases).
 - NHSN reporting was voluntary May–Oct 2024 (counts biased low); RSV is only reliable from the 2024-25 season, so RSV models have little history and some models (Spline Copycat) cannot run early on.
-- WHO data have no published snapshots, so later revisions are not reflected; dropping the latest week only approximates reporting delay.
-- Small territories and countries (AS, MP, VI, URY, ZAF FluNet) have many zero or near-zero weeks, where relative WIS is noisy.
+- WHO data have no published snapshots; dropping the latest week only approximates reporting delay.
+- The small US territories (GU, VI, AS, MP) are not included. Small countries (URY, ZAF FluNet) have many near-zero weeks, where relative WIS is noisy.

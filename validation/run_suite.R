@@ -18,9 +18,13 @@
 #   --workers N       parallel R processes (default: cores - 2)
 #   --every N         use every Nth forecast date (default 1 = weekly)
 #   --models a,b,c    model ids (default: all models, see MODELS below)
+#   --chunk N         forecast dates per parallel task (default 8)
 #
-# Each job is one dataset (a disease x set of locations). Jobs run in
-# parallel; a finished job is skipped on rerun, so an interrupted run resumes.
+# Each job is one dataset (a disease x set of locations), run through the
+# app's standard retrospective pipeline on the final data. A job's forecast
+# dates are split into chunks that run in parallel (each forecast date is
+# independent, so this gives the same result as one run); finished chunks are
+# skipped on rerun, so an interrupted run resumes.
 
 suppressPackageStartupMessages({
   library(dplyr); library(readr); library(lubridate); library(tidyr)
@@ -40,6 +44,7 @@ RUN     <- arg_value("--run", if (PILOT) "pilot" else "full")
 ONLY    <- arg_value("--only", NULL)
 EVERY   <- as.integer(arg_value("--every", "1"))
 WORKERS <- as.integer(arg_value("--workers", as.character(max(1, parallel::detectCores() - 2))))
+CHUNK   <- as.integer(arg_value("--chunk", "8"))
 
 MODELS <- c("baseline_regular", "baseline_opt", "baseline_seasonal", "inla",
             "calcopycat", "newgbqr", "starima", "copycat", "fourcat")
@@ -55,18 +60,8 @@ stopifnot(file.exists(file.path(ROOT, "app.R")))
 
 # Job definitions =============================================================
 
-hhs_regions <- list(
-  R01 = c("CT", "ME", "MA", "NH", "RI", "VT"),
-  R02 = c("NJ", "NY", "PR", "VI"),
-  R03 = c("DE", "DC", "MD", "PA", "VA", "WV"),
-  R04 = c("AL", "FL", "GA", "KY", "MS", "NC", "SC", "TN"),
-  R05 = c("IL", "IN", "MI", "MN", "OH", "WI"),
-  R06 = c("AR", "LA", "NM", "OK", "TX"),
-  R07 = c("IA", "KS", "MO", "NE"),
-  R08 = c("CO", "MT", "ND", "SD", "UT", "WY"),
-  R09 = c("AZ", "CA", "HI", "NV", "AS", "GU", "MP"),
-  R10 = c("AK", "ID", "OR", "WA")
-)
+# The small territories (not in the forecast hubs) are left out of the US jobs.
+US_EXCLUDED <- c("GU", "VI", "AS", "MP")
 
 saturdays <- function(from, to) {
   from <- as.Date(from); to <- as.Date(to)
@@ -94,24 +89,20 @@ who_role <- c(AUS = "Southern temperate", CHL = "Southern temperate", ARG = "Sou
               THA = "Tropical", FRA = "Northern temperate")
 
 build_jobs <- function() {
+  # One dataset per disease: national, 50 states, DC and Puerto Rico.
   us <- purrr::map_dfr(c("flu", "covid", "rsv"), function(d) {
-    dplyr::bind_rows(
-      tibble(job_id = sprintf("us_%s_national", d), source = "US NHSN", disease = d,
-             geography = "National", groups = list("US")),
-      tibble(job_id = sprintf("us_%s_%s", d, names(hhs_regions)), source = "US NHSN", disease = d,
-             geography = paste("HHS region", sub("R0?", "", names(hhs_regions))),
-             groups = unname(hhs_regions))
-    ) |>
-      mutate(seasonality = "A", data_file = sprintf("us_%s_latest.csv", d),
-             vintage_file = sprintf("us_%s_vintages.csv.gz", d),
-             ref_dates = list(US_REFS), data_to_drop = 0L)
+    data_file <- sprintf("us_%s_latest.csv", d)
+    locs <- readr::read_csv(file.path(DATA_DIR, data_file), show_col_types = FALSE,
+                            col_select = "target_group")$target_group |> unique() |> sort()
+    tibble(job_id = sprintf("us_%s", d), source = "US NHSN", disease = d,
+           geography = "National, states, DC and PR", groups = list(setdiff(locs, US_EXCLUDED)),
+           seasonality = "A", data_file = data_file, ref_dates = list(US_REFS), data_to_drop = 0L)
   })
 
   flunet <- tibble(iso = names(who_zone)) |>
     transmute(job_id = paste0("who_flu_", iso), source = "WHO FluNet", disease = "flu",
               geography = paste(who_role[iso], iso, sep = ": "), groups = as.list(iso),
               seasonality = unname(who_zone[iso]), data_file = paste0("who_", iso, ".csv"),
-              vintage_file = NA_character_,
               ref_dates = purrr::map(iso, ~ if (.x == "FRA") NH_REFS else SH_REFS),
               data_to_drop = 1L)
 
@@ -120,7 +111,7 @@ build_jobs <- function() {
     transmute(job_id = paste0("who_sari_", iso), source = "WHO FluID SARI", disease = "sari",
               geography = paste(who_role[iso], iso, sep = ": "), groups = as.list(paste(iso, "SARI")),
               seasonality = unname(who_zone[iso]), data_file = paste0("who_sari_", iso, ".csv"),
-              vintage_file = NA_character_, ref_dates = list(SH_REFS), data_to_drop = 1L)
+              ref_dates = list(SH_REFS), data_to_drop = 1L)
 
   dplyr::bind_rows(us, flunet, sari)
 }
@@ -147,56 +138,25 @@ load_app_code <- function(root) {
   invisible(TRUE)
 }
 
-run_job <- function(job, root, out_dir, models, horizon, quantiles, every, pilot) {
-  job_dir <- file.path(out_dir, job$job_id)
-  done_flag <- file.path(job_dir, "DONE")
-  if (file.exists(done_flag)) return(readRDS(file.path(job_dir, "summary.rds")))
-  unlink(job_dir, recursive = TRUE)
-  dir.create(job_dir, recursive = TRUE, showWarnings = FALSE)
-  log_file <- file.path(job_dir, "log.txt")
+# Running one chunk of a job ====================================================
+# A task is one job (dataset) with a subset of its forecast dates. Results go
+# to <job>/chunks/<k>/; merge_job() combines them once every chunk is done.
+
+run_task <- function(task, root, out_dir, models, horizon, quantiles) {
+  chunk_dir <- file.path(out_dir, task$job_id, "chunks", sprintf("%02d", task$chunk))
+  done_flag <- file.path(chunk_dir, "DONE")
+  if (file.exists(done_flag)) return(list(task = task))
+  unlink(chunk_dir, recursive = TRUE)
+  dir.create(chunk_dir, recursive = TRUE, showWarnings = FALSE)
+  log_file <- file.path(chunk_dir, "log.txt")
   log <- function(...) cat(format(Sys.time(), "%H:%M:%S"), ..., "\n", file = log_file, append = TRUE)
 
   load_app_code(root)
-  data_dir <- file.path(root, "validation", "data")
-  groups <- job$groups[[1]]
-  truth <- readr::read_csv(file.path(data_dir, job$data_file), show_col_types = FALSE) |>
+  groups <- task$groups[[1]]
+  data <- readr::read_csv(file.path(root, "validation", "data", task$data_file), show_col_types = FALSE) |>
     dplyr::mutate(date = as.Date(date), target_group = as.character(target_group)) |>
     dplyr::filter(target_group %in% groups)
-
-  training_data_fn <- NULL
-  if (!is.na(job$vintage_file)) {
-    vint <- readr::read_csv(file.path(data_dir, job$vintage_file), show_col_types = FALSE) |>
-      dplyr::mutate(as_of = as.Date(as_of), date = as.Date(date), target_group = as.character(target_group)) |>
-      dplyr::filter(target_group %in% groups)
-    as_of_dates <- sort(unique(vint$as_of))
-    no_vintage_groups <- setdiff(groups, unique(vint$target_group))
-    # Data as published on the Wednesday before each Saturday reference date
-    # (the hubs' forecast deadline). Before the first snapshot, and for
-    # territories that have no snapshots, fall back to the final data.
-    training_data_fn <- function(reference_date) {
-      cutoff <- as.Date(reference_date) - 3
-      avail <- as_of_dates[as_of_dates <= cutoff]
-      final_part <- truth |> dplyr::filter(date <= as.Date(reference_date) - 7)
-      if (length(avail) == 0) return(final_part)
-      snap <- vint |> dplyr::filter(as_of == max(avail)) |> dplyr::select(date, target_group, value)
-      # Snapshots only hold recent history (stored from Aug 2022, and the
-      # first COVID snapshot has just 2 weeks), so fill each group's earlier
-      # weeks with final data: older values have long since stopped changing.
-      snap_start <- snap |> dplyr::group_by(target_group) |>
-        dplyr::summarise(first_snap = min(date), .groups = "drop")
-      older <- final_part |>
-        dplyr::inner_join(snap_start, by = "target_group") |>
-        dplyr::filter(date < first_snap) |>
-        dplyr::select(date, target_group, value)
-      dplyr::bind_rows(older, snap, final_part |> dplyr::filter(target_group %in% no_vintage_groups)) |>
-        dplyr::arrange(target_group, date)
-    }
-  }
-
-  refs <- job$ref_dates[[1]]
-  refs <- refs[refs <= max(truth$date)]
-  refs <- refs[seq(1, length(refs), by = every)]
-  if (pilot) refs <- refs[unique(round(c(0.3, 0.8) * length(refs)))]
+  refs <- task$refs[[1]]
 
   settings <- retrospective_default_settings(has_population = FALSE)
   runners <- retrospective_model_runners(settings)
@@ -214,47 +174,77 @@ run_job <- function(job, root, out_dir, models, horizon, quantiles, every, pilot
     })
   }
 
-  log("start", job$job_id, "groups:", length(groups), "dates:", length(refs))
+  log("start", task$job_id, "chunk", task$chunk, "groups:", length(groups), "dates:", length(refs))
   t0 <- Sys.time()
+  # The app's standard retrospective pipeline: for each forecast date the
+  # models are trained on the final data before that date (minus data_to_drop
+  # weeks).
   res <- run_retrospective_forecasts(
-    data = truth,
+    data = data,
     reference_dates = refs,
     models = models,
     horizon = horizon,
-    seasonality = job$seasonality,
+    seasonality = task$seasonality,
     quantiles_needed = quantiles,
-    output_dir = file.path(job_dir, "retro"),
+    output_dir = file.path(chunk_dir, "retro"),
     runners = runners,
     reference_model = "Regular Baseline",
     # Same members as the app's "Generate forecast" ensemble: the standard
     # non-baseline models (development models are scored but not ensembled).
     ensemble_models = c("INFLAenza", "Copycat", "flexGBQR", "STArima"),
     auto_ensemble = FALSE,
-    data_to_drop = job$data_to_drop,
-    training_data_fn = training_data_fn,
+    data_to_drop = task$data_to_drop,
     progress_callback = function(i, n, d) log("date", i, "of", n, format(d))
   )
   elapsed <- as.numeric(Sys.time() - t0, units = "secs")
   log("finished in", round(elapsed), "seconds; failures:", nrow(res$failures))
 
-  forecasts <- res$forecasts
-  saveRDS(forecasts, file.path(job_dir, "forecasts.rds"))
-  saveRDS(res$failures, file.path(job_dir, "failures.rds"))
-  saveRDS(dplyr::bind_rows(timing), file.path(job_dir, "timing.rds"))
-  summary <- list(job = job |> dplyr::select(-ref_dates), n_dates = length(refs),
-                  elapsed = elapsed, n_failures = nrow(res$failures))
-  saveRDS(summary, file.path(job_dir, "summary.rds"))
-  unlink(file.path(job_dir, "retro"), recursive = TRUE)
-  unlink(file.path(job_dir, "retro.zip"))
+  saveRDS(res$forecasts, file.path(chunk_dir, "forecasts.rds"))
+  saveRDS(res$failures, file.path(chunk_dir, "failures.rds"))
+  saveRDS(dplyr::bind_rows(timing), file.path(chunk_dir, "timing.rds"))
+  saveRDS(elapsed, file.path(chunk_dir, "elapsed.rds"))
+  unlink(file.path(chunk_dir, "retro"), recursive = TRUE)
+  unlink(file.path(chunk_dir, "retro.zip"))
   file.create(done_flag)
-  summary
+  list(task = task)
+}
+
+# Combine a job's chunks into <job>/forecasts.rds etc. (read by summarize.R).
+merge_job <- function(job, n_chunks, out_dir) {
+  job_dir <- file.path(out_dir, job$job_id)
+  chunk_dirs <- file.path(job_dir, "chunks", sprintf("%02d", seq_len(n_chunks)))
+  if (!all(file.exists(file.path(chunk_dirs, "DONE")))) return(FALSE)
+  read_all <- function(f) dplyr::bind_rows(lapply(file.path(chunk_dirs, f), readRDS))
+  saveRDS(read_all("forecasts.rds"), file.path(job_dir, "forecasts.rds"))
+  saveRDS(read_all("failures.rds"), file.path(job_dir, "failures.rds"))
+  saveRDS(read_all("timing.rds"), file.path(job_dir, "timing.rds"))
+  elapsed <- sum(vapply(file.path(chunk_dirs, "elapsed.rds"), readRDS, numeric(1)))
+  saveRDS(list(job = job |> dplyr::select(-ref_dates), n_dates = length(job$ref_dates[[1]]),
+               elapsed = elapsed, n_failures = nrow(readRDS(file.path(job_dir, "failures.rds")))),
+          file.path(job_dir, "summary.rds"))
+  file.create(file.path(job_dir, "DONE"))
+  TRUE
 }
 
 # Main ==========================================================================
 
+select_refs <- function(job) {
+  refs <- job$ref_dates[[1]]
+  last <- max(readr::read_csv(file.path(DATA_DIR, job$data_file), show_col_types = FALSE, col_select = "date")$date)
+  refs <- refs[refs <= last]
+  refs <- refs[seq(1, length(refs), by = EVERY)]
+  if (PILOT) refs <- refs[unique(round(c(0.3, 0.8) * length(refs)))]
+  refs
+}
+
+prepare_jobs <- function(jobs) {
+  jobs$ref_dates <- lapply(split(jobs, seq_len(nrow(jobs))), select_refs)
+  jobs |> dplyr::mutate(n_groups = lengths(groups), n_dates = lengths(ref_dates))
+}
+
 jobs <- build_jobs()
 if (!is.null(ONLY)) jobs <- jobs |> dplyr::filter(grepl(ONLY, job_id))
-jobs <- jobs |> dplyr::mutate(n_groups = lengths(groups), n_dates = ceiling(lengths(ref_dates) / EVERY))
+jobs <- prepare_jobs(jobs)
 
 if (PLAN) {
   print(jobs |> dplyr::select(job_id, geography, n_groups, n_dates, seasonality, data_to_drop), n = Inf)
@@ -266,33 +256,43 @@ dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 info_path <- file.path(OUT_DIR, "run_info.rds")
 # A partial rerun (--only) keeps the original run's full job list.
 if (is.null(ONLY) || !file.exists(info_path)) {
-  all_jobs <- build_jobs() |>
-    dplyr::mutate(n_groups = lengths(groups), n_dates = ceiling(lengths(ref_dates) / EVERY))
   saveRDS(list(models = MODELS, horizon = HORIZON, quantiles = QUANTILES, every = EVERY,
-               pilot = PILOT, started = Sys.time(), jobs = all_jobs,
+               pilot = PILOT, started = Sys.time(), jobs = prepare_jobs(build_jobs()),
+               training_data = "final data, standard retrospective pipeline",
                git = system("git rev-parse HEAD", intern = TRUE)),
           info_path)
 }
 
-# Biggest jobs first so the long ones are not left until the end.
-jobs <- jobs |> dplyr::arrange(dplyr::desc(n_groups * n_dates))
-cat(sprintf("Running %d jobs on %d workers -> %s\n", nrow(jobs), WORKERS, OUT_DIR))
+# Split every job's forecast dates into chunks; biggest tasks first.
+jobs <- jobs |> dplyr::filter(!file.exists(file.path(OUT_DIR, job_id, "DONE")))
+tasks <- purrr::map_dfr(split(jobs, seq_len(nrow(jobs))), function(job) {
+  refs <- job$ref_dates[[1]]
+  pieces <- split(refs, ceiling(seq_along(refs) / CHUNK))
+  job[rep(1, length(pieces)), ] |>
+    dplyr::mutate(chunk = seq_along(pieces), refs = unname(pieces), n_chunks = length(pieces))
+})
+if (nrow(tasks) == 0) { cat("All jobs already done in", OUT_DIR, "\n"); quit(status = 0) }
+tasks <- tasks |> dplyr::arrange(dplyr::desc(n_groups * lengths(refs)))
+cat(sprintf("Running %d jobs as %d tasks on %d workers -> %s\n", nrow(jobs), nrow(tasks), WORKERS, OUT_DIR))
 
 Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1")
-cl <- parallel::makePSOCKcluster(min(WORKERS, nrow(jobs)))
+cl <- parallel::makePSOCKcluster(min(WORKERS, nrow(tasks)))
 on.exit(parallel::stopCluster(cl), add = TRUE)
-parallel::clusterExport(cl, c("load_app_code", "run_job", "ROOT", "OUT_DIR", "MODELS", "HORIZON", "QUANTILES", "EVERY", "PILOT"))
-results <- parallel::clusterApplyLB(cl, split(jobs, seq_len(nrow(jobs))), function(job) {
+parallel::clusterExport(cl, c("load_app_code", "run_task", "ROOT", "OUT_DIR", "MODELS", "HORIZON", "QUANTILES"))
+results <- parallel::clusterApplyLB(cl, split(tasks, seq_len(nrow(tasks))), function(task) {
   tryCatch(
-    run_job(job, ROOT, OUT_DIR, MODELS, HORIZON, QUANTILES, EVERY, PILOT),
+    run_task(task, ROOT, OUT_DIR, MODELS, HORIZON, QUANTILES),
     error = function(e) {
-      dir.create(file.path(OUT_DIR, job$job_id), recursive = TRUE, showWarnings = FALSE)
-      writeLines(conditionMessage(e), file.path(OUT_DIR, job$job_id, "ERROR.txt"))
-      list(job = job, error = conditionMessage(e))
+      d <- file.path(OUT_DIR, task$job_id, "chunks", sprintf("%02d", task$chunk))
+      dir.create(d, recursive = TRUE, showWarnings = FALSE)
+      writeLines(conditionMessage(e), file.path(d, "ERROR.txt"))
+      list(task = task, error = conditionMessage(e))
     }
   )
 })
-# ROOT/OUT_DIR etc. are captured in the closure's environment above.
 errs <- purrr::keep(results, ~ !is.null(.x$error))
-cat(sprintf("Done: %d jobs, %d job-level errors\n", length(results), length(errs)))
-for (e in errs) cat(" -", e$job$job_id, ":", e$error, "\n")
+merged <- vapply(split(jobs, seq_len(nrow(jobs))), function(job) {
+  merge_job(job, max(tasks$n_chunks[tasks$job_id == job$job_id]), OUT_DIR)
+}, logical(1))
+cat(sprintf("Done: %d of %d jobs complete, %d task-level errors\n", sum(merged), nrow(jobs), length(errs)))
+for (e in errs) cat(" -", e$task$job_id, "chunk", e$task$chunk, ":", e$error, "\n")

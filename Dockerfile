@@ -37,7 +37,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
   && rm -rf /var/lib/apt/lists/*
 
-RUN R -e "install.packages('pak', repos = 'https://cloud.r-project.org')" \
+# rocker images pin CRAN to a dated snapshot that lacks newer packages such as
+# hubEvals and causes version conflicts (e.g. mgcv). Install from current
+# binaries for this image's Ubuntu release plus the hubverse r-universe instead.
+RUN codename="$(. /etc/os-release && echo "$VERSION_CODENAME")" \
+  && echo "options(repos = c(CRAN = 'https://p3m.dev/cran/__linux__/${codename}/latest', hubverse = 'https://hubverse-org.r-universe.dev'))" >> "$(R RHOME)/etc/Rprofile.site" \
+  && R -e "install.packages('pak', repos = 'https://cloud.r-project.org')" \
   && R -e "pak::pkg_install(c('dplyr', 'readr', 'lubridate', 'tidyr', 'purrr', 'forcats', 'tibble', 'stringr', 'arrow', 'ggplot2', 'cowplot', 'scales', 'gridExtra', 'ggtext', 'shiny', 'shinyjs', 'bslib', 'DT', 'markdown', 'sn', 'cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f', 'reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283', 'mgcv', 'gam', 'MMWRweek', 'lightgbm', 'slider', 'scoringutils', 'hubEnsembles', 'hubEvals', 'shinyFiles', 'zip', 'reticulate', 'ps', 'tsibble', 'fable', 'fabletools', 'feasts'), ask = FALSE, upgrade = FALSE)" \
   && R -e "install.packages('fmesher', repos = c(inlabruorg = 'https://inlabru-org.r-universe.dev', CRAN = 'https://cloud.r-project.org'), dependencies = c('Depends', 'Imports', 'LinkingTo'))" \
   && R -e "options(timeout = 600); install.packages('INLA', repos = c(INLA = 'https://inla.r-inla-download.org/R/stable', CRAN = 'https://cloud.r-project.org'), dependencies = c('Depends', 'Imports', 'LinkingTo'))" \

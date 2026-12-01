@@ -10,7 +10,7 @@ OUT_DIR <- file.path(RES_DIR, "plots")
 dir.create(OUT_DIR, showWarnings = FALSE, recursive = TRUE)
 
 us_states <- c("US", "CA", "CO", "VT")
-eval_start <- list(us = as.Date("2024-10-05"), sh = as.Date("2025-03-02"), fra = as.Date("2024-10-06"))
+eval_start <- list(us = as.Date("2024-10-05"), us_rsv = as.Date("2025-10-04"), sh = as.Date("2025-03-02"), fra = as.Date("2024-10-06"))
 
 ensemble_h1 <- function(job_id, groups) {
   readRDS(file.path(RES_DIR, job_id, "forecasts.rds")) |>
@@ -55,7 +55,7 @@ for (d in c("flu", "covid", "rsv")) {
   for (loc in us_states) {
     fc <- ensemble_h1(sprintf("us_%s", d), loc)
     us_plots[[paste(d, loc)]] <- panel(filter(final, target_group == loc), fc, NULL,
-      eval_start$us, sprintf("US %s: %s", toupper(d), loc))
+      if (d == "rsv") eval_start$us_rsv else eval_start$us, sprintf("US %s: %s", toupper(d), loc))
   }
 }
 save_grid(us_plots, "us_series.png", 4,

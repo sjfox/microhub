@@ -17,7 +17,7 @@ Every model runs through the app's standard retrospective pipeline (`run_retrosp
 
 | Data | Locations | Forecast dates | Training data |
 |---|---|---|---|
-| US NHSN hospital admissions: influenza, COVID-19, RSV | One dataset per disease: national, 50 states, DC and PR (53 locations) | Every Saturday, 2024-10-05 to 2026-09-26 (2024-25 and 2025-26 seasons) | Final data before each forecast date |
+| US NHSN hospital admissions: influenza, COVID-19, RSV | One dataset per disease: national, 50 states, DC and PR (53 locations) | Every Saturday, 2024-10-05 to 2026-09-26 (2024-25 and 2025-26 seasons); RSV 2025-10-04 to 2026-09-26 (2025-26 season only) | Final data before each forecast date |
 | WHO FluNet influenza positives | Southern temperate: AUS, CHL, ARG, PRY, ZAF, URY. Tropical: SGP, BRA, COL, PER, THA. Northern: FRA | Weekly, 2025 and 2026 southern seasons (France: 2024-25 and 2025-26 winters) | Final data with the latest week dropped |
 | WHO FluID SARI cases | CHL, ARG, PRY, ZAF, BRA, COL | as above | as above |
 
@@ -40,6 +40,6 @@ Scores use the latest available data as truth. WIS is computed from the quantile
 ## Caveats
 
 - All training data are final (revised) values, so scores are somewhat optimistic compared with real-time forecasting. The hubs' `as_of` snapshots are still downloaded (`us_*_vintages.csv.gz`) but not used: they have gaps of weeks to months (e.g. Oct–Nov 2024 for flu, Oct–Nov 2025 for all three diseases).
-- NHSN reporting was voluntary May–Oct 2024 (counts biased low); RSV is only reliable from the 2024-25 season, so RSV models have little history and some models (e.g. Copycat) cannot run early on.
+- NHSN reporting was voluntary May–Oct 2024 (counts biased low); RSV data start in late 2023 and are only reliable from the 2024-25 season, so RSV is scored on the 2025-26 season only, when every model has more than a year of history (before Dec 2024, Copycat could not run at all).
 - WHO data have no published snapshots; dropping the latest week only approximates reporting delay.
 - The small US territories (GU, VI, AS, MP) are not included. Small countries (URY, ZAF FluNet) have many near-zero weeks, where relative WIS is noisy.

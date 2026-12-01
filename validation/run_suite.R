@@ -76,6 +76,10 @@ sundays <- function(from, to) {
 
 # Two full US seasons (2024-25 and 2025-26), reference dates are Saturdays.
 US_REFS <- saturdays("2024-10-05", "2026-09-26")
+# RSV: the 2025-26 season only. The RSV series starts in late 2023 and reporting
+# became mandatory in Nov 2024, so early 2024-25 forecasts had under a year of
+# history (Copycat could not run at all before Dec 2024).
+US_RSV_REFS <- saturdays("2025-10-04", "2026-09-26")
 # Southern-hemisphere 2025 and 2026 seasons; the same window is used for the
 # tropics. France covers the 2024-25 and 2025-26 northern winters.
 SH_REFS <- sundays("2025-03-02", "2026-11-15")
@@ -96,7 +100,8 @@ build_jobs <- function() {
                             col_select = "target_group")$target_group |> unique() |> sort()
     tibble(job_id = sprintf("us_%s", d), source = "US NHSN", disease = d,
            geography = "National, states, DC and PR", groups = list(setdiff(locs, US_EXCLUDED)),
-           seasonality = "A", data_file = data_file, ref_dates = list(US_REFS), data_to_drop = 0L)
+           seasonality = "A", data_file = data_file, ref_dates = list(if (d == "rsv") US_RSV_REFS else US_REFS),
+           data_to_drop = 0L)
   })
 
   flunet <- tibble(iso = names(who_zone)) |>

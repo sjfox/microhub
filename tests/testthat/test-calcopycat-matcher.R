@@ -5,9 +5,7 @@ source(test_path("../../R/CalCopycat.R"))
 # calcopycat_fxn() operates on already-prepared (date, target_group, value,
 # growth) data -- this helper mirrors the prep step fit_process_calcopycat()
 # does internally (log week-over-week growth), except it does NOT add the +1
-# count shift, so tests below can use clean, round expected values the way
-# the original copycat_fxn tests do (those also test the low-level matcher
-# directly, unshifted). There's no epiweek/week-of-year column anymore --
+# count shift, so tests below can use clean, round expected values. There's no epiweek/week-of-year column anymore --
 # candidates are found by exact 52-week-multiple calendar arithmetic instead.
 #
 # Several tests below compare forecasts against a target with a tolerance

@@ -13,7 +13,7 @@
 - **flexGBQR** replaces newGBQR and parGBQR (Quick and Thorough fitting speeds).
 - New **STArima** model (STL + ARIMA with bootstrapped simulation).
 - INFLAenza: seeded sampling, neighbor-graph and season-group options, Beta likelihood for proportions.
-- Seasonal Baseline: optional **Follow the current level** setting moves the typical-year curve to match the last 3 weeks (off by default). Groups that cannot be fit are skipped instead of stopping the model.
+- Seasonal Baseline: optional **Follow the current level** setting moves the typical-year curve to match the last 3 weeks, and **Recalibrate uncertainty** sizes its ranges by horizon from past changes (both off by default). Groups that cannot be fit are skipped instead of stopping the model.
 
 ## Bug fixes
 - FourCAT forecasts were labelled one week late and ignored the newest week of data.

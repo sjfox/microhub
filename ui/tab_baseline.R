@@ -45,6 +45,20 @@ nav_panel(
               "whatever the recent numbers are. On: keeps the seasonal shape but moves it up or down ",
               "to match the last 3 weeks of data. Turn it on if reporting has grown or shrunk a lot ",
               "compared with earlier years."
+            ),
+            conditionalPanel(
+              "input.seasonal_follow_level",
+              checkboxInput(
+                "seasonal_recalibrate",
+                "Recalibrate uncertainty",
+                value = FALSE
+              ),
+              helpText(
+                "Off (default): the range of possible values is as wide as the differences between ",
+                "past years, at every week ahead. On: the range reflects how much the data have ",
+                "drifted from the seasonal curve over the same number of weeks in the past, so it ",
+                "is narrower and widens the further ahead you forecast."
+              )
             )
           )
         ),

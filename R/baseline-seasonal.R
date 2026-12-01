@@ -10,7 +10,11 @@ fit_process_baseline_seasonal <- function(
   seed = 1L,
   # FALSE (default): a pure "typical year" forecast from the seasonal curve.
   # TRUE: "Follow the current level" -- shift the curve to recent data.
-  anchor = FALSE
+  anchor = FALSE,
+  # TRUE: "Recalibrate uncertainty" -- with anchor = TRUE, ranges come from
+  # how much the gap to the curve has changed over each horizon in the past
+  # (narrower, widening with horizon). Has no effect without anchor.
+  recalibrate = FALSE
 ) {
   df <- clean_data
   # Reproducible draws without disturbing the caller's random state.
@@ -123,15 +127,19 @@ fit_process_baseline_seasonal <- function(
         # how far the last 3 weeks sat above/below it. Pure climatology can be
         # several times off when reporting or population coverage changed
         # (e.g. a surveillance system that now reports 10x fewer cases).
-        # Uncertainty then comes from how much that gap itself changes h
-        # weeks later in the historical data.
         resid <- train_df$gam_y[order(train_df$date)] - as.numeric(stats::fitted(model))[order(train_df$date)]
         offset <- mean(utils::tail(resid, 3))
         eta <- eta + offset
-        sigma <- vapply(seq_along(eta), function(h) {
-          if (length(resid) <= h + 3) return(sqrt(model$sig2))
-          stats::sd(utils::tail(resid, -h) - utils::head(resid, -h), na.rm = TRUE)
-        }, numeric(1))
+        if (isTRUE(recalibrate)) {
+          # Recalibrated uncertainty: the anchored forecast's error h weeks
+          # ahead is how much the gap to the curve changes over h weeks, so
+          # use the spread of those changes in the historical data. Without
+          # this the fixed whole-history spread above is kept.
+          sigma <- vapply(seq_along(eta), function(h) {
+            if (length(resid) <= h + 3) return(sqrt(model$sig2))
+            stats::sd(utils::tail(resid, -h) - utils::head(resid, -h), na.rm = TRUE)
+          }, numeric(1))
+        }
       }
       sim_raw <- matrix(
         rnorm(n_sim * length(eta), mean = rep(eta, each = n_sim), sd = rep(sigma, each = n_sim)),

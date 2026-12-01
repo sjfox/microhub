@@ -215,6 +215,28 @@ test_that("Compare past performance passes the Seasonal Baseline's level setting
   off <- runner(df, 2, c(0.5), "A")
   on <- runner(df, 2, c(0.5), "A", params = list(follow_current_level = TRUE))
   expect_true(all(on$value < off$value / 3))
+  expect_error(retrospective_validate_model_params("baseline_seasonal",
+    list(recalibrate_uncertainty = TRUE)), "only works together")
+})
+
+test_that("Seasonal Baseline keeps the typical-year uncertainty unless recalibration is asked for", {
+  dates <- weekly_dates(52 * 6)
+  sw <- season_week_of(dates, "A")
+  withr::local_seed(3)
+  df <- tibble::tibble(date = dates, target_group = "Overall",
+                       value = round((200 + 150 * sin(2 * pi * (sw - 1) / 52)) *
+                                       exp(cumsum(rnorm(length(dates), 0, 0.05)))))
+  width <- function(fc) {
+    w <- tidyr::pivot_wider(fc, names_from = output_type_id, values_from = value)
+    log(w[["0.975"]] + 1) - log(w[["0.025"]] + 1)
+  }
+  q <- c(0.025, 0.5, 0.975)
+  typical <- width(fit_process_baseline_seasonal(df, 4, q, "A"))
+  level <- width(fit_process_baseline_seasonal(df, 4, q, "A", anchor = TRUE))
+  recal <- width(fit_process_baseline_seasonal(df, 4, q, "A", anchor = TRUE, recalibrate = TRUE))
+  expect_equal(level, typical, tolerance = 0.05)       # same log-scale width at every horizon
+  expect_true(all(diff(recal) > 0))                    # recalibrated ranges widen with horizon
+  expect_true(recal[1] < typical[1])
 })
 
 test_that("STArima keeps Box-Cox lambda at or above the floor", {

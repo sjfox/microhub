@@ -179,7 +179,8 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
       quantiles_needed = rv$quantiles_needed,
       seasonality = input$seasonality,
       data_type = data_type(),
-      anchor = isTRUE(input$seasonal_follow_level)
+      anchor = isTRUE(input$seasonal_follow_level),
+      recalibrate = isTRUE(input$seasonal_follow_level) && isTRUE(input$seasonal_recalibrate)
     )
 
     formatted <- format_forecasts(

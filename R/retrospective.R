@@ -37,6 +37,11 @@ retrospective_parameter_specs <- function(has_population = FALSE) {
         label = "Follow the current level",
         type = "logical",
         default = FALSE
+      ),
+      recalibrate_uncertainty = list(
+        label = "Recalibrate uncertainty (only with Follow the current level)",
+        type = "logical",
+        default = FALSE
       )
     ),
     baseline_opt = list(),
@@ -392,6 +397,12 @@ retrospective_validate_model_params <- function(model_id, params, has_population
     }
 
     validated[[param_name]] <- value
+  }
+
+  if (identical(model_id, "baseline_seasonal") &&
+      isTRUE(validated$recalibrate_uncertainty) && !isTRUE(validated$follow_current_level)) {
+    stop("Recalibrate uncertainty only works together with Follow the current level. ",
+         "Tick both, or untick Recalibrate uncertainty.", call. = FALSE)
   }
 
   if (model_id %in% c("newgbqr", "pargbqr") &&
@@ -2364,7 +2375,8 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
           quantiles_needed = quantiles_needed,
           seasonality = seasonality,
           data_type = data_type,
-          anchor = isTRUE(params$follow_current_level)
+          anchor = isTRUE(params$follow_current_level),
+          recalibrate = isTRUE(params$recalibrate_uncertainty)
         )
       }
     ),

@@ -33,6 +33,6 @@ test_that("simple score summaries retain comparator, coverage, and sample size",
   scores <- tibble(model = "Baseline", mean_wis = 1, mean_relative_wis = 1,
     mean_log_wis = .1, mean_relative_log_wis = 1, coverage_50 = .5, coverage_95 = .95, n_forecast_targets = 10L)
   table <- retrospective_score_summary_table(scores, detailed = FALSE)
-  expect_true(all(c("Model", "Relative WIS", "95% coverage", "Forecast targets") %in% names(table$x$data)))
+  expect_true(all(c("Model", "Relative WIS", "95% coverage (target 95%)", "Forecasts scored") %in% names(table$x$data)))
   expect_false("Log WIS" %in% names(table$x$data))
 })

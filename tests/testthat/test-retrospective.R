@@ -1027,7 +1027,7 @@ test_that("target group score plot orders models and removes regular baseline", 
 test_that("forecast date score plot removes regular baseline and greys baseline models", {
   score_tbl <- tibble(
     reference_date = rep(as.Date("2026-01-03") + lubridate::weeks(0:1), each = 4),
-    model = rep(c("Regular Baseline", "Seasonal Baseline", "Opt Baseline", "Model A"), times = 2),
+    model = rep(c("Regular Baseline", "Seasonal Baseline", "Optimal Baseline", "Model A"), times = 2),
     mean_wis = c(10, 11, 12, 9, 10, 12, 11, 8),
     mean_relative_wis = c(1, 1.1, 1.2, 0.9, 1, 1.2, 1.1, 0.8),
     mean_log_wis = 1,
@@ -1042,9 +1042,9 @@ test_that("forecast date score plot removes regular baseline and greys baseline 
   color_scale <- built_plot$scales$get_scales("colour")
 
   expect_false("Regular Baseline" %in% plot$data$model)
-  expect_true(all(c("Seasonal Baseline", "Opt Baseline", "Model A") %in% plot$data$model))
+  expect_true(all(c("Seasonal Baseline", "Optimal Baseline", "Model A") %in% plot$data$model))
   expect_match(color_scale$palette.cache[["Seasonal Baseline"]], "^#([0-9A-F]{2})\\1\\1$")
-  expect_match(color_scale$palette.cache[["Opt Baseline"]], "^#([0-9A-F]{2})\\1\\1$")
+  expect_match(color_scale$palette.cache[["Optimal Baseline"]], "^#([0-9A-F]{2})\\1\\1$")
 })
 
 test_that("retrospective score plots remove and describe the selected scoring reference", {

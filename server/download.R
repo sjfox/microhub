@@ -214,9 +214,9 @@ available_model_plot_results <- reactive({
       caption = "Forecast with the Seasonal Baseline model."
     ),
     list(
-      name = "Opt Baseline",
+      name = "Optimal Baseline",
       forecast_df = rv$baseline_opt,
-      caption = "Forecast with the Opt Baseline model."
+      caption = "Forecast with the Optimal Baseline model."
     ),
     list(
       name = "INFLAenza",

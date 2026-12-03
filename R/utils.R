@@ -41,7 +41,7 @@ closest_wednesday <- function(date) {
 run_all_model_choices <- c(
   "Regular Baseline" = "baseline_regular",
   "Seasonal Baseline" = "baseline_seasonal",
-  "Opt Baseline" = "baseline_opt",
+  "Optimal Baseline" = "baseline_opt",
   "INFLAenza" = "inla",
   "Copycat" = "calcopycat",
   "flexGBQR" = "newgbqr",
@@ -83,3 +83,38 @@ is_valid_weeks_ahead <- function(x, max_weeks = 6L) {
   length(x) == 1 && is.finite(x) && x == round(x) && x >= 1 && x <= max_weeks
 }
 weeks_ahead_message <- "Weeks ahead must be a whole number from 1 to 6."
+
+# Plain-language description of each epidemiological zone, shown under the
+# country selector instead of a bare "Zone E" (same wording as the
+# Seasonality help, www/content/modal-seasonality.md).
+zone_season_description <- function(zone) {
+  descriptions <- c(
+    A = "Northern winter season, usually October–April",
+    B = "Northern season, usually September–May",
+    C = "Tropical, with activity year-round",
+    D = "Southern or tropical summer season",
+    E = "Southern winter season, usually May–November"
+  )
+  zone <- toupper(as.character(zone))
+  if (length(zone) != 1 || !zone %in% names(descriptions)) return(NULL)
+  unname(descriptions[[zone]])
+}
+
+zone_badge <- function(zone) {
+  colors <- c(A = "#0d6efd", B = "#6f42c1", C = "#198754", D = "#fd7e14", E = "#dc3545")
+  description <- zone_season_description(zone)
+  if (is.null(description)) return(NULL)
+  shiny::tags$div(
+    class = "zone-badge",
+    style = "margin-bottom: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;",
+    shiny::tags$span(
+      style = paste0(
+        "display:inline-block; background:", colors[[zone]],
+        "; color:white; font-weight:600; padding:3px 12px;",
+        " border-radius:12px; font-size:.85em;"
+      ),
+      paste0("Zone ", zone)
+    ),
+    shiny::tags$span(style = "font-size:.9em;", description)
+  )
+}

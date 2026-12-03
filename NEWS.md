@@ -7,6 +7,9 @@
 - New **Forecast hub submission files** export (one hubverse CSV per model).
 - Season-aware training: leave whole seasons (e.g. 2020–21) out of training. Optional cap on implausibly fast growth (on by default).
 - Plots carry a plain-language key; the app version is shown in the navigation bar and PDF report.
+- **Compare past performance** opens with a short plain-language summary (how the combined forecast compared with the baseline, the best single model, and whether its ranges were well calibrated). Models run with default settings are shown by name alone; the table shows coverage as a percentage with its target, and the target-group heatmap no longer cuts off its title or overlaps labels.
+- Download and other secondary buttons no longer look disabled. The seasonal zone is described by when its season usually runs (e.g. "Southern winter season, usually May–November"), and the Opt Baseline is now called the Optimal Baseline.
+- Help for Data type, Exclude recent incomplete weeks and Weeks ahead rewritten in plain language.
 
 ## Models
 - **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline-based Copycat has been removed (its ranges were far too narrow in validation).

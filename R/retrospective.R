@@ -7,7 +7,7 @@
 retrospective_model_choices <- c(
   "Regular Baseline" = "baseline_regular",
   "Seasonal Baseline" = "baseline_seasonal",
-  "Opt Baseline" = "baseline_opt",
+  "Optimal Baseline" = "baseline_opt",
   "INFLAenza" = "inla",
   "Copycat" = "calcopycat",
   "flexGBQR" = "newgbqr",
@@ -1597,20 +1597,21 @@ plot_retrospective_target_group_scores <- function(score_tbl,
   plot_tbl <- plot_tbl |>
     dplyr::mutate(model = factor(model, levels = rev(model_levels)))
 
+  # With more than a few target groups, horizontal labels run into each other
+  # ("Overall" over "Pediatric"), so they are angled instead.
+  many_groups <- dplyr::n_distinct(plot_tbl$target_group) > 4
+
   p <- ggplot2::ggplot(plot_tbl, ggplot2::aes(x = target_group, y = model, fill = score_value)) +
     ggplot2::geom_tile(color = "white", linewidth = 0.8) +
-    ggplot2::geom_text(ggplot2::aes(label = score_label), size = 4.6) +
-    ggplot2::scale_x_discrete(labels = retrospective_wrap_labels) +
+    ggplot2::geom_text(ggplot2::aes(label = score_label), size = if (many_groups) 3.8 else 4.6) +
+    ggplot2::scale_x_discrete(labels = function(x) retrospective_wrap_labels(x, width = if (many_groups) 30L else 14L)) +
+    ggplot2::scale_y_discrete(labels = function(x) retrospective_wrap_labels(x, width = 32L)) +
     ggplot2::labs(
-      title = "Retrospective performance by target group",
+      title = "Accuracy by target group",
       subtitle = if (metric$uses_relative) {
-        paste0(
-          "Cells show relative WIS by model and target group. Lower is better; values below 1 improve on ",
-          reference_model,
-          "."
-        )
+        paste0("Relative WIS: lower is better, and below 1 beats ", reference_model, ".")
       } else {
-        "Cells show WIS by model and target group. Lower is better."
+        "WIS: lower is better."
       },
       x = "Target group",
       y = NULL,
@@ -1618,11 +1619,18 @@ plot_retrospective_target_group_scores <- function(score_tbl,
     ) +
     ggplot2::theme_minimal(base_size = 15) +
     ggplot2::theme(
-      axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5, size = 13),
+      axis.text.x = if (many_groups) {
+        ggplot2::element_text(angle = 35, hjust = 1, vjust = 1, size = 12)
+      } else {
+        ggplot2::element_text(angle = 0, hjust = 0.5, size = 13)
+      },
       axis.text.y = ggplot2::element_text(size = 13),
       axis.title.x = ggplot2::element_text(size = 15, margin = ggplot2::margin(t = 10)),
       legend.title = ggplot2::element_text(size = 14),
       legend.text = ggplot2::element_text(size = 13),
+      # Align the title with the whole plot, not the tile panel, so long model
+      # names on the left can't push it off the right edge.
+      plot.title.position = "plot",
       plot.title = ggplot2::element_text(size = 18, face = "bold"),
       plot.subtitle = ggplot2::element_text(size = 14),
       panel.grid = ggplot2::element_blank()
@@ -2361,7 +2369,7 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
       }
     ),
     baseline_opt = list(
-      label = "Opt Baseline",
+      label = "Optimal Baseline",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
         fit_process_baseline_flat(
           df = train_data,
@@ -3827,4 +3835,87 @@ add_retrospective_run_configs <- function(existing_result,
   result$run_configs <- run_configs
 
   rewrite_retrospective_output_files(result)
+}
+
+# Plain-language summary of a comparison, shown above the score table. Built
+# from one row per model of `score_tbl` (summarize_retrospective_scores()
+# overall output: model, mean_relative_wis, coverage_95, n_forecast_targets).
+# Returns a character vector of sentences, or character() when there are no
+# relative scores to describe.
+retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Baseline", n_dates = NA_integer_) {
+  needed <- c("model", "mean_relative_wis", "coverage_95", "n_forecast_targets")
+  if (is.null(score_tbl) || nrow(score_tbl) == 0 || !all(needed %in% names(score_tbl))) return(character())
+  scores <- score_tbl |>
+    dplyr::filter(is.finite(.data$mean_relative_wis), .data$model != reference_model)
+  if (nrow(scores) == 0) return(character())
+
+  pct <- function(x) paste0(round(100 * x), "%")
+  versus <- function(rel) {
+    change <- 1 - rel
+    if (abs(change) < 0.02) return(paste0("about as accurate as the ", reference_model))
+    paste0(pct(abs(change)), if (change > 0) " more" else " less", " accurate than the ", reference_model)
+  }
+  period <- if (is.finite(n_dates) && n_dates > 0) {
+    paste0("Over ", n_dates, " past forecast date", if (n_dates == 1) "" else "s", ", ")
+  } else {
+    ""
+  }
+  cap <- function(s) paste0(toupper(substring(s, 1, 1)), substring(s, 2))
+
+  sentences <- character()
+  ensemble <- scores |> dplyr::filter(.data$model == "Ensemble")
+  singles <- scores |>
+    dplyr::filter(.data$model != "Ensemble", !is_retrospective_baseline_model(.data$model)) |>
+    dplyr::arrange(.data$mean_relative_wis)
+  focus <- NULL
+
+  if (nrow(ensemble) == 1) {
+    sentences <- c(sentences, paste0(cap(paste0(period, "the combined forecast was ", versus(ensemble$mean_relative_wis))), "."))
+    focus <- list(name = "The combined forecast's", row = ensemble)
+    if (nrow(singles) > 0) {
+      best <- singles[1, ]
+      sentences <- c(sentences, paste0(
+        best$model, " was the most accurate single model (", versus(best$mean_relative_wis), ")",
+        if (best$mean_relative_wis < ensemble$mean_relative_wis) ", ahead of the combined forecast" else "", "."
+      ))
+    }
+  } else if (nrow(singles) > 0) {
+    best <- singles[1, ]
+    sentences <- c(sentences, paste0(cap(paste0(period, best$model, " was the most accurate model, ", versus(best$mean_relative_wis))), "."))
+    focus <- list(name = paste0(best$model, "'s"), row = best)
+  } else {
+    return(character())
+  }
+
+  # Baselines are left out of "most accurate single model", but say so when
+  # one beat every model, since that is the main thing to know.
+  other_baselines <- scores |>
+    dplyr::filter(is_retrospective_baseline_model(.data$model)) |>
+    dplyr::arrange(.data$mean_relative_wis)
+  best_model_rel <- min(c(ensemble$mean_relative_wis, singles$mean_relative_wis))
+  if (nrow(other_baselines) > 0 && other_baselines$mean_relative_wis[[1]] < best_model_rel) {
+    sentences <- c(sentences, paste0(
+      "The simple ", other_baselines$model[[1]], " did better than every model (",
+      versus(other_baselines$mean_relative_wis[[1]]), ")."
+    ))
+  }
+
+  cov <- focus$row$coverage_95
+  if (is.finite(cov)) {
+    verdict <- if (cov < 0.85) {
+      ", so they were too narrow"
+    } else if (cov > 0.985) {
+      ", so they may be wider than needed"
+    } else {
+      ", close to the 95% a well-calibrated range should reach"
+    }
+    sentences <- c(sentences, paste0(
+      focus$name, " 95% ranges contained the true value ", pct(cov), " of the time", verdict, "."
+    ))
+  }
+
+  if (dplyr::n_distinct(score_tbl$n_forecast_targets) > 1) {
+    sentences <- c(sentences, "Some models were scored on fewer forecasts than others, so compare them with care.")
+  }
+  sentences
 }

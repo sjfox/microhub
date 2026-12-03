@@ -226,3 +226,36 @@ summary:focus-visible { outline: 3px solid #477bad; outline-offset: 4px; }
 .forecast-actions { position: sticky; top: 0; z-index: 20; padding: .5rem 1rem; background: #f4f7fb; border-bottom: 1px solid #d7dde4; }
 .forecast-actions #run_all_default_models { width: auto; margin-right: .75rem; }
 .app-version{color:rgba(255,255,255,.7);font-size:.8rem;padding:0 .75rem;}
+
+/* Secondary buttons ----------------------------------------------------------
+   The theme's secondary colour (#C3B8B2) drew white text on beige for default
+   buttons (downloads, Save comparison, arrows) and beige text on white for
+   outline-secondary ones, both about 1.9:1 contrast, so working buttons
+   looked disabled. Draw them as navy outline buttons instead. Shiny adds
+   btn-default to every action button, so buttons that also carry another
+   style (btn-primary, btn-danger, btn-outline-primary, ...) are left alone.
+   !important is needed because the compiled theme targets .btn-default
+   through a chain of :not() selectors that outranks ordinary overrides. */
+.btn.btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-info):not(.btn-warning):not(.btn-danger):not(.btn-light):not(.btn-dark):not([class*='btn-outline-']),
+.btn.btn-outline-secondary {
+  color: #002454 !important;
+  background-color: #ffffff !important;
+  border-color: #002454 !important;
+}
+.btn.btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-info):not(.btn-warning):not(.btn-danger):not(.btn-light):not(.btn-dark):not([class*='btn-outline-']):is(:hover, :focus-visible, :active),
+.btn.btn-outline-secondary:is(:hover, :focus-visible, :active) {
+  color: #ffffff !important;
+  background-color: #002454 !important;
+}
+.btn.btn-default:not(.btn-primary):not(.btn-secondary):not(.btn-success):not(.btn-info):not(.btn-warning):not(.btn-danger):not(.btn-light):not(.btn-dark):not([class*='btn-outline-']):is(:disabled, .disabled),
+.btn.btn-outline-secondary:is(:disabled, .disabled) {
+  color: #6c757d !important;
+  background-color: #ffffff !important;
+  border-color: #ced4da !important;
+}
+.btn.btn-secondary {
+  color: #1d1a18 !important;
+}
+.btn.btn-outline-primary {
+  border-color: #002454 !important;
+}

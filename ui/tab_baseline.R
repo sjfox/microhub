@@ -70,7 +70,7 @@ nav_panel(
       )
     ), # end nav_panel Seasonal Baseline
     nav_panel(
-      "Opt Baseline",
+      "Optimal Baseline",
       model_tab_shell(
         summary_text = ui_summary("baseline-opt"),
         methodology_link_id = "modal_baseline_opt_methodology",
@@ -78,15 +78,15 @@ nav_panel(
           "Run Model",
           actionButton(
             "run_baseline_opt",
-            "Run Opt Baseline"
+            "Run Optimal Baseline"
           )
         ),
         plot_output = plotOutput("baseline_opt_plots", height = "600px"),
         download_button = downloadButton(
           "baseline_opt_plot_download",
-          "Download Opt Baseline Plot (.png)"
+          "Download Optimal Baseline Plot (.png)"
         )
       )
-    ) # end nav_panel Opt Baseline
+    ) # end nav_panel Optimal Baseline
   ) # end navset_card_underline
 ) # end nav_panel Baseline

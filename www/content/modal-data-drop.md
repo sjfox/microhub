@@ -1,1 +1,5 @@
-**Data to Drop** controls whether or not the most recent data are used in the forecast model. During real-time forecasting efforts there can sometimes be significant backfill to the recent data points based on reporting delays. Thus, the user of the tool can inspect the recent data to determine whether they would like to use all available data (0 weeks), or exclude the most recent 1, 2, 3, or 4 weeks of data. Selecting the proper number of weeks to exclude is often an iterative process, where a best guess is selected, then a forecast run with the plot inspected, and then altering the data to drop as needed.
+The most recent weeks of surveillance data are often still being reported, so they look lower than they will once all reports arrive. If the models learn from those weeks, they forecast a drop that isn't real.
+
+**Exclude recent incomplete weeks** leaves the latest 1–4 weeks out when the models are trained. They still appear on the plot, so you can see what was left out.
+
+How many weeks to exclude depends on how quickly your data are reported. A good way to choose: look at the last few weeks on the data plot, make a forecast, and if it starts with a sudden fall that you don't believe, exclude one more week and forecast again.

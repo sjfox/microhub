@@ -74,6 +74,7 @@ nav_panel(
         uiOutput("retrospective_overall_pooled_card_ui"),
         card(card_header("Model performance"),
           uiOutput("retrospective_group_select_ui"),
+          uiOutput("retrospective_plain_summary_ui"),
           p("Relative WIS: lower is better; 1 equals the named baseline. Coverage describes how often observations fall inside forecast intervals. Compare the number of evaluated targets before interpreting a ranking."),
           uiOutput("retrospective_group_scoring_reference_note_ui"),
           checkboxInput("comparison_all_metrics", "Show all scoring metrics", FALSE),
@@ -84,7 +85,7 @@ nav_panel(
             plotOutput("retrospective_ensemble_forecast_plot", height = "460px"),
             navset_underline(
               nav_panel("Target groups", downloadButton("download_retrospective_score_target_group_plot", "Download plot"),
-                plotOutput("retrospective_score_target_group_plot"), DTOutput("retrospective_score_target_group_table")),
+                plotOutput("retrospective_score_target_group_plot", height = "520px"), DTOutput("retrospective_score_target_group_table")),
               nav_panel("Forecast dates", downloadButton("download_retrospective_score_forecast_date_plot", "Download plot"),
                 plotOutput("retrospective_score_forecast_date_plot"), DTOutput("retrospective_score_forecast_date_table"))
             ))

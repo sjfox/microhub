@@ -1,3 +1,5 @@
-**Forecast Horizon (Weeks)** corresponds to how many weeks of forecasts you desire. The models by default provide four weeks of forecasts which correspond to Horizon 0, 1, 2, and 3, with horizon 0 indicating admission forecasts for the MMWR Week containing the specified Forecast Date (i.e., the Saturday of that same MMWR Week — see the Forecast Date help for how the reference date is determined). We allow forecasts to be made for up to 6 weeks, but would caution that historically forecasts have only been reliable 3-4 weeks in advance. Note that the forecast horizon specifies which horizons you want forecasts for, but dropping weeks of data will internally extend the forecast horizon.
+**Weeks ahead** is how many weeks the forecast covers, counting from the forecast date. Week 0 is the week of the forecast date itself, week 1 is the week after, and so on. With the default of 4, you get forecasts for weeks 0 to 3.
 
-For example, if you drop one week of data (Data to Drop = 1 week) and ask for four forecast horizons, the models actually produce five predictions (horizons -1, 0, 1, 2, and 3), since they first need to predict the week of the dropped data. To find out the true horizon of the prediction, then, one must add the `Data to Drop` value to the `Forecast Horizon` values.
+Your data usually stop a week or two before the forecast date, so week 0 is often a week that hasn't been reported yet. The models fill in any weeks in between automatically.
+
+You can ask for up to 6 weeks, but forecasts usually become much less reliable beyond 3 or 4 weeks ahead.

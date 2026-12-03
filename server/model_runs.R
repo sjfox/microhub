@@ -219,7 +219,7 @@ run_baseline_seasonal_model <- function(show_progress = TRUE) {
 run_baseline_opt_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
   prepare_forecast_run("baseline_opt")
-  with_optional_model_progress("Opt Baseline", show_progress, {
+  with_optional_model_progress("Optimal Baseline", show_progress, {
     model_progress(0.3, "Fitting model...", show_progress)
 
     results <- fit_process_baseline_flat(
@@ -232,7 +232,7 @@ run_baseline_opt_model <- function(show_progress = TRUE) {
 
     formatted <- format_forecasts(
       forecast_df = results,
-      model_name = "Opt Baseline",
+      model_name = "Optimal Baseline",
       data_df = fcast_data(),
       data_to_drop = input$data_to_drop,
       forecast_date = input$forecast_date,
@@ -245,7 +245,7 @@ run_baseline_opt_model <- function(show_progress = TRUE) {
 
     plot_grid_obj <- build_model_plot(
       formatted,
-      "Forecast with the Opt Baseline model."
+      "Forecast with the Optimal Baseline model."
     )
     plot_path <- paste0(
       session_plot_dir, "/plot-baseline_opt_",
@@ -672,7 +672,7 @@ run_default_model_suite <- function() {
   model_steps <- list(
     list(id = "baseline_regular", name = "Regular Baseline", run = function() run_baseline_regular_model(show_progress = FALSE)),
     list(id = "baseline_seasonal", name = "Seasonal Baseline", run = function() run_baseline_seasonal_model(show_progress = FALSE)),
-    list(id = "baseline_opt", name = "Opt Baseline", run = function() run_baseline_opt_model(show_progress = FALSE)),
+    list(id = "baseline_opt", name = "Optimal Baseline", run = function() run_baseline_opt_model(show_progress = FALSE)),
     list(id = "inla", name = "INFLAenza", run = function() run_inla_model(show_progress = FALSE)),
     list(id = "calcopycat", name = "Copycat", run = function() run_calcopycat_model(show_progress = FALSE)),
     list(id = "newgbqr", name = "flexGBQR", run = function() run_newgbqr_model(show_progress = FALSE)),

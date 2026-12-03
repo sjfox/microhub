@@ -332,16 +332,7 @@ output$retrospective_group_seasonality_ui <- renderUI({
       # because there's one badge per uploaded group value, and the set of
       # group values isn't known until data is uploaded.
       output[[badge_output_id]] <- renderUI({
-        zone <- retrospective_group_selected_zone(group_value, groups)
-        color <- zone_colors[zone]
-        tags$span(
-          style = paste0(
-            "display:inline-block; background:", color,
-            "; color:white; font-weight:600; padding:2px 10px;",
-            " border-radius:12px; font-size:.8em; margin-bottom:6px;"
-          ),
-          paste0("Zone ", zone)
-        )
+        zone_badge(retrospective_group_selected_zone(group_value, groups))
       })
 
       # A loaded run's persisted zone (see load_retrospective_run()) can't
@@ -505,12 +496,18 @@ retrospective_default_config <- function(model_id) {
     has_population = retrospective_has_population()
   )
 
-  retrospective_build_run_configs(
+  configs <- retrospective_build_run_configs(
     models = model_id,
     settings = settings,
     has_population = retrospective_has_population(),
     labels_use_base_model = FALSE
   )
+  # A model run with its default settings is shown by its plain name
+  # ("INFLAenza", not "INFLAenza (forecast_uncertainty=default; ...)").
+  # Extra configurations added in Research mode keep their settings in the
+  # label, so they stay distinguishable.
+  configs$run_label <- configs$model_label
+  configs
 }
 
 make_unique_retrospective_label <- function(label, existing_labels) {
@@ -603,22 +600,8 @@ observeEvent(input$retrospective_country_select, {
 }, ignoreInit = FALSE)
 
 output$retrospective_zone_badge_ui <- renderUI({
-  zone <- input$retrospective_seasonality
-  req(zone)
-
-  color <- zone_colors[zone]
-
-  tags$div(
-    style = "margin-bottom: 6px;",
-    tags$span(
-      style = paste0(
-        "display:inline-block; background:", color,
-        "; color:white; font-weight:600; padding:3px 12px;",
-        " border-radius:12px; font-size:.85em;"
-      ),
-      paste0("Zone ", zone)
-    )
-  )
+  req(input$retrospective_seasonality)
+  zone_badge(input$retrospective_seasonality)
 })
 
 process_retrospective_upload <- function(upload_info) {
@@ -2351,9 +2334,9 @@ format_retrospective_score_summary <- function(score_tbl, data_type = "count") {
       `Relative WIS` = mean_relative_wis,
       `Log WIS` = mean_log_wis,
       `Relative log WIS` = mean_relative_log_wis,
-      `50% coverage` = coverage_50,
-      `95% coverage` = coverage_95,
-      `Forecast targets` = n_forecast_targets
+      `50% coverage (target 50%)` = coverage_50,
+      `95% coverage (target 95%)` = coverage_95,
+      `Forecasts scored` = n_forecast_targets
     )
 }
 
@@ -2388,15 +2371,18 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
 
   display_tbl <- format_retrospective_score_summary(score_tbl |> dplyr::select(-is_best), data_type = data_type)
   if (!isTRUE(detailed)) {
-    display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast date", "Relative WIS", "95% coverage", "Forecast targets")))
+    display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast date", "Relative WIS",
+                                                         "95% coverage (target 95%)", "Forecasts scored")))
   }
   display_tbl$is_best <- score_tbl$is_best
   is_best_col_index <- which(names(display_tbl) == "is_best") - 1L
 
+  # Per-column filter boxes only in the detailed (all metrics) view; the
+  # standard view stays a plain, sortable table.
   dt <- datatable(
     display_tbl,
     rownames = FALSE,
-    filter = "top",
+    filter = if (isTRUE(detailed)) "top" else "none",
     selection = "none",
     options = list(
       pageLength = 10,
@@ -2404,6 +2390,8 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
       columnDefs = list(list(visible = FALSE, targets = is_best_col_index))
     )
   )
+  coverage_cols <- intersect(c("50% coverage (target 50%)", "95% coverage (target 95%)"), names(display_tbl))
+  if (length(coverage_cols) > 0) dt <- formatString(dt, coverage_cols, suffix = "%")
 
   if (highlight_best) {
     dt <- dt |>
@@ -2433,6 +2421,28 @@ output$retrospective_score_overall_table <- renderDT({
 # per-group Overall tab below it. Checking retrospective_result_group_col()
 # alone (whether a group column exists at all) isn't enough for this --
 # a group COLUMN can exist with only one distinct value in it.
+# A few plain sentences above the score table (retrospective_plain_summary()
+# in R/retrospective.R), for the group currently shown.
+output$retrospective_plain_summary_ui <- renderUI({
+  result <- retrospective$result
+  req(result)
+  score_tbl <- group_scoped_drop(result$scores$overall)
+  forecasts <- group_scoped(result$forecasts)
+  n_dates <- if (!is.null(forecasts) && "reference_date" %in% names(forecasts)) {
+    dplyr::n_distinct(forecasts$reference_date)
+  } else {
+    NA_integer_
+  }
+  sentences <- retrospective_plain_summary(
+    score_tbl,
+    reference_model = current_group_scoring_reference(result),
+    n_dates = n_dates
+  )
+  if (length(sentences) == 0) return(NULL)
+  tags$div(class = "alert alert-light comparison-summary", style = "font-size: 1.05em;",
+           tags$strong("In short. "), paste(sentences, collapse = " "))
+})
+
 output$retrospective_overall_pooled_card_ui <- renderUI({
   result <- retrospective$result
   req(result, retrospective_result_group_col())

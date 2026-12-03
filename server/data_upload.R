@@ -9,28 +9,10 @@ observeEvent(input$country_select, {
   }
 }, ignoreInit = FALSE)
 
-# Zone badge rendered below the country selector
-zone_colors <- c(A = "#0d6efd", B = "#6f42c1", C = "#198754",
-                 D = "#fd7e14", E = "#dc3545")
-
+# Zone badge rendered below the country selector (zone_badge() in R/utils.R)
 output$zone_badge_ui <- renderUI({
-  zone    <- input$seasonality
-  country <- input$country_select
-  req(zone, country)
-
-  color <- zone_colors[zone]
-
-  tags$div(
-    style = "margin-bottom: 6px;",
-    tags$span(
-      style = paste0(
-        "display:inline-block; background:", color,
-        "; color:white; font-weight:600; padding:3px 12px;",
-        " border-radius:12px; font-size:.85em;"
-      ),
-      paste0("Zone ", zone)
-    )
-  )
+  req(input$seasonality, input$country_select)
+  zone_badge(input$seasonality)
 })
 
 # Download template

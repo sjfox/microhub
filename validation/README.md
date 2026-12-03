@@ -37,7 +37,7 @@ Forecasts are only scored within each place's respiratory season (MMWR weeks of 
 | Southern temperate | weeks 14–46 | early April to mid-November (the northern window shifted half a year) |
 | Tropical, and US COVID-19 | year-round | no consistent season |
 
-Models: Regular, Opt and Seasonal Baselines, INFLAenza, Copycat, flexGBQR (Quick), STArima and FourCAT, plus a median ensemble of the standard models (INFLAenza, Copycat, flexGBQR, STArima), as in the app's **Generate forecast**. Horizons 0–3 weeks after the reference date.
+Models: Regular, Optimal and Seasonal Baselines, INFLAenza, Copycat, flexGBQR (Quick), STArima and FourCAT, plus a median ensemble of the standard models (INFLAenza, Copycat, flexGBQR, STArima), as in the app's **Generate forecast**. Horizons 0–3 weeks after the reference date.
 
 ## Release checks (in `checks.csv` and the report)
 

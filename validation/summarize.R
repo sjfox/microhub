@@ -208,7 +208,7 @@ base64enc_file <- function(f) {
 }
 
 model_order <- c("Ensemble", "INFLAenza", "Copycat", "flexGBQR", "STArima",
-                 "FourCAT", "Seasonal Baseline", "Opt Baseline", "Regular Baseline")
+                 "FourCAT", "Seasonal Baseline", "Optimal Baseline", "Regular Baseline")
 mo <- function(x) factor(x, levels = unique(c(model_order, sort(unique(x)))))
 
 heat <- by_job |>

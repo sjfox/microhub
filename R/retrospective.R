@@ -3919,3 +3919,17 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
   }
   sentences
 }
+
+# The latest `n_weeks` weeks of an uploaded dataset are still being reported
+# when "Exclude recent incomplete weeks" is set, so a comparison must not use
+# them as the truth to score against, or as forecast dates. Dropping them from
+# the comparison's data before it runs does both, and keeps the saved result
+# consistent when it is rescored later.
+retrospective_drop_incomplete_tail <- function(data, n_weeks = 0L) {
+  n_weeks <- suppressWarnings(as.integer(n_weeks))
+  if (is.null(data) || nrow(data) == 0 || is.na(n_weeks) || n_weeks <= 0) return(data)
+  dates <- sort(unique(as.Date(data$date)))
+  if (length(dates) <= n_weeks) return(data[0, , drop = FALSE])
+  last_kept <- dates[length(dates) - n_weeks]
+  data[as.Date(data$date) <= last_kept, , drop = FALSE]
+}

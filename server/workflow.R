@@ -57,9 +57,11 @@ output$forecast_result_summary_ui <- renderUI({
     h3("Your forecast will appear here"), p("Start with Data & run. Upload your data and choose Generate forecast.")))
   if (!forecasts_current()) return(NULL)
   if (!has_forecast_rows(rv$ensemble)) return(div(class = "alert alert-info",
-    "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models."))
+    "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models.",
+    checks_count_line()))
   div(class = "alert alert-success", strong("Combined forecast ready. "),
       paste("Members:", paste(rv$ensemble_members, collapse = ", ")),
+      checks_count_line(),
       tags$p(paste("Method:", rv$ensemble_method, "\u00b7 Forecast date:", get_reference_date_label(rv$ensemble))),
       actionButton("export_forecast_results", "Continue to export", class = "btn-primary"))
 })
@@ -94,6 +96,9 @@ use_weekly_comparison_data <- function() {
   process_retrospective_upload(list(datapath = rv$active_upload_datapath, name = rv$active_upload_name))
   updateRadioButtons(session, "retrospective_data_type", selected = data_type())
   updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
+  # Same reporting delay as the weekly forecast, so the comparison neither
+  # trains on nor scores against weeks that are still being reported.
+  updateSelectInput(session, "retrospective_data_to_drop", selected = input_or_default(input$data_to_drop, "0 weeks"))
 }
 observeEvent(rv$active_upload_datapath, {
   if (is.null(retrospective$raw_data) && isTRUE(rv$valid_data)) use_weekly_comparison_data()
@@ -241,10 +246,18 @@ output$training_series_plot <- renderPlot({
 
 # Plain-language checks on the current forecasts (R/forecast_checks.R).
 # Flags models for a person to look at; nothing is dropped automatically.
-output$forecast_warnings_ui <- renderUI({
+current_forecast_checks <- reactive({
   req(forecasts_current())
-  checks <- tryCatch(forecast_warnings(combined_results(), fcast_data(), data_type()),
-                     error = function(e) NULL)
+  tryCatch(forecast_warnings(combined_results(), fcast_data(), data_type()), error = function(e) NULL)
+})
+checks_count_line <- function() {
+  checks <- tryCatch(current_forecast_checks(), error = function(e) NULL)
+  if (is.null(checks) || nrow(checks) == 0) return(NULL)
+  tags$p(tags$strong(sprintf("%d thing%s to check", nrow(checks), if (nrow(checks) == 1) "" else "s")),
+         " — listed below.")
+}
+output$forecast_warnings_ui <- renderUI({
+  checks <- current_forecast_checks()
   if (is.null(checks)) return(NULL)
   if (nrow(checks) == 0) {
     return(div(class = "alert alert-success", role = "status",
@@ -261,6 +274,76 @@ output$forecast_warnings_ui <- renderUI({
         tags$em(paste0(checks$target_group[i], ", ", checks$model[i], ". ")),
         checks$message[i]
       )
-    }))
+    })),
+    # A one-click fix where there is a clear one.
+    if (any(checks$check %in% "incomplete_last") && weeks_excluded_now() < 4) {
+      tags$div(actionButton("fix_exclude_latest_week", "Exclude the latest week and generate again",
+                            class = "btn-primary btn-sm"))
+    }
   )
+})
+
+# Recent incomplete weeks ------------------------------------------------------
+# Checked as soon as data are loaded, next to "Exclude recent incomplete
+# weeks", so the first forecast doesn't predict a fall that is only a week
+# still being reported (R/forecast_checks.R detect_incomplete_latest_week()).
+weeks_excluded_now <- function() get_weeks_to_drop(input_or_default(input$data_to_drop, "0 weeks"))
+weeks_to_drop_choice <- function(n) if (n <= 0) "0 weeks" else if (n == 1) "1 week" else paste(n, "week")
+exclude_one_more_week <- function() {
+  n <- weeks_excluded_now() + 1
+  if (n > 4) {
+    showNotification("Up to 4 recent weeks can be excluded.", type = "warning")
+    return(FALSE)
+  }
+  updateSelectInput(session, "data_to_drop", selected = weeks_to_drop_choice(n))
+  TRUE
+}
+incomplete_latest_week <- reactive({
+  req(isTRUE(rv$valid_data), rv$raw_data, input$forecast_date, input$data_to_drop)
+  used <- get_fcast_data(rv$raw_data, input$forecast_date, input$data_to_drop)
+  detect_incomplete_latest_week(used, data_type())
+})
+output$incomplete_week_hint_ui <- renderUI({
+  inc <- tryCatch(incomplete_latest_week(), error = function(e) NULL)
+  if (is.null(inc) || nrow(inc) == 0) return(NULL)
+  fmt <- function(x) if (identical(data_type(), "proportion")) format(signif(x, 2)) else format(round(x), big.mark = ",")
+  main <- inc[which.max(inc$prior_mean), ]
+  others <- setdiff(inc$target_group, main$target_group)
+  div(class = "alert alert-warning incomplete-week-hint", role = "status",
+    tags$strong("The latest week may still be incomplete. "),
+    sprintf("Week ending %s: %s is %s, against an average of %s in the three weeks before.",
+            format(main$last_date, "%d %b %Y"), main$target_group, fmt(main$last_value), fmt(main$prior_mean)),
+    if (length(others) > 0) sprintf(" %s also fell by more than half.", paste(others, collapse = ", ")),
+    if (weeks_excluded_now() < 4) tags$div(class = "mt-2",
+      actionButton("exclude_latest_week", "Exclude this week", class = "btn-outline-primary btn-sm")))
+})
+observeEvent(input$exclude_latest_week, exclude_one_more_week())
+
+# Results fix: exclude the week, then generate again once the new setting
+# has reached the server.
+observeEvent(input$fix_exclude_latest_week, {
+  if (exclude_one_more_week()) rv$rerun_after_exclude <- TRUE
+})
+observeEvent(input$data_to_drop, {
+  # While the comparison uses the forecast dataset and hasn't been run, keep
+  # its reporting delay the same as the forecast's.
+  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
+      identical(retrospective$upload_name, rv$active_upload_name)) {
+    updateSelectInput(session, "retrospective_data_to_drop", selected = input$data_to_drop)
+  }
+  if (isTRUE(rv$rerun_after_exclude)) {
+    rv$rerun_after_exclude <- FALSE
+    run_default_model_suite()
+  }
+}, ignoreInit = TRUE)
+
+# What the forecast will use and cover, under the forecast date.
+output$forecast_weeks_ui <- renderUI({
+  req(isTRUE(rv$valid_data), rv$raw_data, input$forecast_date)
+  horizon <- suppressWarnings(as.integer(input$forecast_horizon))
+  if (length(horizon) != 1 || is.na(horizon) || horizon < 1) horizon <- 4L
+  d <- tryCatch(describe_forecast_weeks(rv$raw_data, input$forecast_date, weeks_excluded_now(), horizon),
+                error = function(e) NULL)
+  if (is.null(d)) return(NULL)
+  tags$p(class = if (isTRUE(d$ok)) "plot-helper-text forecast-weeks" else "text-danger forecast-weeks", d$text)
 })

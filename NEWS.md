@@ -10,6 +10,9 @@
 - **Compare past performance** opens with a short plain-language summary (how the combined forecast compared with the baseline, the best single model, and whether its ranges were well calibrated). Models run with default settings are shown by name alone; the table shows coverage as a percentage with its target, and the target-group heatmap no longer cuts off its title or overlaps labels.
 - Download and other secondary buttons no longer look disabled. The seasonal zone is described by when its season usually runs (e.g. "Southern winter season, usually May–November"), and the Opt Baseline is now called the Optimal Baseline.
 - Help for Data type, Exclude recent incomplete weeks and Weeks ahead rewritten in plain language.
+- A latest week that looks incomplete (less than half the three weeks before it) is flagged on the Data tab as soon as data load, with an **Exclude this week** button; the example data exclude their half-reported last week by default. Under the forecast date, the app says which week of data is used last and which weeks are forecast.
+- Results show **Things to check** above the plot, with the count in the ready banner and, for an incomplete latest week, a button that excludes it and generates the forecast again.
+- **Compare past performance** uses the forecast's "Exclude recent incomplete weeks" setting when it reuses the forecast dataset, and never scores against, or forecasts from, the weeks it excludes.
 
 ## Models
 - **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline-based Copycat has been removed (its ranges were far too narrow in validation).

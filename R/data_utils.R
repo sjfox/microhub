@@ -815,3 +815,34 @@ season_join_jumps <- function(shifted, real_dates, join_real_dates) {
   out <- dplyr::bind_rows(unlist(rows, recursive = FALSE))
   if (nrow(out) == 0) empty else out
 }
+
+# What a forecast will use and cover, in words, for the Data tab: the latest
+# week of data the models see, any recent weeks left out as incomplete, and
+# the weeks being forecast (week 0 is the week of the forecast date, ending on
+# get_reference_date()).
+describe_forecast_weeks <- function(raw_data, forecast_date, weeks_to_drop = 0, horizon = 4) {
+  if (is.null(raw_data) || nrow(raw_data) == 0 || length(forecast_date) != 1 || is.na(forecast_date)) return(NULL)
+  forecast_date <- as.Date(forecast_date)
+  available <- raw_data[!is.na(raw_data$date) & as.Date(raw_data$date) <= forecast_date, , drop = FALSE]
+  if (nrow(available) == 0) {
+    return(list(text = "There are no data on or before this forecast date. Choose a later date.", ok = FALSE))
+  }
+  dates <- sort(unique(as.Date(available$date)))
+  n_drop <- max(0L, min(as.integer(weeks_to_drop), length(dates) - 1L))
+  dropped <- utils::tail(dates, n_drop)
+  used_last <- dates[length(dates) - n_drop]
+  reference <- get_reference_date(available, forecast_date)
+  horizon <- max(1L, as.integer(horizon))
+  last_target <- reference + 7L * (horizon - 1L)
+  day <- function(d) format(d, "%d %b %Y")
+  span <- if (horizon == 1) day(reference) else
+    paste0(format(reference, if (format(reference, "%Y") == format(last_target, "%Y")) "%d %b" else "%d %b %Y"),
+           " – ", day(last_target))
+  excluded <- if (n_drop == 0) "" else if (n_drop == 1) paste0(" (week ending ", day(dropped), " excluded)") else
+    paste0(" (", n_drop, " weeks ending ", day(min(dropped)), " – ", day(max(dropped)), " excluded)")
+  list(
+    text = paste0("Latest data used: week ending ", day(used_last), excluded,
+                  ". Forecasting weeks ending ", span, "."),
+    ok = TRUE, latest_used = used_last, reference_date = reference, last_target = last_target
+  )
+}

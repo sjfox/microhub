@@ -524,6 +524,11 @@ process_uploaded_data <- function(file_info) {
       "forecast_date",
       value = if (identical(file_info$name, "Paraguay-example.csv")) max(rv$raw_data$date) + 4L else Sys.Date()
     )
+    # The example's last week (21 Sep 2024) was still being reported, so it is
+    # excluded by default; the Data tab says so under the forecast date.
+    if (identical(file_info$name, "Paraguay-example.csv")) {
+      updateSelectInput(session, "data_to_drop", selected = "1 week")
+    }
   } else {
     rv$valid_data <- FALSE
 

@@ -81,6 +81,29 @@ apply_growth_cap <- function(forecast_df, train_df, data_type = "count") {
   out
 }
 
+# Incomplete latest week --------------------------------------------------------
+# A week still being reported looks like a sudden fall: the latest value is
+# less than half the average of the three weeks before it. Used before a
+# forecast (next to "Exclude recent incomplete weeks") and in the Results
+# checks. Returns one row per affected target group.
+detect_incomplete_latest_week <- function(data_df, data_type = "count") {
+  empty <- tibble::tibble(target_group = character(), last_date = as.Date(character()),
+                          last_value = numeric(), prior_mean = numeric())
+  if (is.null(data_df) || nrow(data_df) == 0) return(empty)
+  floor_value <- growth_cap_floor(data_df$value, data_type)
+  data_df |>
+    dplyr::mutate(date = as.Date(date), target_group = as.character(target_group)) |>
+    dplyr::filter(!is.na(value)) |>
+    dplyr::arrange(target_group, date) |>
+    dplyr::group_by(target_group) |>
+    dplyr::summarise(last_date = max(date),
+                     last_value = dplyr::last(value),
+                     prior_mean = if (dplyr::n() >= 4) mean(utils::tail(value, 4)[1:3]) else NA_real_,
+                     .groups = "drop") |>
+    dplyr::filter(is.finite(prior_mean), prior_mean >= floor_value,
+                  last_value < 0.5 * prior_mean)
+}
+
 # Forecast warnings -------------------------------------------------------------
 # Plain-language "things to check" for the Results page. Members are flagged,
 # never dropped automatically: a person decides.
@@ -97,7 +120,7 @@ forecast_warnings <- function(forecasts, data_df, data_type = "count",
   # Read before any dplyr step drops the attribute (R/data_utils.R remove_seasons()).
   season_joins <- attr(data_df, "season_joins")
   empty <- tibble::tibble(level = character(), model = character(),
-                          target_group = character(), message = character())
+                          target_group = character(), message = character(), check = character())
   if (is.null(forecasts) || nrow(forecasts) == 0 || is.null(data_df) || nrow(data_df) == 0) {
     return(empty)
   }
@@ -126,9 +149,10 @@ forecast_warnings <- function(forecasts, data_df, data_type = "count",
     dplyr::left_join(per_group, by = "target_group")
 
   out <- list()
-  add <- function(level, model, group, message) {
+  # `check` names the rule, so the Results page can offer a fix for it.
+  add <- function(level, model, group, message, check = NA_character_) {
     out[[length(out) + 1]] <<- tibble::tibble(level = level, model = model,
-                                              target_group = group, message = message)
+                                              target_group = group, message = message, check = check)
   }
 
   stale <- summary |>
@@ -138,24 +162,17 @@ forecast_warnings <- function(forecasts, data_df, data_type = "count",
   for (i in seq_len(nrow(stale))) {
     add("warning", "All models", stale$target_group[i], sprintf(
       "The latest data are from %s, %d weeks before the forecast date, so every forecast has to bridge that gap. Check the forecast date or upload newer data.",
-      format(stale$last_date[i], "%d %b %Y"), as.integer(round(stale$gap[i]))))
+      format(stale$last_date[i], "%d %b %Y"), as.integer(round(stale$gap[i]))), check = "stale_data")
   }
 
   #   incomplete_last  the latest week is far below the weeks before it,
   #                    which is what a week still being reported looks like
-  recent <- data_df |>
-    dplyr::filter(!is.na(value)) |>
-    dplyr::arrange(target_group, date) |>
-    dplyr::group_by(target_group) |>
-    dplyr::summarise(last_value = dplyr::last(value),
-                     prior_mean = if (dplyr::n() >= 4) mean(utils::tail(value, 4)[1:3]) else NA_real_,
-                     .groups = "drop") |>
-    dplyr::filter(is.finite(prior_mean), prior_mean >= floor_value,
-                  last_value < 0.5 * prior_mean)
+  recent <- detect_incomplete_latest_week(data_df, data_type)
   for (i in seq_len(nrow(recent))) {
     add("warning", "All models", recent$target_group[i], sprintf(
-      "The latest week (%s) is less than half of the three weeks before it (average %s). If that week is still being reported, set \"Exclude recent incomplete weeks\" to 1 week and generate the forecast again.",
-      fmt(recent$last_value[i]), fmt(recent$prior_mean[i])))
+      "The latest week (%s, week ending %s) is less than half of the three weeks before it (average %s). If that week is still being reported, exclude it and generate the forecast again.",
+      fmt(recent$last_value[i]), format(recent$last_date[i], "%d %b %Y"), fmt(recent$prior_mean[i])),
+      check = "incomplete_last")
   }
 
   for (i in seq_len(nrow(summary))) {

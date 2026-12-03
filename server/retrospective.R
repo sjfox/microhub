@@ -1455,6 +1455,9 @@ selected_retrospective_reference_dates <- reactive({
     input$retrospective_start_week,
     input$retrospective_end_week
   )
+  # Weeks excluded as still incomplete are not forecast dates either.
+  kept <- retrospective_drop_incomplete_tail(retrospective$raw_data, comparison_safeguards()$data_to_drop)
+  if (nrow(kept) > 0) dates <- dates[dates <= max(as.Date(kept$date))]
   drop_excluded_season_dates(dates)
 })
 

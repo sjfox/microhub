@@ -2,13 +2,13 @@ nav_panel(
   title = "2. Results", value = "results",
   uiOutput("forecast_result_summary_ui"),
   conditionalPanel("output.forecast_has_results",
+    uiOutput("forecast_warnings_ui"),
     card(
       card_header("Forecast"),
       selectInput("forecast_result_model", "View forecast", choices = NULL),
       plotOutput("forecast_result_plot", height = "600px"),
       downloadButton("ensemble_plot_download", "Download this plot (.png)")
     ),
-    uiOutput("forecast_warnings_ui"),
     tags$details(tags$summary("Model run details"), uiOutput("forecast_run_status_ui"))
   ),
 tags$details(tags$summary("Customize combined forecast"),

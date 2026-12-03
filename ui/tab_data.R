@@ -65,6 +65,7 @@ nav_panel(
         ),
         value = Sys.Date()
       ),
+      uiOutput("forecast_weeks_ui"),
       selectInput(
         "data_to_drop",
         label = tagList(
@@ -78,6 +79,7 @@ nav_panel(
                     "4 weeks" = "4 week"),
         selected = "0 weeks"
       ),
+      uiOutput("incomplete_week_hint_ui"),
       # Country selector — drives the hidden seasonality radio below
       selectizeInput(
         inputId  = "country_select",

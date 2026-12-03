@@ -53,7 +53,10 @@ start_comparison_job <- function() {
     !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
   run_name <- trimws(input_or_default(input$retrospective_run_name, ""))
   if (!nzchar(run_name)) run_name <- tools::file_path_sans_ext(retrospective$upload_name)
-  args <- list(data = retrospective$raw_data, excluded_seasons = comparison_safeguards()$excluded_seasons,
+  # The latest excluded weeks are still being reported: never score against
+  # them or forecast from them (R/retrospective.R).
+  args <- list(data = retrospective_drop_incomplete_tail(retrospective$raw_data, comparison_safeguards()$data_to_drop),
+    excluded_seasons = comparison_safeguards()$excluded_seasons,
     reference_dates = selected_retrospective_reference_dates(),
     horizon = input$retrospective_horizon, seasonality = input$retrospective_seasonality,
     quantiles_needed = rv$quantiles_needed, run_configs = retrospective$configs,
@@ -192,5 +195,14 @@ output$comparison_safeguards_ui <- renderUI({
     if (length(sg$excluded_seasons) == 0) "every season used for training" else
       paste0("seasons left out of training: ", paste(season_label(sg$excluded_seasons, zone), collapse = ", "),
              " (forecast dates inside them are skipped)"),
-    "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off.")
+    "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off.",
+    if (sg$data_to_drop > 0 && !is.null(retrospective$raw_data)) {
+      dates <- sort(unique(as.Date(retrospective$raw_data$date)))
+      excluded <- utils::tail(dates, sg$data_to_drop)
+      one <- sg$data_to_drop == 1
+      paste0(" The latest ", if (one) "week" else paste(sg$data_to_drop, "weeks"),
+             " of data (ending ", format(max(excluded), "%d %b %Y"), ") ", if (one) "is" else "are",
+             " not scored or used as a forecast date, because ", if (one) "it" else "they",
+             " may still be incomplete.")
+    })
 })

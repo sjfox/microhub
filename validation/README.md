@@ -11,6 +11,14 @@ Rscript validation/summarize.R             # -> validation/results/full/report.h
 Rscript validation/plot_series.R           # -> validation/results/full/plots/*.png
 ```
 
+**Training period.** By default every model trains only on data from 1 March 2022, leaving out pre-pandemic and pandemic years; COVID-19 jobs (`--train-start-except`, default `covid`) keep all history, and scoring always uses the full data. A December 2026 comparison found this as accurate as all history or better for the ensemble and every model except Copycat (2% worse) (`results/compare_all_history_vs_from_2022/`). It applies to validation runs only; the app trains on whatever data the user loads. `--train-start DATE` changes the date and `--train-start all` uses all history. `--starima-variants` also runs alternative STArima structures from `starima_variants.R` (the STL model released in 2.1.0, and STArima with K chosen by AICc), scored but not ensembled. `compare_runs.R` puts two runs side by side:
+
+```bash
+Rscript validation/run_suite.R --run all_history --train-start all --starima-variants --workers 16
+Rscript validation/run_suite.R --run from_2022 --starima-variants --workers 16
+Rscript validation/compare_runs.R --a all_history --b from_2022   # -> results/compare_all_history_vs_from_2022/
+```
+
 Every model runs through the app's standard retrospective pipeline (`run_retrospective_forecasts()`) on the final data, so the suite tests exactly what **Compare past performance** does. Each job's forecast dates are split into chunks (`--chunk`, default 8) that run in parallel; forecast dates are independent, so this gives the same results as one run.
 
 ## What is run

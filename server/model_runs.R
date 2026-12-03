@@ -608,12 +608,13 @@ run_starima_model <- function(show_progress = TRUE) {
   req(rv$raw_data)
   prepare_forecast_run("starima")
   with_optional_model_progress("STArima", show_progress, {
-    model_progress(0.2, "Decomposing seasonality...", show_progress)
+    model_progress(0.2, "Fitting seasonal models...", show_progress)
 
     results <- fit_process_starima(
       clean_data = fcast_data(),
       fcast_horizon = fcast_horizon(),
       quantiles_needed = rv$quantiles_needed,
+      fourier_k = input_or_default(input$starima_fourier_k, "3"),
       origin_date = get_reference_date(
         data_df = fcast_data(),
         forecast_date = input$forecast_date

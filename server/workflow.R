@@ -5,7 +5,7 @@ forecast_setting_ids <- c(
   "inla_interaction", "inla_seasonal",
   "recent_weeks_touse_cal", "resp_week_range_cal", "calcopycat_share_groups", "calcopycat_level_matching",
   "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method", "seasonal_follow_level",
-  "seasonal_recalibrate"
+  "seasonal_recalibrate", "starima_fourier_k"
 )
 current_forecast_signature <- reactive({
   list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
@@ -165,6 +165,7 @@ observeEvent(input$reset_research_settings, {
   updateSelectizeInput(session, "forecast_uncertainty_parameter", selected = "default")
   updateSelectizeInput(session, "inla_interaction", selected = "exchangeable")
   updateSelectizeInput(session, "inla_seasonal", selected = "shared")
+  updateSelectInput(session, "starima_fourier_k", selected = "3")
   showNotification("Model settings reset. Generate forecasts again to apply them.", type = "message")
 })
 

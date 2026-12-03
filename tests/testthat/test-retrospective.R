@@ -401,7 +401,7 @@ test_that("retrospective default settings exactly match model-specific tab param
   ))
   expect_equal(names(settings$newgbqr), c("fit_method", "model_type", "num_bags", "nrounds", "num_leaves"))
   expect_equal(names(settings$pargbqr), c("model_type", "num_bags", "nrounds", "num_leaves"))
-  expect_length(settings$starima, 0)
+  expect_equal(settings$starima, list(fourier_k = "3"))
   expect_length(settings$fourcat, 0)
 })
 

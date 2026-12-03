@@ -11,7 +11,7 @@
 ## Models
 - **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline-based Copycat has been removed (its ranges were far too narrow in validation).
 - **flexGBQR** replaces newGBQR and parGBQR (Quick and Thorough fitting speeds).
-- New **STArima** model (STL + ARIMA with bootstrapped simulation).
+- New **STArima** model: ARIMA with a smooth Fourier seasonal curve on a Box-Cox scale, with bootstrapped simulation. The **Fourier terms (K)** setting (default 3) can also be chosen for each group automatically. In validation it was more accurate and better calibrated than the STL-based version first developed, which carried last year's season timing into this year's forecasts.
 - INFLAenza: seeded sampling, neighbor-graph and season-group options, Beta likelihood for proportions.
 - Seasonal Baseline: optional **Follow the current level** setting moves the typical-year curve to match the last 3 weeks, and **Recalibrate uncertainty** sizes its ranges by horizon from past changes (both off by default). Groups that cannot be fit are skipped instead of stopping the model.
 

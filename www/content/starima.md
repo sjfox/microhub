@@ -1,19 +1,20 @@
-The **STArima** model combines seasonal decomposition with autoregressive time-series forecasting.
+The **STArima** model is a regression with ARIMA errors. For each target group it describes the typical yearly shape with a smooth curve made of Fourier terms (pairs of sine and cosine waves with a 52-week period), and an automatically selected ARIMA model follows how this year departs from that shape, such as an early or large season.
 
-For each target group, the model:
+The **Seasonal shape: Fourier terms (K)** setting controls how detailed the yearly curve can be:
 
-1. Applies a Box-Cox variance-stabilizing transformation, with the lambda chosen using a Guerrero-style seasonal stability criterion.
-2. Uses STL decomposition with a periodic 52-week seasonal component when at least 104 weeks are available.
-3. Fits an automatically selected ARIMA model to the seasonally adjusted series.
-4. Repeats the most recent seasonal cycle into the forecast horizon and recombines it with the ARIMA forecast.
-5. Uses bootstrapped residual simulations to produce empirical quantiles, with forecasts floored at zero.
+- **K = 1** is a single smooth wave each year.
+- **K = 3** (the default) allows a sharper peak or a season that rises and falls at different speeds.
+- **Higher K** (up to 6) allows more detailed shapes, but can overfit when there are only a few seasons of data.
+- **Choose for each group** fits K = 1 to 6 and keeps the one with the lowest AICc for each group. It takes about four times as long.
 
-When fewer than 104 observations are available for a target group, STArima skips the STL decomposition and fits the Box-Cox ARIMA model directly:
+In validation on US and WHO data, trained from March 2022, K = 3 was slightly more accurate than choosing K for each group, and clearly more accurate than the STL-based seasonal model used before.
 
-`ARIMA(box_cox(value, lambda))`
+The model:
 
-When at least 104 observations are available, STArima uses this model specification:
+1. Applies a Box-Cox variance-stabilizing transformation, with the lambda chosen using a Guerrero-style seasonal stability criterion (kept between 0.25 and 1).
+2. Fits `ARIMA(box_cox(value, lambda) ~ fourier(period = 52, K) + PDQ(0, 0, 0))`: the Fourier terms carry the seasonality, so no seasonal ARIMA terms are used.
+3. Uses bootstrapped residual simulations to produce empirical quantiles, with forecasts floored at zero.
 
-`decomposition_model(STL(box_cox(value, lambda) ~ season(period = 52)), ARIMA(season_adjust))`
+The seasonal model needs more than two years (105 weeks) of data. With less, STArima fits `ARIMA(box_cox(value, lambda))` with no seasonal terms. If a model cannot be fit for a group (for example a short or nearly all-zero series), STArima falls back to a plain ARIMA and then to a random walk.
 
-When "Data Type" is set to Proportion (0-1), no Box-Cox transform is applied. Instead, the series is transformed with a logit before the STL/ARIMA decomposition described above, and the resulting forecasts (and bootstrapped quantiles) are inverse-logit transformed back to the proportion scale, which bounds them to (0, 1) rather than only flooring at zero.
+When "Data Type" is set to Proportion (0-1), no Box-Cox transform is applied. Instead, the series is transformed with a logit before fitting, and the forecasts are inverse-logit transformed back to the proportion scale, which bounds them to (0, 1) rather than only flooring at zero.

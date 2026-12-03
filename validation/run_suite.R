@@ -19,6 +19,15 @@
 #   --every N         use every Nth forecast date (default 1 = weekly)
 #   --models a,b,c    model ids (default: all models, see MODELS below)
 #   --chunk N         forecast dates per parallel task (default 8)
+#   --train-start DATE  train on data from this date only (default 2022-03-01),
+#                     leaving out pre-pandemic and pandemic years; "all" uses
+#                     all history. Scoring still uses the full data. Jobs whose
+#                     disease matches --train-start-except (default "covid")
+#                     keep all history. Validation only: the app itself always
+#                     trains on whatever data the user loads.
+#   --train-start-except REGEX  diseases exempt from --train-start
+#   --starima-variants  also run the alternative STArima structures in
+#                     validation/starima_variants.R (scored, not ensembled)
 #
 # Each job is one dataset (a disease x set of locations), run through the
 # app's standard retrospective pipeline on the final data. A job's forecast
@@ -45,10 +54,17 @@ ONLY    <- arg_value("--only", NULL)
 EVERY   <- as.integer(arg_value("--every", "1"))
 WORKERS <- as.integer(arg_value("--workers", as.character(max(1, parallel::detectCores() - 2))))
 CHUNK   <- as.integer(arg_value("--chunk", "8"))
+# Default chosen from the Dec 2026 comparison (results/compare_all_history_vs_from_2022):
+# training from March 2022 was as accurate or better for every main model.
+TRAIN_START <- arg_value("--train-start", "2022-03-01")
+TRAIN_START <- if (identical(TRAIN_START, "all")) NULL else as.Date(TRAIN_START)
+TRAIN_START_EXCEPT <- arg_value("--train-start-except", "covid")
+STARIMA_VARIANTS <- has_flag("--starima-variants")
 
 MODELS <- c("baseline_regular", "baseline_opt", "baseline_seasonal", "inla",
             "calcopycat", "newgbqr", "starima", "fourcat")
 if (!is.null(arg_value("--models"))) MODELS <- strsplit(arg_value("--models"), ",")[[1]]
+if (STARIMA_VARIANTS) MODELS <- union(MODELS, c("starima_stl_original", "starima_fourier_auto"))
 
 ROOT      <- normalizePath(".")
 DATA_DIR  <- file.path(ROOT, "validation", "data")
@@ -140,7 +156,9 @@ build_jobs <- function() {
               seasonality = unname(who_zone[iso]), data_file = paste0("who_sari_", iso, ".csv"),
               ref_dates = purrr::map(iso, who_refs), data_to_drop = 1L)
 
-  dplyr::bind_rows(us, flunet, sari)
+  dplyr::bind_rows(us, flunet, sari) |>
+    dplyr::mutate(train_start = if (is.null(TRAIN_START)) as.Date(NA) else
+      dplyr::if_else(grepl(TRAIN_START_EXCEPT, disease), as.Date(NA), TRAIN_START))
 }
 
 # Running one job ===============================================================
@@ -183,10 +201,18 @@ run_task <- function(task, root, out_dir, models, horizon, quantiles) {
   data <- readr::read_csv(file.path(root, "validation", "data", task$data_file), show_col_types = FALSE) |>
     dplyr::mutate(date = as.Date(date), target_group = as.character(target_group)) |>
     dplyr::filter(target_group %in% groups)
+  # Optional training start (--train-start): older weeks are never seen by any
+  # model. Scoring (summarize.R) reads the full data file, so truth is unchanged.
+  if (!is.na(task$train_start)) data <- dplyr::filter(data, date >= task$train_start)
   refs <- task$refs[[1]]
 
   settings <- retrospective_default_settings(has_population = FALSE)
   runners <- retrospective_model_runners(settings)
+  variant_ids <- grep("^starima_", models, value = TRUE)
+  if (length(variant_ids) > 0) {
+    source(file.path(root, "validation", "starima_variants.R"), local = globalenv())
+    runners <- c(runners, starima_variant_runners()[variant_ids])
+  }
   timing <- list()
   for (m in names(runners)) {
     local({
@@ -274,7 +300,7 @@ if (!is.null(ONLY)) jobs <- jobs |> dplyr::filter(grepl(ONLY, job_id))
 jobs <- prepare_jobs(jobs)
 
 if (PLAN) {
-  print(jobs |> dplyr::select(job_id, geography, n_groups, n_dates, seasonality, data_to_drop), n = Inf)
+  print(jobs |> dplyr::select(job_id, geography, n_groups, n_dates, seasonality, data_to_drop, train_start), n = Inf)
   cat(sprintf("\n%d jobs, %d forecast dates in total, %d models\n", nrow(jobs), sum(jobs$n_dates), length(MODELS)))
   quit(status = 0)
 }
@@ -286,6 +312,7 @@ if (is.null(ONLY) || !file.exists(info_path)) {
   saveRDS(list(models = MODELS, horizon = HORIZON, quantiles = QUANTILES, every = EVERY,
                pilot = PILOT, started = Sys.time(), jobs = prepare_jobs(build_jobs()),
                training_data = "final data, standard retrospective pipeline",
+               train_start = TRAIN_START, train_start_except = TRAIN_START_EXCEPT,
                git = system("git rev-parse HEAD", intern = TRUE)),
           info_path)
 }

@@ -91,16 +91,102 @@ starima_compute_lambdas <- function(train_tsibble, lambda_data = NULL) {
   stats::setNames(lambdas, lambda_table$target_group)
 }
 
-# STL needs MORE than two full seasonal periods: with exactly 104 weekly
-# values it fails ("series is not periodic or has less than two periods").
-STARIMA_MIN_STL_WEEKS <- 2L * 52L + 1L
+# The seasonal model needs more than two full years, so that each Fourier
+# term is estimated from at least two seasons; shorter series use a plain
+# ARIMA.
+STARIMA_MIN_SEASONAL_WEEKS <- 2L * 52L + 1L
+
+# Number of Fourier sine/cosine pairs (K) describing the yearly shape: K = 1
+# is one smooth wave a year; larger K allows sharper or lopsided seasons.
+# "auto" picks K from STARIMA_FOURIER_K_CHOICES for each group by AICc.
+STARIMA_DEFAULT_FOURIER_K <- 3L
+STARIMA_FOURIER_K_CHOICES <- 1:6
+
+starima_fourier_k <- function(fourier_k = STARIMA_DEFAULT_FOURIER_K) {
+  if (is.null(fourier_k) || length(fourier_k) != 1 || is.na(fourier_k)) {
+    return(STARIMA_DEFAULT_FOURIER_K)
+  }
+  if (identical(tolower(as.character(fourier_k)), "auto")) return("auto")
+  k <- suppressWarnings(as.integer(fourier_k))
+  if (is.na(k) || !k %in% STARIMA_FOURIER_K_CHOICES) {
+    stop("STArima's Fourier terms (K) must be ", min(STARIMA_FOURIER_K_CHOICES), "-",
+         max(STARIMA_FOURIER_K_CHOICES), " or \"auto\".", call. = FALSE)
+  }
+  k
+}
+
+starima_generate <- function(fit, h, n_sims) {
+  fit |>
+    fabletools::generate(h = h, times = n_sims, bootstrap = TRUE) |>
+    tibble::as_tibble()
+}
+
+# The models tried for each group, in order. `seasonal` is a regression on K
+# Fourier sine/cosine pairs with ARIMA errors (no seasonal ARIMA terms): one
+# model in which the yearly shape is a fixed, smooth curve and the ARIMA
+# errors follow the current trend. In the validation suite (Dec 2026, training
+# from March 2022) K = 3 had geometric-mean relative WIS 0.79 against 0.89 for
+# the previous STL-based STArima, with 3 of 21 datasets worse than the
+# baseline (8 before) and 95% coverage 0.92 (0.86 before).
+starima_specs <- function(lambda, fourier_k, use_seasonal, is_proportion) {
+  specs <- if (isTRUE(is_proportion)) {
+    list(
+      seasonal = if (use_seasonal) {
+        if (identical(fourier_k, "auto")) "auto"
+        else ARIMA(value ~ fourier(period = 52, K = fourier_k) + PDQ(0, 0, 0))
+      },
+      arima = ARIMA(value),
+      rw = RW(value)
+    )
+  } else {
+    list(
+      seasonal = if (use_seasonal) {
+        if (identical(fourier_k, "auto")) "auto"
+        else ARIMA(box_cox(value, lambda) ~ fourier(period = 52, K = fourier_k) + PDQ(0, 0, 0))
+      },
+      arima = ARIMA(box_cox(value, lambda)),
+      rw = RW(box_cox(value, lambda))
+    )
+  }
+  Filter(Negate(is.null), specs)
+}
+
+# K chosen by AICc. AICc only compares models with the same differencing, so
+# the differencing is first chosen with K = 2 and then held fixed for every K.
+starima_fit_fourier_auto <- function(group_train, lambda, is_proportion,
+                                     Ks = STARIMA_FOURIER_K_CHOICES) {
+  fit_k <- function(k, d = NULL) {
+    spec <- if (isTRUE(is_proportion)) {
+      if (is.null(d)) ARIMA(value ~ fourier(period = 52, K = k) + PDQ(0, 0, 0))
+      else ARIMA(value ~ fourier(period = 52, K = k) + pdq(d = d) + PDQ(0, 0, 0))
+    } else {
+      if (is.null(d)) ARIMA(box_cox(value, lambda) ~ fourier(period = 52, K = k) + PDQ(0, 0, 0))
+      else ARIMA(box_cox(value, lambda) ~ fourier(period = 52, K = k) + pdq(d = d) + PDQ(0, 0, 0))
+    }
+    suppressWarnings(fabletools::model(group_train, m = spec))
+  }
+  base <- fit_k(2L)
+  if (inherits(base$m[[1]]$fit, "null_mdl")) stop("the K = 2 model could not be fit")
+  d <- base$m[[1]]$fit$spec$d[[1]]
+  fits <- lapply(Ks, fit_k, d = d)
+  aicc <- vapply(fits, function(f) {
+    if (inherits(f$m[[1]]$fit, "null_mdl")) return(Inf)
+    a <- fabletools::glance(f)$AICc
+    if (length(a) == 1 && is.finite(a)) a else Inf
+  }, numeric(1))
+  if (!any(is.finite(aicc))) stop("no Fourier model could be fit")
+  best <- which.min(aicc)
+  attr(fits[[best]], "fourier_k") <- Ks[[best]]
+  fits[[best]]
+}
 
 starima_simulate_one_group <- function(group_train,
                                        lambda,
                                        h,
                                        n_sims,
-                                       min_stl_weeks = STARIMA_MIN_STL_WEEKS,
+                                       fourier_k = STARIMA_DEFAULT_FOURIER_K,
                                        is_proportion = FALSE) {
+  fourier_k <- starima_fourier_k(fourier_k)
   group_sd <- stats::sd(group_train$value, na.rm = TRUE)
   if (!is.finite(group_sd) || group_sd == 0) {
     return(tibble::tibble(
@@ -111,40 +197,33 @@ starima_simulate_one_group <- function(group_train,
   }
 
   # `group_train$value` has already been put on the logit scale upstream (in
-  # fit_process_starima()) when is_proportion is TRUE, so the specs below fit
+  # fit_process_starima()) when is_proportion is TRUE, so the specs fit
   # directly on it -- Box-Cox is skipped entirely rather than layered on top,
   # since Box-Cox has no notion of an upper bound and a proportion series
   # hovering near 1 could otherwise still be simulated above it.
   #
-  # Specs are tried in order until one fits and simulates: the seasonal
-  # decomposition (only with enough history), then a plain ARIMA, then a random
+  # Specs are tried in order until one fits and simulates: the Fourier
+  # seasonal model (with enough history), then a plain ARIMA, then a random
   # walk. Short, gappy or near-zero series (new reporters, early RSV) often
   # break the first two; the random walk keeps them in the forecast.
-  use_stl <- nrow(group_train) >= max(min_stl_weeks, STARIMA_MIN_STL_WEEKS)
-  specs <- if (isTRUE(is_proportion)) {
-    list(
-      stl = if (use_stl) decomposition_model(STL(value ~ season(period = 52)), ARIMA(season_adjust)),
-      arima = ARIMA(value),
-      rw = RW(value)
-    )
-  } else {
-    list(
-      stl = if (use_stl) decomposition_model(STL(box_cox(value, lambda) ~ season(period = 52)), ARIMA(season_adjust)),
-      arima = ARIMA(box_cox(value, lambda)),
-      rw = RW(box_cox(value, lambda))
-    )
-  }
-  specs <- Filter(Negate(is.null), specs)
+  use_seasonal <- nrow(group_train) >= STARIMA_MIN_SEASONAL_WEEKS
+  specs <- starima_specs(lambda, fourier_k, use_seasonal, is_proportion)
 
   problems <- character()
   for (nm in names(specs)) {
     sims <- tryCatch({
-      group_fit <- suppressWarnings(fabletools::model(group_train, m = specs[[nm]]))
+      group_fit <- if (identical(specs[[nm]], "auto")) {
+        starima_fit_fourier_auto(group_train, lambda, is_proportion)
+      } else {
+        suppressWarnings(fabletools::model(group_train, m = specs[[nm]]))
+      }
       if (inherits(group_fit$m[[1]]$fit, "null_mdl")) stop("the model could not be fit")
-      out <- group_fit |>
-        fabletools::generate(h = h, times = n_sims, bootstrap = TRUE) |>
-        tibble::as_tibble()
+      out <- starima_generate(group_fit, h, n_sims)
       if (!any(is.finite(out$.sim))) stop("the simulations were all missing")
+      attr(out, "starima_spec") <- nm
+      attr(out, "fourier_k") <- if (nm == "seasonal") {
+        if (identical(fourier_k, "auto")) attr(group_fit, "fourier_k") else fourier_k
+      }
       out
     }, error = function(e) {
       problems[[nm]] <<- conditionMessage(e)
@@ -194,13 +273,14 @@ starima_quantiles_from_sims <- function(sims, quantiles_needed, last_train_date,
 fit_process_starima <- function(clean_data,
                                 fcast_horizon,
                                 quantiles_needed,
+                                fourier_k = STARIMA_DEFAULT_FOURIER_K,
                                 n_sim = 1000L,
-                                min_stl_weeks = STARIMA_MIN_STL_WEEKS,
                                 base_seed = 12345L,
                                 origin_date = NULL,
                                 lambda_data = NULL,
                                 data_type = "count") {
   starima_require_fable()
+  fourier_k <- starima_fourier_k(fourier_k)
 
   is_proportion <- identical(data_type, "proportion")
   starima_logit_eps <- 1e-4
@@ -236,13 +316,12 @@ fit_process_starima <- function(clean_data,
     group_train <- train_tsibble |>
       dplyr::filter(target_group == grp)
 
-    group_lambda <- if (is_proportion) NA_real_ else lambdas[[grp]]
     sims <- starima_simulate_one_group(
       group_train = group_train,
-      lambda = group_lambda,
+      lambda = if (is_proportion) NA_real_ else lambdas[[grp]],
       h = fcast_horizon,
       n_sims = n_sim,
-      min_stl_weeks = min_stl_weeks,
+      fourier_k = fourier_k,
       is_proportion = is_proportion
     )
 

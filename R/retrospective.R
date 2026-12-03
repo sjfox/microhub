@@ -199,7 +199,14 @@ retrospective_parameter_specs <- function(has_population = FALSE) {
         step = 2L
       )
     ),
-    starima = list(),
+    starima = list(
+      fourier_k = list(
+        label = "Seasonal shape: Fourier terms (K)",
+        type = "choice",
+        default = "3",
+        choices = c("1", "2", "3", "4", "5", "6", "auto")
+      )
+    ),
     fourcat = list()
   )
 }
@@ -2452,10 +2459,12 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
     starima = list(
       label = "STArima",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
+        params <- utils::modifyList(settings$starima, params)
         fit_process_starima(
           clean_data = train_data,
           fcast_horizon = horizon,
           quantiles_needed = quantiles_needed,
+          fourier_k = params$fourier_k,
           origin_date = max(as.Date(train_data$date), na.rm = TRUE) + 7L,
           lambda_data = NULL,
           data_type = data_type

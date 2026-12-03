@@ -306,7 +306,7 @@ flexGBQR is a year-round gradient-boosted quantile regression model. It learns f
 
 ### STArima
 
-STArima combines seasonal decomposition with autoregressive time-series forecasting: a Box-Cox variance-stabilizing transform, an STL decomposition of the seasonal pattern (when enough history is available), an automatically selected ARIMA fit to the seasonally-adjusted series, and bootstrapped residual simulation to produce empirical quantiles.
+STArima is a regression with ARIMA errors on a Box-Cox scale: Fourier terms (sine/cosine pairs with a 52-week period) describe a smooth yearly seasonal curve, and an automatically selected ARIMA follows how the current season departs from it. Uncertainty comes from bootstrapped residual simulation. The **Fourier terms (K)** setting (1–6, default 3, or chosen for each group by AICc) controls how detailed the seasonal curve can be. The seasonal model needs more than two years of data; with less, a plain ARIMA is used.
 
 ### FourCAT
 

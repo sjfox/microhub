@@ -1,7 +1,7 @@
 # MicroHub 2.1.0
 
 ## Workflow
-- One **Generate forecast** button runs the standard models and builds a median ensemble; results show who was included, and a Results page lists plain-language **Things to check** (incomplete latest week, stale data, very wide ranges, values far above the record, models that disagree).
+- One **Generate forecast** button runs the standard models and builds a median ensemble; results show who was included.
 - Results go out of date when settings change, with a banner, so forecasts made with different settings are never mixed.
 - **Compare past performance** runs in the background with progress and a stop button, can be saved and reopened, and now has **Exclude recent incomplete weeks** to mimic reporting delays.
 - New **Forecast hub submission files** export (one hubverse CSV per model).
@@ -11,8 +11,11 @@
 - Download and other secondary buttons no longer look disabled. The seasonal zone is described by when its season usually runs (e.g. "Southern winter season, usually May–November"), and the Opt Baseline is now called the Optimal Baseline.
 - Help for Data type, Exclude recent incomplete weeks and Weeks ahead rewritten in plain language.
 - A latest week that looks incomplete (less than half the three weeks before it) is flagged on the Data tab as soon as data load, with an **Exclude this week** button; the example data exclude their half-reported last week by default. Under the forecast date, the app says which week of data is used last and which weeks are forecast.
-- Results show **Things to check** above the plot, with the count in the ready banner and, for an incomplete latest week, a button that excludes it and generates the forecast again.
+- Data problems are flagged before a forecast is run, not after: the line under the forecast date warns when the latest data are 2 or more weeks old, and the training-series plot warns about large jumps where seasons were left out.
 - **Compare past performance** uses the forecast's "Exclude recent incomplete weeks" setting when it reuses the forecast dataset, and never scores against, or forecasts from, the weeks it excludes.
+- New example data, from workshop Exercise 1: weekly influenza hospital admissions for five US states (Delaware, Florida, Georgia, Maryland, North Carolina), February 2022 to January 2026, with the forecast date set to 7 January 2026. The app explains the example and sets the country to the United States (Zone A).
+- **Generate forecast** and **View results** now sit below the settings, in a narrower settings column. Export options are always shown, with **Download plots (.pdf)** next to the forecast data download.
+- The forecast report is much shorter: a header with the forecast date, latest data and models combined, then for each target group the forecast plot and a table of the most likely values with 50% and 95% ranges (previously 90%). It no longer assumes the data are SARI.
 
 ## Models
 - **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline-based Copycat has been removed (its ranges were far too narrow in validation).

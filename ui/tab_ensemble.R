@@ -2,7 +2,6 @@ nav_panel(
   title = "2. Results", value = "results",
   uiOutput("forecast_result_summary_ui"),
   conditionalPanel("output.forecast_has_results",
-    uiOutput("forecast_warnings_ui"),
     card(
       card_header("Forecast"),
       selectInput("forecast_result_model", "View forecast", choices = NULL),

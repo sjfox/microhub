@@ -840,9 +840,30 @@ describe_forecast_weeks <- function(raw_data, forecast_date, weeks_to_drop = 0, 
            " – ", day(last_target))
   excluded <- if (n_drop == 0) "" else if (n_drop == 1) paste0(" (week ending ", day(dropped), " excluded)") else
     paste0(" (", n_drop, " weeks ending ", day(min(dropped)), " – ", day(max(dropped)), " excluded)")
+  # Stale data: normally the latest data are from the week just before week
+  # 0. Two or more weeks earlier (not counting weeks excluded on purpose)
+  # means every forecast has to bridge a gap.
+  gap_weeks <- as.integer(round(as.numeric(reference - max(dates)) / 7))
+  stale <- gap_weeks >= 2
+  stale_text <- if (stale) paste0(" The latest data are ", gap_weeks,
+    " weeks before the first forecast week, so the forecast has to bridge that gap. Check the forecast date, or upload newer data.") else ""
   list(
     text = paste0("Latest data used: week ending ", day(used_last), excluded,
-                  ". Forecasting weeks ending ", span, "."),
-    ok = TRUE, latest_used = used_last, reference_date = reference, last_target = last_target
+                  ". Forecasting weeks ending ", span, ".", stale_text),
+    ok = TRUE, stale = stale, latest_used = used_last, reference_date = reference, last_target = last_target
   )
+}
+
+# Plain warnings for season joins (from leaving seasons out of training) where
+# the two joined weeks differ by more than `factor` times the usual
+# week-to-week change. `joins` is the "season_joins" attribute set by
+# remove_seasons().
+describe_large_season_joins <- function(joins, data_type = "count", factor = 4) {
+  if (is.null(joins) || nrow(joins) == 0) return(character())
+  big <- joins[is.finite(joins$ratio) & joins$ratio > factor, , drop = FALSE]
+  fmt <- function(x) if (identical(data_type, "proportion")) format(signif(x, 2)) else format(round(x), big.mark = ",")
+  vapply(seq_len(nrow(big)), function(i) sprintf(
+    "%s: the join at %s jumps from %s to %s, about %.0f times the usual week-to-week change. This can distort forecasts.",
+    big$target_group[i], format(big$join_date[i], "%d %b %Y"), fmt(big$before[i]), fmt(big$after[i]), big$ratio[i]),
+    character(1))
 }

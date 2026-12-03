@@ -57,11 +57,9 @@ output$forecast_result_summary_ui <- renderUI({
     h3("Your forecast will appear here"), p("Start with Data & run. Upload your data and choose Generate forecast.")))
   if (!forecasts_current()) return(NULL)
   if (!has_forecast_rows(rv$ensemble)) return(div(class = "alert alert-info",
-    "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models.",
-    checks_count_line()))
+    "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models."))
   div(class = "alert alert-success", strong("Combined forecast ready. "),
       paste("Members:", paste(rv$ensemble_members, collapse = ", ")),
-      checks_count_line(),
       tags$p(paste("Method:", rv$ensemble_method, "\u00b7 Forecast date:", get_reference_date_label(rv$ensemble))),
       actionButton("export_forecast_results", "Continue to export", class = "btn-primary"))
 })
@@ -73,7 +71,7 @@ observeEvent(input$start_forecasting, {
 })
 observeEvent(input$load_example_data, {
   # Same replacement guard as a regular upload.
-  upload <- list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data", "microhub-template.csv"))
+  upload <- list(name = EXAMPLE_DATA_NAME, datapath = file.path(getwd(), "data", EXAMPLE_DATA_FILE))
   if (has_forecasts_in_memory(rv)) {
     rv$pending_upload <- upload
     showModal(modalDialog(title = "Replace current data with the example?",
@@ -223,8 +221,15 @@ output$training_series_ui <- renderUI({
     card_header("Training series after leaving out seasons"),
     tags$p(class = "plot-helper-text",
       "Earlier seasons are moved up to close the gap. Dashed lines mark where seasons were joined; a large jump there can distort forecasts."),
+    uiOutput("season_join_warning_ui"),
     plotOutput("training_series_plot", height = "300px")
   )
+})
+output$season_join_warning_ui <- renderUI({
+  req(length(input$excluded_seasons) > 0)
+  messages <- describe_large_season_joins(attr(fcast_data(), "season_joins"), data_type())
+  if (length(messages) == 0) return(NULL)
+  div(class = "alert alert-warning", role = "status", tags$ul(class = "mb-0", lapply(messages, tags$li)))
 })
 output$training_series_plot <- renderPlot({
   req(length(input$excluded_seasons) > 0)
@@ -242,45 +247,6 @@ output$training_series_plot <- renderPlot({
                                  linetype = "dashed", colour = "#B85C00")
   }
   p
-})
-
-# Plain-language checks on the current forecasts (R/forecast_checks.R).
-# Flags models for a person to look at; nothing is dropped automatically.
-current_forecast_checks <- reactive({
-  req(forecasts_current())
-  tryCatch(forecast_warnings(combined_results(), fcast_data(), data_type()), error = function(e) NULL)
-})
-checks_count_line <- function() {
-  checks <- tryCatch(current_forecast_checks(), error = function(e) NULL)
-  if (is.null(checks) || nrow(checks) == 0) return(NULL)
-  tags$p(tags$strong(sprintf("%d thing%s to check", nrow(checks), if (nrow(checks) == 1) "" else "s")),
-         " — listed below.")
-}
-output$forecast_warnings_ui <- renderUI({
-  checks <- current_forecast_checks()
-  if (is.null(checks)) return(NULL)
-  if (nrow(checks) == 0) {
-    return(div(class = "alert alert-success", role = "status",
-      icon("circle-check"), " Automatic checks found nothing unusual in these forecasts."))
-  }
-  n_warn <- sum(checks$level == "warning")
-  card(
-    card_header(sprintf("Things to check (%d)", nrow(checks))),
-    tags$p(class = "plot-helper-text",
-      "These automatic checks flag forecasts worth a second look before you share them. They do not change any forecast."),
-    tags$ul(lapply(seq_len(nrow(checks)), function(i) {
-      tags$li(
-        tags$strong(if (checks$level[i] == "warning") "Check: " else "Note: "),
-        tags$em(paste0(checks$target_group[i], ", ", checks$model[i], ". ")),
-        checks$message[i]
-      )
-    })),
-    # A one-click fix where there is a clear one.
-    if (any(checks$check %in% "incomplete_last") && weeks_excluded_now() < 4) {
-      tags$div(actionButton("fix_exclude_latest_week", "Exclude the latest week and generate again",
-                            class = "btn-primary btn-sm"))
-    }
-  )
 })
 
 # Recent incomplete weeks ------------------------------------------------------
@@ -319,21 +285,12 @@ output$incomplete_week_hint_ui <- renderUI({
 })
 observeEvent(input$exclude_latest_week, exclude_one_more_week())
 
-# Results fix: exclude the week, then generate again once the new setting
-# has reached the server.
-observeEvent(input$fix_exclude_latest_week, {
-  if (exclude_one_more_week()) rv$rerun_after_exclude <- TRUE
-})
 observeEvent(input$data_to_drop, {
   # While the comparison uses the forecast dataset and hasn't been run, keep
   # its reporting delay the same as the forecast's.
   if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
       identical(retrospective$upload_name, rv$active_upload_name)) {
     updateSelectInput(session, "retrospective_data_to_drop", selected = input$data_to_drop)
-  }
-  if (isTRUE(rv$rerun_after_exclude)) {
-    rv$rerun_after_exclude <- FALSE
-    run_default_model_suite()
   }
 }, ignoreInit = TRUE)
 
@@ -345,5 +302,6 @@ output$forecast_weeks_ui <- renderUI({
   d <- tryCatch(describe_forecast_weeks(rv$raw_data, input$forecast_date, weeks_excluded_now(), horizon),
                 error = function(e) NULL)
   if (is.null(d)) return(NULL)
-  tags$p(class = if (isTRUE(d$ok)) "plot-helper-text forecast-weeks" else "text-danger forecast-weeks", d$text)
+  tags$p(class = if (!isTRUE(d$ok)) "text-danger forecast-weeks" else if (isTRUE(d$stale)) "text-warning-emphasis forecast-weeks" else "plot-helper-text forecast-weeks",
+         d$text)
 })

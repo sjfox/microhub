@@ -118,3 +118,15 @@ zone_badge <- function(zone) {
     shiny::tags$span(style = "font-size:.9em;", description)
   )
 }
+
+# Example data (Forecast > Try example data) -----------------------------------
+# Exercise 1 of the MicroHub workshop
+# (https://sjfox.github.io/microhub-workshop/articles/exercises.html): weekly
+# influenza hospital admissions, with state populations, for Delaware,
+# Florida, Georgia, Maryland and North Carolina from February 2022 to the week
+# ending 3 January 2026. The forecast date is set to 7 January 2026, as in the
+# exercise, so week 0 ends 10 January 2026.
+EXAMPLE_DATA_FILE <- "microhub-example.csv"
+EXAMPLE_DATA_NAME <- "Exercise 1 - influenza hospitalizations, 5 US states.csv"
+EXAMPLE_COUNTRY <- "United States of America"
+is_example_upload <- function(name) identical(name, EXAMPLE_DATA_NAME)

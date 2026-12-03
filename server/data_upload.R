@@ -494,7 +494,7 @@ process_uploaded_data <- function(file_info) {
     rv$active_upload_name <- file_info$name
     rv$active_upload_datapath <- file_info$datapath
 
-    upload_country <- country_from_upload_filename(
+    upload_country <- if (is_example_upload(file_info$name)) EXAMPLE_COUNTRY else country_from_upload_filename(
       filename = file_info$name,
       epizone_data = epizone_data,
       default = NA_character_
@@ -522,12 +522,11 @@ process_uploaded_data <- function(file_info) {
     updateDateInput(
       session,
       "forecast_date",
-      value = if (identical(file_info$name, "Paraguay-example.csv")) max(rv$raw_data$date) + 4L else Sys.Date()
+      value = if (is_example_upload(file_info$name)) max(rv$raw_data$date) + 4L else Sys.Date()
     )
-    # The example's last week (21 Sep 2024) was still being reported, so it is
-    # excluded by default; the Data tab says so under the forecast date.
-    if (identical(file_info$name, "Paraguay-example.csv")) {
-      updateSelectInput(session, "data_to_drop", selected = "1 week")
+    # The example's data are final, so no recent weeks need excluding.
+    if (is_example_upload(file_info$name)) {
+      updateSelectInput(session, "data_to_drop", selected = "0 weeks")
     }
   } else {
     rv$valid_data <- FALSE
@@ -681,12 +680,25 @@ output$active_dataset_ui <- renderUI({
   panels <- list()
 
   if (!is.null(rv$active_upload_name)) {
-    panels[[length(panels) + 1]] <- div(
-      class = "alert alert-secondary",
-      style = "padding:8px 12px; margin-bottom:8px;",
-      tags$strong("Current dataset: "),
-      rv$active_upload_name
-    )
+    panels[[length(panels) + 1]] <- if (is_example_upload(rv$active_upload_name)) {
+      div(
+        class = "alert alert-secondary",
+        style = "padding:8px 12px; margin-bottom:8px;",
+        tags$strong("Example data (workshop Exercise 1): "),
+        "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
+        "February 2022 to the week ending 3 Jan 2026, with state populations. ",
+        "The forecast date is set to 7 Jan 2026, so the forecast starts with the week ending 10 Jan 2026. ",
+        "The US influenza season usually runs October\u2013April (Zone A), so the country below is set to the United States. ",
+        "With your own data, choose your own country."
+      )
+    } else {
+      div(
+        class = "alert alert-secondary",
+        style = "padding:8px 12px; margin-bottom:8px;",
+        tags$strong("Current dataset: "),
+        rv$active_upload_name
+      )
+    }
   }
 
   if (!is.null(rv$upload_status_message)) {

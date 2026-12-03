@@ -92,16 +92,6 @@ test_that("a latest week far below the three before it is flagged as incomplete"
   expect_equal(nrow(detect_incomplete_latest_week(weekly(c(400, 62)))), 0)
 })
 
-test_that("the incomplete-week warning names its check so Results can offer a fix", {
-  data_df <- weekly(c(380, 400, 390, 388, 62))
-  fc <- tibble::tibble(model = "Ensemble", reference_date = max(data_df$date) + 7, horizon = 0,
-                       target_group = "Overall", output_type = "quantile",
-                       output_type_id = c("0.025", "0.5", "0.975"), value = c(40, 60, 90))
-  w <- forecast_warnings(fc, data_df)
-  expect_true("incomplete_last" %in% w$check)
-  expect_match(w$message[w$check %in% "incomplete_last"], "week ending 31 Aug 2024")
-})
-
 test_that("the forecast-weeks text names the latest data used, exclusions and target weeks", {
   data_df <- weekly(c(380, 400, 390, 388, 62))   # last week ending Sat 31 Aug 2024
   d <- describe_forecast_weeks(data_df, as.Date("2024-09-04"), weeks_to_drop = 1, horizon = 4)
@@ -112,6 +102,16 @@ test_that("the forecast-weeks text names the latest data used, exclusions and ta
   expect_match(d2$text, "2 weeks ending 24 Aug 2024 – 31 Aug 2024 excluded")
   expect_match(d2$text, "28 Dec 2024 – 11 Jan 2025")
   expect_false(describe_forecast_weeks(data_df, as.Date("2024-01-01"))$ok)
+  expect_false(d$stale)
+})
+
+test_that("the forecast-weeks text warns when the latest data are 2 or more weeks old", {
+  data_df <- weekly(c(380, 400, 390, 388, 300))   # last week ending Sat 31 Aug 2024
+  d <- describe_forecast_weeks(data_df, as.Date("2024-09-18"), weeks_to_drop = 0, horizon = 4)
+  expect_true(d$stale)
+  expect_match(d$text, "The latest data are 3 weeks before the first forecast week")
+  # Excluding recent weeks on purpose is not stale data.
+  expect_false(describe_forecast_weeks(data_df, as.Date("2024-09-04"), weeks_to_drop = 2)$stale)
 })
 
 test_that("a comparison leaves out the latest incomplete weeks of its data", {

@@ -16,19 +16,8 @@ nav_panel(
         card_header("Export"),
         tags$p(
           class = "plot-helper-text",
-          "Choose which forecast models to include, then export the filtered results."
+          "Choose which forecasts to include and how to package them, then download."
         ),
-        tags$details(tags$summary("More export options"),
-        tags$hr(),
-        tags$p(
-          class = "plot-helper-text",
-          "Export every generated app plot as a multi-page PDF, one model per page."
-        ),
-        downloadButton(
-          "download_plots_pdf",
-          "Download Plots (.pdf)"
-        ),
-
         selectizeInput(
           "download_models",
           "Models to include:",
@@ -64,16 +53,22 @@ nav_panel(
           ),
           textInput("hub_team", "Team name (short, no spaces):", value = "MicroHub"),
           textInput("hub_target", "Target name used by the hub:", value = "wk inc", placeholder = "e.g. wk inc flu hosp")
-        )
         ),
         downloadButton(
           "download_results",
-          "Download forecast data"
+          "Download forecast data",
+          class = "w-100"
         ),
+        downloadButton(
+          "download_plots_pdf",
+          "Download plots (.pdf)",
+          class = "w-100 mt-2"
+        ),
+        helpText("The plots PDF has one page per model."),
         tags$hr(),
         tags$p(
           class = "plot-helper-text",
-          "Generate a full ensemble forecast report (PDF): run configuration, data handling, and per-target-group forecasts vs the previous season. Requires a generated Ensemble."
+          "A short report of the combined forecast (PDF): for each target group, the forecast plot and a table of the most likely values and ranges. Needs a combined forecast."
         ),
         selectInput(
           "report_language",

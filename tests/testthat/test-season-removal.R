@@ -86,15 +86,16 @@ test_that("get_fcast_data removes seasons after dropping recent weeks", {
   expect_equal(attr(out, "removed_seasons"), 2020L)
 })
 
-test_that("forecast warnings report large jumps at season joins", {
+test_that("large jumps at season joins are described in plain words", {
   df <- weekly("2018-08-04", "2023-09-30")
   df$value <- 100
   df$value[df$date >= as.Date("2021-08-07")] <- 500
   train <- remove_seasons(df, 2020L, "A")
-  fc <- data.frame(model = "M1", reference_date = max(df$date) + 7, horizon = 1, target_group = "A",
-                   output_type = "quantile", output_type_id = c("0.025", "0.5", "0.975"), value = c(450, 500, 550))
-  w <- forecast_warnings(fc, train)
-  expect_true(any(grepl("Leaving out seasons joined data", w$message)))
+  msgs <- describe_large_season_joins(attr(train, "season_joins"))
+  expect_length(msgs, 1)
+  expect_match(msgs, "jumps from 100 to 500")
+  df$value <- 100
+  expect_length(describe_large_season_joins(attr(remove_seasons(df, 2020L, "A"), "season_joins")), 0)
 })
 
 test_that("comparison safeguards record and compare excluded seasons", {

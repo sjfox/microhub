@@ -47,33 +47,3 @@ test_that("growth cap keeps proportions within 0-1", {
   fc <- make_forecast(list(c(0.01, 0.1, 5)))
   expect_lte(max(apply_growth_cap(fc, hist, "proportion")$value), 1)
 })
-
-test_that("forecast warnings flag wide ranges, stale data and disagreement", {
-  hist <- make_history()
-  last <- max(hist$date)
-  mk <- function(model, med, hi, ref = last + 7) {
-    fc <- make_forecast(list(c(med / 2, med, hi)))
-    fc$model <- model
-    fc$reference_date <- ref
-    fc
-  }
-  quiet <- forecast_warnings(rbind(mk("M1", 100, 150), mk("M2", 110, 160)), hist)
-  expect_equal(nrow(quiet[quiet$target_group == "A", ]), 0)
-  noisy <- forecast_warnings(rbind(mk("M1", 100, 1e5), mk("M2", 1000, 2000)), hist)
-  expect_true(any(grepl("times the latest value", noisy$message)))
-  expect_true(any(grepl("Models disagree", noisy$message)))
-  stale <- forecast_warnings(mk("M1", 100, 150, ref = last + 35), hist)
-  expect_true(any(grepl("weeks before the forecast date", stale$message)))
-})
-
-test_that("a latest week far below the previous weeks is flagged as possibly incomplete", {
-  d <- seq(as.Date("2026-01-03"), by = "week", length.out = 10)
-  data_df <- tibble::tibble(date = d, target_group = "Overall", value = c(rep(400, 9), 60))
-  fc <- tibble::tibble(model = "Ensemble", reference_date = max(d) + 7, horizon = 0,
-                       target_group = "Overall", output_type = "quantile",
-                       output_type_id = c("0.025", "0.5", "0.975"), value = c(40, 60, 90))
-  w <- forecast_warnings(fc, data_df)
-  expect_true(any(grepl("still being reported", w$message)))
-  data_df$value[10] <- 380
-  expect_false(any(grepl("still being reported", forecast_warnings(fc, data_df)$message)))
-})

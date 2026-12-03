@@ -1,13 +1,8 @@
 nav_panel(
   title = "1. Data & run", value = "setup",
   tags$p(class = "workflow-intro", "Upload weekly data, review the settings, then generate your forecast. Model tuning is available in Research."),
-  div(class = "forecast-actions",
-      actionButton("run_all_default_models", "Generate forecast", class = "btn-primary btn-lg"),
-      actionButton("view_forecast_results", "View results", class = "btn-outline-primary")
-  ),
-  uiOutput("run_all_status_ui"),
   layout_columns(
-    col_widths = c(4, 8),
+    col_widths = c(3, 9),
     card(
       strong("Upload Data"),
       fileInput(
@@ -149,7 +144,14 @@ nav_panel(
         ),
         selected = "all"
       )
-      )
+      ),
+      # After the settings, so they are reviewed before every run.
+      tags$hr(),
+      div(class = "forecast-actions",
+          actionButton("run_all_default_models", "Generate forecast", class = "btn-primary btn-lg w-100"),
+          actionButton("view_forecast_results", "View results", class = "btn-outline-primary w-100 mt-2")
+      ),
+      uiOutput("run_all_status_ui")
 
     ), # end card
     tags$div(

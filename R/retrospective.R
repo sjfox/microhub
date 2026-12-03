@@ -1188,14 +1188,21 @@ retrospective_reference_range <- function(data, start_date, end_date) {
   dates[dates >= start_date & dates <= end_date]
 }
 
-format_retrospective_forecasts <- function(forecast_df, model_name, reference_date, data_type = "count") {
+# Model output counts steps k = 1, 2, ... from the last training week. When the
+# training data stop more than a week before the reference date (recent weeks
+# excluded as incomplete, or a reporting gap), the first `bridge_weeks` steps
+# fall before the reference date. As in the weekly forecast (format_forecasts()
+# in R/data_utils.R), step k is hub horizon k - bridge_weeks - 1.
+format_retrospective_forecasts <- function(forecast_df, model_name, reference_date, data_type = "count",
+                                           bridge_weeks = 0L) {
   reference_date <- as.Date(reference_date)
+  bridge_weeks <- as.integer(bridge_weeks)
 
   forecast_df |>
     dplyr::mutate(
       model = model_name,
       reference_date = reference_date,
-      horizon = as.integer(horizon) - 1L,
+      horizon = as.integer(horizon) - bridge_weeks - 1L,
       target_end_date = reference_date + lubridate::weeks(horizon),
       output_type_id = as.character(output_type_id)
     ) |>
@@ -2633,6 +2640,16 @@ run_retrospective_forecasts_single <- function(data,
     if (length(excluded_seasons) > 0) {
       train_data <- remove_seasons(train_data, excluded_seasons, seasonality)
     }
+    # Weeks between the last training week and the reference week. Models are
+    # asked for that many extra steps so horizons 0..(horizon - 1) are all
+    # still forecast, and each is labelled by its true target week.
+    bridge_weeks <- if (nrow(train_data) > 0) {
+      max(0L, as.integer(round(as.numeric(
+        difftime(reference_date, max(as.Date(train_data$date)), units = "days")
+      ) / 7)) - 1L)
+    } else {
+      0L
+    }
     weekly_results <- list()
 
     for (config_index in seq_len(nrow(run_configs))) {
@@ -2649,7 +2666,7 @@ run_retrospective_forecasts_single <- function(data,
           raw_forecast <- call_retrospective_runner(
             runner = runner,
             train_data = train_data,
-            horizon = horizon,
+            horizon = horizon + bridge_weeks,
             quantiles_needed = quantiles_needed,
             seasonality = seasonality,
             params = params
@@ -2672,7 +2689,8 @@ run_retrospective_forecasts_single <- function(data,
             forecast_df = raw_forecast,
             model_name = run_label,
             reference_date = reference_date,
-            data_type = data_type
+            data_type = data_type,
+            bridge_weeks = bridge_weeks
           )
 
           list(ok = TRUE, data = formatted, dropped = checked$dropped,

@@ -17,6 +17,7 @@
 
 ## Bug fixes
 - FourCAT forecasts were labelled one week late and ignored the newest week of data.
+- **Compare past performance** labelled every model's forecasts one week late, and skipped the last week ahead, whenever recent weeks were excluded as incomplete.
 - INFLAenza's forecast-uncertainty setting had no effect (the prior was passed under a name INLA ignores).
 - Seasonal Baseline forced the first and last week of the season to be equal (51-week cycle); it is now reproducible and explains when data are too short.
 - Groups ending on different weeks received the wrong target dates.

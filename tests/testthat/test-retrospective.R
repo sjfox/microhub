@@ -65,6 +65,58 @@ test_that("retrospective formatter converts model horizons to hub horizons", {
   ))
 })
 
+test_that("retrospective forecasts are labelled by true target week when recent weeks are excluded", {
+  # Weekly data through 2026-02-07; forecasting from 2026-02-14 with the
+  # latest week excluded leaves training data ending 2026-01-31, so model step
+  # 1 is 2026-02-07 (hub horizon -1) and step 2 is the reference week.
+  df <- tibble(
+    date = as.Date("2025-12-06") + lubridate::weeks(0:9),
+    target_group = "Overall",
+    value = 1:10
+  )
+  last_train <- NULL
+  seen_horizon <- NULL
+  runners <- list(
+    stub = list(
+      label = "Stub",
+      run = function(train_data, horizon, quantiles_needed, seasonality, params) {
+        last_train <<- max(train_data$date)
+        seen_horizon <<- horizon
+        # Value = the target week's date, so labels can be checked directly.
+        steps <- seq_len(horizon)
+        tibble(
+          horizon = steps,
+          target_group = "Overall",
+          output_type = "quantile",
+          output_type_id = "0.5",
+          value = as.numeric(max(train_data$date) + 7L * steps)
+        )
+      }
+    )
+  )
+  output_dir <- file.path(tempdir(), paste0("retro-bridge-test-", Sys.getpid()))
+  on.exit(unlink(c(output_dir, paste0(output_dir, ".zip")), recursive = TRUE), add = TRUE)
+
+  result <- run_retrospective_forecasts(
+    data = df,
+    reference_dates = as.Date("2026-02-14"),
+    horizon = 4,
+    seasonality = "A",
+    quantiles_needed = 0.5,
+    output_dir = output_dir,
+    models = "stub",
+    auto_ensemble = FALSE,
+    runners = runners,
+    data_to_drop = 1L
+  )
+
+  expect_equal(last_train, as.Date("2026-01-31"))
+  expect_equal(seen_horizon, 5L)
+  fc <- dplyr::arrange(result$forecasts, horizon)
+  expect_equal(fc$horizon, -1:3)
+  expect_equal(as.numeric(fc$target_end_date), fc$value)
+})
+
 test_that("retrospective scoring summarizes WIS, relative WIS, log WIS, and coverage", {
   quantiles <- c("0.025", "0.25", "0.5", "0.75", "0.975")
   forecast_skeleton <- tidyr::expand_grid(

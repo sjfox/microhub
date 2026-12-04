@@ -3,8 +3,7 @@ comparison_job <- reactiveValues(busy = FALSE, dir = NULL, message = NULL, cance
 comparison_control_ids <- c("comparison_setup", "use_forecast_data", "retrospective_file", "retrospective_archive",
   "retrospective_load_run_dir", "retrospective_research", "retrospective_data_type",
   "retrospective_country_select", "retrospective_start_week", "retrospective_end_week",
-  "retrospective_horizon", "retrospective_models", "add_retrospective_config",
-  "reset_retrospective_configs", "remove_retrospective_config", "retrospective_run_name",
+  "retrospective_horizon", "retrospective_run_name",
   "retrospective_neighbor_graph_file", "retrospective_season_groups_file", "run_retrospective_ensemble")
 
 # Liveness check that never signals the worker. tools::pskill() is unsafe here:
@@ -59,12 +58,16 @@ start_comparison_job <- function() {
     excluded_seasons = comparison_safeguards()$excluded_seasons,
     reference_dates = selected_retrospective_reference_dates(),
     horizon = input$retrospective_horizon, seasonality = input$retrospective_seasonality,
-    quantiles_needed = rv$quantiles_needed, run_configs = retrospective$configs,
+    quantiles_needed = rv$quantiles_needed, run_configs = comparison_run_configs(),
     neighbor_graph = retrospective$neighbor_graph, season_groups = retrospective$season_groups,
     group_col = retrospective_group_col_name, group_seasonality = current_retrospective_group_seasonality(),
     group_data_type = current_retrospective_group_data_type(), data_type = retrospective_data_type(),
     data_to_drop = comparison_safeguards()$data_to_drop)
   if (incremental) {
+    # Configurations already in the comparison keep their stored run ids, so
+    # only new ones are fitted (older saved comparisons used other ids).
+    args$run_configs <- align_run_ids_with_result(args$run_configs, retrospective$result$run_configs,
+                                                  has_population = retrospective_has_population())
     args$existing_result <- retrospective$result
   } else {
     args$output_dir <- file.path(microhub_data_dir("output", "retrospective"), retrospective_run_folder_stamp(run_name))
@@ -155,7 +158,19 @@ observe({
       paste("Comparison finished with", NROW(finished$result$failures), "failed fit(s). Check Run summary and model status before comparing scores.") else
       "Comparison complete. Review scores below and save the comparison to reopen it later."
   if (!is.null(finished$result$zip_path) && file.exists(finished$result$zip_path)) enable("download_retrospective_zip")
+  show_comparison_results()
 })
+
+# The results appear beside the setup column, often out of view after a long
+# run: bring them into view, or say where they are when the user is elsewhere.
+show_comparison_results <- function() {
+  if (identical(input$main_nav, "compare")) {
+    shinyjs::delay(400, shinyjs::runjs(
+      "var el = document.getElementById('comparison_results'); if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});"))
+  } else {
+    showNotification("Comparison finished. Open Compare past performance to see the results.", type = "message", duration = 15)
+  }
+}
 observeEvent(input$stop_comparison, {
   req(isTRUE(comparison_job$busy))
   file.create(file.path(comparison_job$dir, "cancel"))
@@ -190,19 +205,20 @@ observeEvent(input$retrospective_archive, {
 output$comparison_safeguards_ui <- renderUI({
   sg <- comparison_safeguards()
   zone <- input_or_default(input$retrospective_seasonality, input$seasonality)
+  # One string per sentence: separate children are joined with a space.
   tags$p(class = "plot-helper-text",
-    "Uses the Forecast tab's advanced settings: ",
-    if (length(sg$excluded_seasons) == 0) "every season used for training" else
-      paste0("seasons left out of training: ", paste(season_label(sg$excluded_seasons, zone), collapse = ", "),
-             " (forecast dates inside them are skipped)"),
-    "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off.",
+    paste0("Uses the Forecast tab's advanced settings: ",
+      if (length(sg$excluded_seasons) == 0) "every season used for training" else
+        paste0("seasons left out of training: ", paste(season_label(sg$excluded_seasons, zone), collapse = ", "),
+               " (forecast weeks inside them are skipped)"),
+      "; growth limit ", if (isTRUE(sg$growth_cap)) "on." else "off."),
     if (sg$data_to_drop > 0 && !is.null(retrospective$raw_data)) {
       dates <- sort(unique(as.Date(retrospective$raw_data$date)))
       excluded <- utils::tail(dates, sg$data_to_drop)
       one <- sg$data_to_drop == 1
       paste0(" The latest ", if (one) "week" else paste(sg$data_to_drop, "weeks"),
              " of data (ending ", format(max(excluded), "%d %b %Y"), ") ", if (one) "is" else "are",
-             " not scored or used as a forecast date, because ", if (one) "it" else "they",
+             " not scored or used as a forecast week, because ", if (one) "it" else "they",
              " may still be incomplete.")
     })
 })

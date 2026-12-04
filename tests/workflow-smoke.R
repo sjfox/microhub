@@ -3,8 +3,7 @@ library(testthat)
 testServer(server, {
   session$setInputs(forecast_date = as.Date("2024-09-25"), data_to_drop = "0 weeks", forecast_output = "all",
     country_select = "Paraguay", seasonality = "E", forecast_horizon = 4, data_type = "count",
-    forecast_uncertainty_parameter = "default", use_population_column = "No", inla_interaction = "exchangeable",
-    inla_seasonal = "shared", retrospective_models = "baseline_regular", retrospective_research = FALSE,
+    retrospective_research = FALSE,
     retrospective_data_type = "count", retrospective_seasonality = "E", retrospective_horizon = 4)
   process_uploaded_data(list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data/microhub-template.csv")))
   session$flushReact()
@@ -19,17 +18,18 @@ testServer(server, {
   expect_no_match(output$incomplete_week_hint_ui$html, "Currently excluding")
   expect_match(output$forecast_weeks_ui$html, "week ending 21 Sep 2024 excluded")
   session$setInputs(data_to_drop = "0 weeks")
+  reg_id <- new_model_config("baseline_regular")$id
   run_baseline_regular_model(show_progress = FALSE)
   expect_true(forecasts_current())
-  expect_gt(nrow(rv$baseline_regular), 0)
-  original <- rv$baseline_regular
+  expect_gt(nrow(rv$model_results[[reg_id]]), 0)
+  original <- rv$model_results[[reg_id]]
   session$setInputs(forecast_horizon = 3)
   expect_false(forecasts_current())
-  expect_identical(original, rv$baseline_regular)
+  expect_identical(original, rv$model_results[[reg_id]])
   expect_error(combined_results(), class = "shiny.silent.error")
   run_baseline_regular_model(show_progress = FALSE)
   expect_true(forecasts_current())
-  expect_equal(max(rv$baseline_regular$horizon), 2)
+  expect_equal(max(rv$model_results[[reg_id]]$horizon), 2)
   # The Results plot download must produce a PNG for the model on screen.
   session$setInputs(forecast_result_model = "Regular Baseline")
   png_path <- output$ensemble_plot_download
@@ -46,27 +46,190 @@ testServer(server, {
   expect_false(forecasts_current())
   expect_error(combined_results(), class = "shiny.silent.error")
   session$setInputs(data_type = "count")
-  # Regression: selecting zero models must not fall back to running everything.
-  session$setInputs(run_all_models = character())
+  # Regression: ticking zero configurations must not fall back to running everything.
+  model_configs(dplyr::mutate(default_model_configs(), forecast = FALSE))
   expect_null(run_default_model_suite())
   expect_true(is.null(rv$run_all_results))
-  # Batch entry points must use exactly the same visible INFLAenza settings.
+  # Generate forecast runs exactly the ticked configurations, with their settings.
   suite_env <- environment(run_default_model_suite)
-  spy <- function(forecast_uncertainty = input$forecast_uncertainty_parameter,
-                  interaction = input$inla_interaction, seasonal = input$inla_seasonal,
-                  show_progress = TRUE) {
-    captured_settings <<- list(uncertainty = forecast_uncertainty, interaction = interaction, seasonal = seasonal)
-  }
-  environment(spy) <- suite_env
-  assign("captured_settings", NULL, envir = suite_env)
-  assign("run_inla_model", spy, envir = suite_env)
-  session$setInputs(run_all_models = "inla", forecast_uncertainty_parameter = "small",
-    inla_interaction = "iid_main", inla_seasonal = "target_group")
+  real_run_model_config <- get("run_model_config", envir = suite_env)
+  captured <- list()
+  assign("run_model_config", function(config, show_progress = TRUE) captured[[length(captured) + 1]] <<- config, envir = suite_env)
+  steady <- new_model_config("inla", list(forecast_uncertainty = "small", interaction = "iid_main", seasonal = "target_group"))
+  model_configs(dplyr::bind_rows(dplyr::mutate(default_model_configs(), forecast = FALSE), steady))
   run_default_model_suite()
-  expect_identical(get("captured_settings", envir = suite_env),
-    list(uncertainty = "small", interaction = "iid_main", seasonal = "target_group"))
-  expect_equal(rv$run_all_results$status[1], "Complete")
-  expect_equal(rv$run_all_results$status[2], "Not available")
+  expect_length(captured, 1)
+  expect_identical(captured[[1]]$params[[1]][c("forecast_uncertainty", "interaction", "seasonal")],
+                   list(forecast_uncertainty = "small", interaction = "iid_main", seasonal = "target_group"))
+  # Long generated names are shortened to the 80-character limit.
+  expect_identical(captured[[1]]$label, shorten_config_label("INFLAenza (Trend change: Moderate \u00b7 Seasonality: One curve per target group \u00b7 Groups: Independent + main trend)"))
+  expect_match(captured[[1]]$label, "^INFLAenza \\(Trend change: Moderate .*\\.\\.\\.$")
+  expect_equal(rv$run_all_results$status, c("Complete", "Not available"))
+  assign("run_model_config", real_run_model_config, envir = suite_env)
+
+  # Two variants of one model run side by side under their own names. With
+  # no other model ticked, both join the combined forecast (one per model
+  # would leave a single member).
+  session$setInputs(forecast_horizon = 2)
+  variants <- dplyr::mutate(default_model_configs(), forecast = model_id %in% c("baseline_regular", "starima"))
+  variants <- add_model_configs(variants, new_model_config("starima", list(fourier_k = "1")))$configs
+  model_configs(variants)
+  run_default_model_suite()
+  expect_true(all(rv$run_all_results$status == "Complete"))
+  expect_setequal(as.character(unique(combined_results()$model)), c("Regular Baseline", "STArima", "STArima (K: 1)", "Ensemble"))
+  expect_setequal(rv$ensemble_members, c("STArima", "STArima (K: 1)"))
+  expect_true(forecasts_current())
+  expect_setequal(vapply(available_model_plot_results(), `[[`, "", "name"), c("Regular Baseline", "STArima", "STArima (K: 1)", "Ensemble"))
+  # Unticking or adding a configuration leaves current forecasts valid;
+  # editing one that produced a forecast makes them out of date.
+  k1 <- variants$id[variants$label == "STArima (K: 1)"]
+  model_configs(set_model_config_flag(model_configs(), k1, "forecast", FALSE))
+  expect_true(forecasts_current())
+  session$flushReact()
+  expect_match(output$forecast_freshness_ui$html, "Model selection changed")
+  expect_match(output$forecast_freshness_ui$html, "unticked STArima (K: 1)", fixed = TRUE)
+  # The weighting note: two STArima configurations were ticked when it ran.
+  model_configs(set_model_config_flag(model_configs(), k1, "forecast", TRUE))
+  session$flushReact()
+  expect_null(output$forecast_freshness_ui)
+  expect_match(output$forecast_model_configs_ui$html, "STArima has 2 configurations ticked")
+  model_configs(set_model_config_flag(model_configs(), k1, "forecast", FALSE))
+  model_configs(add_model_configs(model_configs(), new_model_config("starima", list(fourier_k = "6"), forecast = FALSE))$configs)
+  expect_true(forecasts_current())
+  model_configs(update_model_config(model_configs(), k1, list(fourier_k = "2")))
+  expect_false(forecasts_current())
+  session$flushReact()
+  expect_match(output$forecast_freshness_ui$html, "Settings changed")
+  expect_null(output$run_all_status_ui)
+
+  # The editor: test several values from the Compare tab.
+  model_configs(default_model_configs())
+  session$setInputs(model_config_event = list(type = "add", context = "compare", id = "", nonce = 1))
+  session$setInputs(mc_model = "starima", mc_multi = TRUE)
+  session$setInputs(mc_p_fourier_k = c("2", "5"), mc_label = "")
+  session$flushReact()
+  expect_match(output$mc_preview_ui$html, "Adds 2 configurations")
+  session$setInputs(mc_save = 1)
+  added <- model_configs()[model_configs()$model_id == "starima", ]
+  expect_identical(added$label, c("STArima", "STArima (K: 2)", "STArima (K: 5)"))
+  expect_identical(added$forecast, c(TRUE, FALSE, FALSE))
+  expect_true(all(added$compare))
+  # Editing through the editor: the generated name follows the settings, and
+  # "Test several values" left on from adding does not apply to an edit.
+  session$setInputs(model_config_event = list(type = "edit", context = "forecast", id = added$id[[3]], nonce = 2))
+  session$flushReact()
+  expect_no_match(output$mc_params_ui$html, "separate values with commas")
+  session$setInputs(mc_p_fourier_k = "4", mc_label = "STArima (K: 5)")
+  session$setInputs(mc_save = 2)
+  expect_identical(model_configs()$label[model_configs()$model_id == "starima"], c("STArima", "STArima (K: 2)", "STArima (K: 4)"))
+  # A name that breaks the rules is refused and nothing changes.
+  before <- model_configs()
+  session$setInputs(model_config_event = list(type = "add", context = "forecast", id = "", nonce = 3))
+  session$setInputs(mc_model = "calcopycat", mc_multi = FALSE)
+  session$setInputs(mc_p_recent_weeks_touse = 8, mc_p_resp_week_range = 2, mc_p_share_groups = TRUE,
+                    mc_p_level_matching = FALSE, mc_label = "Ensemble")
+  session$setInputs(mc_save = 3)
+  expect_identical(model_configs(), before)
+  session$setInputs(mc_label = "Copycat short")
+  session$setInputs(mc_save = 4)
+  short <- model_configs()[model_configs()$label == "Copycat short", ]
+  expect_identical(short$params[[1]]$recent_weeks_touse, 8L)
+  expect_true(short$forecast && short$compare)
+  # Row events: tick, and Regular Baseline cannot be removed.
+  session$setInputs(model_config_event = list(type = "toggle", context = "compare", id = short$id, value = FALSE, nonce = 4))
+  expect_false(model_configs()$compare[model_configs()$id == short$id])
+  session$setInputs(model_config_event = list(type = "remove", context = "forecast", id = reg_id, nonce = 5))
+  expect_true(reg_id %in% model_configs()$id)
+  session$setInputs(model_config_event = list(type = "remove", context = "forecast", id = short$id, nonce = 6))
+  expect_false(short$id %in% model_configs()$id)
+
+  # Compare uses the same configurations; Regular Baseline is always the
+  # reference; experimental models only with Research options on.
+  model_configs(set_model_config_flag(model_configs(), reg_id, "compare", FALSE))
+  model_configs(dplyr::bind_rows(model_configs(), new_model_config("fourcat", forecast = FALSE, compare = TRUE)))
+  rc <- comparison_run_configs()
+  expect_identical(rc$run_label[[1]], "Regular Baseline")
+  expect_true(all(c("STArima (K: 2)", "STArima (K: 4)") %in% rc$run_label))
+  expect_false("FourCAT" %in% rc$run_label)
+  session$setInputs(retrospective_research = TRUE)
+  expect_true("FourCAT" %in% comparison_run_configs()$run_label)
+  session$setInputs(retrospective_research = FALSE)
+  session$flushReact()
+  expect_match(output$compare_model_configs_ui$html, "reference")
+  expect_match(output$forecast_model_configs_ui$html, "STArima \\(K: 4\\)")
+
+  # Comparison results hand the best configuration back to the forecast.
+  configs <- default_model_configs()
+  configs <- add_model_configs(configs, new_model_config("starima", list(fourier_k = "1"), forecast = FALSE))$configs
+  configs$compare <- configs$model_id %in% c("baseline_regular", "starima")
+  model_configs(configs)
+  session$flushReact()
+  comparison <- run_retrospective_forecasts(rv$raw_data, reference_dates = sort(unique(rv$raw_data$date))[c(130, 134)],
+    run_configs = comparison_run_configs(), horizon = 2L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
+    output_dir = tempfile("best-comparison-"), auto_ensemble = TRUE, reference_model = "Regular Baseline")
+  expect_setequal(unique(as.character(comparison$forecasts$model)), c("Regular Baseline", "STArima", "STArima (K: 1)", "Ensemble"))
+  retrospective$result <- comparison
+  retrospective$suppress_stale_marking <- FALSE
+  retrospective$result_stale <- FALSE
+  session$flushReact()
+  # A Forecast tick does not touch the comparison; a Compare tick does.
+  reg_cfg <- model_configs()$id[model_configs()$model_id == "baseline_seasonal"]
+  model_configs(set_model_config_flag(model_configs(), reg_cfg, "forecast", FALSE))
+  session$flushReact()
+  expect_false(retrospective$result_stale)
+  model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", TRUE))
+  session$flushReact()
+  expect_true(retrospective$result_stale)
+  model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", FALSE))
+  model_configs(set_model_config_flag(model_configs(), reg_cfg, "forecast", TRUE))
+  best <- comparison_best_configs()
+  expect_identical(best$model_id, "starima")
+  session$flushReact()
+  expect_match(output$comparison_use_best_ui$html, best$run_label, fixed = TRUE)
+  session$setInputs(use_best_configs = 1)
+  st <- model_configs()[model_configs()$model_id == "starima", ]
+  expect_identical(st$label[st$forecast], best$run_label)
+  # Extending that comparison refits nothing it already scored.
+  expect_identical(align_run_ids_with_result(comparison_run_configs(), comparison$run_configs)$run_id,
+                   comparison$run_configs$run_id)
+  retrospective$result <- NULL
+
+  # Settings file: save, then load it back through the confirmation.
+  saved_configs <- model_configs()
+  settings_path <- output$download_model_settings
+  expect_identical(model_configs_from_json(paste(readLines(settings_path), collapse = "\n"))$id, saved_configs$id)
+  model_configs(default_model_configs())
+  session$setInputs(upload_model_settings = list(datapath = settings_path, name = "settings.json"))
+  session$setInputs(confirm_replace_model_configs = 1)
+  expect_identical(model_configs()$id, saved_configs$id)
+  expect_identical(model_configs()$forecast, saved_configs$forecast)
+  session$setInputs(reset_model_configs = 1)
+  session$setInputs(confirm_replace_model_configs = 2)
+  expect_identical(model_configs(), default_model_configs())
+
+  # Research tabs run the picked configuration; models without settings
+  # get their only configuration on first use.
+  model_configs(add_model_configs(default_model_configs(), new_model_config("starima", list(fourier_k = "1"), forecast = FALSE))$configs)
+  k1 <- model_configs()$id[model_configs()$label == "STArima (K: 1)"]
+  session$flushReact()
+  session$setInputs(research_config_starima = k1)
+  expect_identical(research_selected_config("starima")$id, k1)
+  session$flushReact()
+  # The details and Edit button follow the picked configuration.
+  expect_match(output$research_config_detail_starima$html, "Not used in Generate forecast")
+  expect_match(output$research_config_edit_starima$html, k1, fixed = TRUE)
+  run_research_model("starima")
+  expect_gt(nrow(rv$model_results[[k1]]), 0)
+  session$flushReact()
+  expect_match(output$research_config_detail_starima$html, "The plot shows:\\s*<strong>STArima \\(K: 1\\)</strong>")
+  default_st <- model_configs()$id[model_configs()$label == "STArima"]
+  session$setInputs(research_config_starima = default_st)
+  session$flushReact()
+  expect_match(output$research_config_detail_starima$html, "Select Run to see STArima.", fixed = TRUE)
+  expect_identical(research_selected_config("fourcat")$model_id, "fourcat")
+  expect_true("fourcat" %in% model_configs()$model_id)
+  model_configs(default_model_configs())
+  session$setInputs(forecast_horizon = 4)
 
   # A reopened stopped project retains its partial status and requested dates.
   result <- run_retrospective_forecasts(rv$raw_data, reference_dates = sort(unique(rv$raw_data$date))[140:141],
@@ -75,6 +238,9 @@ testServer(server, {
   readr::write_csv(data.frame(reference_date = sort(unique(rv$raw_data$date))[140:142], status = "stopped"),
     file.path(result$output_dir, "comparison_completion.csv"))
   process_retrospective_load(result$output_dir)
+  # Opening it ticks exactly its configurations for Compare; Forecast ticks stay.
+  expect_identical(model_configs()$label[model_configs()$compare], "Regular Baseline")
+  expect_true(all(model_configs()$forecast))
   expect_true(comparison_job$cancelled)
   expect_true(retrospective$time_period_stale)
   expect_match(comparison_job$message, "incomplete")
@@ -111,8 +277,8 @@ testServer(server, {
 
   # Leaving out a season: the picker lists past seasons, models train on the
   # joined series, and forecasts land on the same real weeks.
-  session$setInputs(excluded_seasons = character(0), forecast_horizon = 4, data_type = "count",
-    run_all_models = setdiff(run_all_default_model_choices, "ensemble"))
+  model_configs(default_model_configs())
+  session$setInputs(excluded_seasons = character(0), forecast_horizon = 4, data_type = "count")
   session$flushReact()
   expect_equal(removable_training_seasons()$label, c("2021", "2022", "2023"))
   full_data <- fcast_data()
@@ -142,5 +308,25 @@ testServer(server, {
     output_dir = tempfile("season-comparison-"), auto_ensemble = FALSE, excluded_seasons = 2022L)
   expect_equal(sort(unique(as.Date(skip$successes$reference_date))), ref[2:3])
   expect_equal(nrow(skip$failures), 0)
+
+  # A comparison saved by version 2.1 (runs named after all their settings,
+  # INFLAenza's old default, no population column) opens without errors or
+  # duplicate configurations, with today's names throughout.
+  model_configs(default_model_configs())
+  legacy_copy <- file.path(tempfile("legacy-"), "comparison")
+  dir.create(legacy_copy, recursive = TRUE)
+  file.copy(list.files(file.path("tests", "testthat", "fixtures", "comparison-v2.1"), full.names = TRUE), legacy_copy)
+  process_retrospective_load(legacy_copy)
+  session$flushReact()
+  expect_null(retrospective$upload_errors)
+  configs <- model_configs()
+  expect_equal(sum(configs$model_id == "inla"), 1)
+  expect_true(all(nchar(configs$label) <= 80))
+  expect_setequal(configs$label[configs$compare], c("Regular Baseline", "Copycat", "INFLAenza", "STArima",
+                                                   "flexGBQR (Bags: 10 \u00b7 Rounds: 20)", "STArima K1 (custom name)"))
+  expect_setequal(setdiff(unique(retrospective$result$forecasts$model), "Ensemble"), configs$label[configs$compare])
+  expect_setequal(retrospective$ensemble_members, c("Copycat", "INFLAenza", "STArima", "flexGBQR (Bags: 10 \u00b7 Rounds: 20)",
+                                                    "STArima K1 (custom name)"))
+  expect_false(any(grepl("=", retrospective$result$scores$overall$model)))
 })
 cat("WORKFLOW SMOKE PASSED\n")

@@ -1,21 +1,31 @@
-# Shared run provenance: every entry point uses the visible model settings.
+# Shared run provenance. Data and run settings are compared as a signature;
+# model settings live in the shared configuration table (server/
+# model_configs.R), and a forecast stays current only while every stored
+# result still matches a configuration with the same settings and name.
 forecast_setting_ids <- c(
   "forecast_date", "data_to_drop", "excluded_seasons", "limit_growth", "forecast_output", "country_select", "seasonality",
-  "forecast_horizon", "data_type", "forecast_uncertainty_parameter", "use_population_column",
-  "inla_interaction", "inla_seasonal",
-  "recent_weeks_touse_cal", "resp_week_range_cal", "calcopycat_share_groups", "calcopycat_level_matching",
-  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method", "seasonal_follow_level",
-  "seasonal_recalibrate", "starima_fourier_k"
+  "forecast_horizon", "data_type"
 )
 current_forecast_signature <- reactive({
   list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
        graph = rv$neighbor_graph, seasons = rv$season_groups)
 })
+stored_results_match_configs <- reactive({
+  results <- rv$model_results
+  if (length(results) == 0) return(TRUE)
+  configs <- model_configs()
+  all(vapply(names(results), function(id) {
+    df <- results[[id]]
+    hit <- configs$label[configs$id == id]
+    length(hit) == 1 && (NROW(df) == 0 || identical(as.character(df$model[[1]]), hit))
+  }, logical(1)))
+})
 forecasts_current <- reactive({
-  !is.null(rv$forecast_signature) && identical(rv$forecast_signature, current_forecast_signature())
+  !is.null(rv$forecast_signature) && identical(rv$forecast_signature, current_forecast_signature()) &&
+    isTRUE(stored_results_match_configs())
 })
 
-prepare_forecast_run <- function(model) {
+prepare_forecast_run <- function(config_id) {
   if (!isTRUE(rv$batch_running)) rv$run_all_results <- NULL
   req(isTRUE(rv$valid_data))
   if (!isTRUE(forecasts_current())) {
@@ -28,7 +38,7 @@ prepare_forecast_run <- function(model) {
   clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
   rv$ensemble_members <- NULL
   rv$ensemble_method <- NULL
-  clear_model_run_output(model, paste0(model, "_plots"), paste0(model, "_plot_download"))
+  rv$model_results[[config_id]] <- NULL
   rv$forecast_signature <- current_forecast_signature()
 }
 
@@ -37,6 +47,22 @@ freshness_notice <- function() {
     return(div(class = "alert alert-warning", role = "status",
       strong("Settings changed. "), "The displayed forecasts belong to the previous setup. Generate forecasts again before downloading or combining them."))
   }
+  # Still valid, but no longer what Generate forecast would run.
+  ran <- rv$last_generate_ids
+  if (!is.null(ran) && has_forecasts_in_memory(rv)) {
+    configs <- model_configs()
+    ticked <- configs$id[configs$forecast]
+    added <- configs$label[configs$id %in% setdiff(ticked, ran)]
+    removed <- configs$label[configs$id %in% setdiff(ran, ticked)]
+    if (length(added) + length(removed) > 0) {
+      return(div(class = "alert alert-info", role = "status",
+        strong("Model selection changed."),
+        paste0("The forecast shown was made before you ",
+          paste(c(if (length(added)) paste0("ticked ", paste(added, collapse = ", ")),
+                  if (length(removed)) paste0("unticked ", paste(removed, collapse = ", "))), collapse = " and "),
+          ". It is still valid for the models it contains. Generate the forecast again to use your new selection.")))
+    }
+  }
   NULL
 }
 output$forecast_freshness_ui <- renderUI(freshness_notice())
@@ -44,11 +70,9 @@ output$research_freshness_ui <- renderUI(freshness_notice())
 
 output$forecast_setup_summary_ui <- renderUI({
   if (!isTRUE(rv$valid_data)) return(helpText("Upload a CSV or try example data to get started."))
-  tagList(tags$p(paste(length(target_groups()), "target groups \u00b7", input$forecast_horizon, "weeks ahead")),
-    tags$details(tags$summary("Settings used for this forecast"),
-      tags$p(paste("INFLAenza:", input$inla_interaction, "/", input$inla_seasonal,
-                   "\u00b7 population adjustment:", input$use_population_column)),
-      tags$p("Model settings in Research apply to both individual and combined runs.")))
+  n <- sum(model_configs()$forecast)
+  tags$p(paste(length(target_groups()), "target groups \u00b7", input$forecast_horizon, "weeks ahead \u00b7",
+               n, if (n == 1) "model configuration" else "model configurations"))
 })
 output$forecast_has_results <- reactive(has_forecasts_in_memory(rv))
 outputOptions(output, "forecast_has_results", suspendWhenHidden = FALSE)
@@ -60,7 +84,7 @@ output$forecast_result_summary_ui <- renderUI({
     "Use the forecast selector below to view individual results, or continue to Export. A combined forecast needs at least two successful non-baseline models."))
   div(class = "alert alert-success", strong("Combined forecast ready. "),
       paste("Members:", paste(rv$ensemble_members, collapse = ", ")),
-      tags$p(paste("Method:", rv$ensemble_method, "\u00b7 Forecast date:", get_reference_date_label(rv$ensemble))),
+      tags$p(paste("Method:", rv$ensemble_method, "\u00b7 Forecast week: week ending", format(as.Date(get_reference_date_label(rv$ensemble)), "%d %b %Y"))),
       actionButton("export_forecast_results", "Continue to export", class = "btn-primary"))
 })
 observeEvent(input$view_forecast_results, nav_select("forecast_nav", "results", session = session))
@@ -87,7 +111,7 @@ output$comparison_has_results <- reactive(!is.null(retrospective$result))
 outputOptions(output, "comparison_has_results", suspendWhenHidden = FALSE)
 output$comparison_empty_ui <- renderUI({
   if (is.null(retrospective$result)) div(class = "empty-state", h3("How did the models perform?"),
-    p("Choose data and a range of past forecast dates, then select Compare models. Scores and forecasts will appear here."))
+    p("Choose data and a range of past forecast weeks, then select Compare models. Scores and forecasts will appear here."))
 })
 use_weekly_comparison_data <- function() {
   req(isTRUE(rv$valid_data), rv$active_upload_datapath)
@@ -114,14 +138,7 @@ observeEvent(input$use_forecast_data, {
   } else use_weekly_comparison_data()
 })
 observeEvent(input$retrospective_research, {
-  choices <- if (isTRUE(input$retrospective_research)) retrospective_model_choices else
-    retrospective_model_choices[!retrospective_model_choices %in% retrospective_development_model_choices]
-  selected <- union("baseline_regular", intersect(input$retrospective_models, unname(choices)))
-  updateCheckboxGroupInput(session, "retrospective_models", choices = choices, selected = selected)
-  if (!isTRUE(input$retrospective_research)) {
-    reset_retrospective_configs_to_defaults(selected)
-    mark_retrospective_result_stale(time_period_changed = TRUE)
-  }
+  if (!isTRUE(input$retrospective_research)) mark_retrospective_result_stale(time_period_changed = TRUE)
 }, ignoreInit = TRUE)
 
 observe({
@@ -130,13 +147,13 @@ observe({
   current <- isolate(input$forecast_result_model)
   selected <- if ("Ensemble" %in% models) "Ensemble" else models[[1]]
   if (!is.null(current) && current %in% models && !"Ensemble" %in% models) selected <- current
-  updateSelectInput(session, "forecast_result_model", choices = c(intersect("Ensemble", models), setdiff(models, "Ensemble")), selected = selected)
+  updateSelectInput(session, "forecast_result_model", choices = model_display_choices(c(intersect("Ensemble", models), setdiff(models, "Ensemble"))), selected = selected)
 })
 forecast_result_plot_obj <- reactive({
   req(forecasts_current(), input$forecast_result_model)
   forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
   req(nrow(forecasts) > 0)
-  build_model_plot(forecasts, paste("Forecast:", input$forecast_result_model))
+  build_model_plot(forecasts, paste("Forecast:", display_model_name(input$forecast_result_model)))
 })
 output$forecast_result_plot <- renderPlot(forecast_result_plot_obj())
 # The PNG download follows whichever model is on screen (Ensemble by default).
@@ -153,24 +170,6 @@ output$ensemble_plot_download <- downloadHandler(
   },
   content = function(file) save_model_plot_png(file, forecast_result_plot_obj())
 )
-
-observeEvent(input$reset_research_settings, {
-  numeric_defaults <- c(recent_weeks_touse_cal = 12, resp_week_range_cal = 2,
-    newgbqr_num_bags = 50)
-  for (id in names(numeric_defaults)) updateNumericInput(session, id, value = numeric_defaults[[id]])
-  radio_defaults <- c(calcopycat_share_groups = "shared", newgbqr_model_type = "global", newgbqr_fit_method = "fast")
-  for (id in names(radio_defaults)) updateRadioButtons(session, id, selected = radio_defaults[[id]])
-  updateCheckboxInput(session, "calcopycat_level_matching", value = FALSE)
-  updateCheckboxInput(session, "seasonal_follow_level", value = FALSE)
-  updateCheckboxInput(session, "seasonal_recalibrate", value = FALSE)
-  updateRadioButtons(session, "use_population_column", selected =
-    if (!is.null(rv$raw_data$population) && identical(data_type(), "count")) "Yes" else "No")
-  updateSelectizeInput(session, "forecast_uncertainty_parameter", selected = "default")
-  updateSelectizeInput(session, "inla_interaction", selected = "exchangeable")
-  updateSelectizeInput(session, "inla_seasonal", selected = "shared")
-  updateSelectInput(session, "starima_fourier_k", selected = "3")
-  showNotification("Model settings reset. Generate forecasts again to apply them.", type = "message")
-})
 
 # Seasons that can be left out of training: every season in the data up to
 # the forecast date except the current one (R/data_utils.R).

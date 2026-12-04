@@ -1,0 +1,8 @@
+model,mean_wis,mean_relative_wis,mean_log_wis,mean_relative_log_wis,coverage_50,coverage_95,n_forecast_targets
+INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable),59.1525,0.36659281409293026,0.3143178775085539,0.40960928036958694,0.25,0.75,4
+Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false),66.3775,0.41136916474288454,0.33242695218863294,0.4332084631671496,0.5,0.75,4
+STArima (fourier_k=3),88.395,0.5478208326232124,0.4131611125010725,0.5384187094596828,0,0.75,4
+Ensemble,90.79249999999999,0.562679144136467,0.42545040534653794,0.5544337336084293,0,0.75,4
+STArima K1 (custom name),106.31,0.6588475899787738,0.5594673097693511,0.7290803945400662,0,0.75,4
+flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),140.805,0.8726275506251646,0.6354222247390069,0.8280624769715919,0,0,4
+Regular Baseline (default),161.35750000000002,1,0.7673602444381816,1,0,0,4

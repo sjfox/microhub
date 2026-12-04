@@ -123,10 +123,26 @@ zone_badge <- function(zone) {
 # Exercise 1 of the MicroHub workshop
 # (https://sjfox.github.io/microhub-workshop/articles/exercises.html): weekly
 # influenza hospital admissions, with state populations, for Delaware,
-# Florida, Georgia, Maryland and North Carolina from February 2022 to the week
-# ending 3 January 2026. The forecast date is set to 7 January 2026, as in the
-# exercise, so week 0 ends 10 January 2026.
+# Florida, Georgia, Maryland and North Carolina. The exercise file starts in
+# February 2022; the example keeps September 2023 onwards (123 weeks: more
+# than the 105 STArima needs for its seasonal model, and two past seasons for
+# Copycat) to the week ending 3 January 2026. The forecast date is set to
+# 7 January 2026, as in the exercise, so week 0 ends 10 January 2026.
 EXAMPLE_DATA_FILE <- "microhub-example.csv"
 EXAMPLE_DATA_NAME <- "Exercise 1 - influenza hospitalizations, 5 US states.csv"
 EXAMPLE_COUNTRY <- "United States of America"
 is_example_upload <- function(name) identical(name, EXAMPLE_DATA_NAME)
+
+# The ensemble is stored and exported as "Ensemble" (hub files, saved
+# comparisons), but the app calls it the combined forecast. Selectors and
+# tables show both so the two names are clearly the same thing.
+ENSEMBLE_DISPLAY_NAME <- "Combined forecast (Ensemble)"
+display_model_name <- function(x) {
+  x <- as.character(x)
+  ifelse(x == "Ensemble", ENSEMBLE_DISPLAY_NAME, x)
+}
+# Named choices for a model selector: values stay the stored names.
+model_display_choices <- function(models) {
+  models <- as.character(models)
+  stats::setNames(models, display_model_name(models))
+}

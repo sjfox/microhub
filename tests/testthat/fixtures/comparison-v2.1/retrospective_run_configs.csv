@@ -1,0 +1,17 @@
+run_id,model_id,model_label,run_label,parameter,value
+baseline_regular__default__1,baseline_regular,Regular Baseline,Regular Baseline (default),NA,NA
+calcopycat__recent_weeks_touse_12__resp_week_range_2__share_groups_true__level_matching_false__2,calcopycat,Copycat,Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false),recent_weeks_touse,12
+calcopycat__recent_weeks_touse_12__resp_week_range_2__share_groups_true__level_matching_false__2,calcopycat,Copycat,Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false),resp_week_range,2
+calcopycat__recent_weeks_touse_12__resp_week_range_2__share_groups_true__level_matching_false__2,calcopycat,Copycat,Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false),share_groups,true
+calcopycat__recent_weeks_touse_12__resp_week_range_2__share_groups_true__level_matching_false__2,calcopycat,Copycat,Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false),level_matching,false
+inla__forecast_uncertainty_default__use_offset_false__seasonal_shared__interaction_exchangeable__3,inla,INFLAenza,INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable),forecast_uncertainty,default
+inla__forecast_uncertainty_default__use_offset_false__seasonal_shared__interaction_exchangeable__3,inla,INFLAenza,INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable),use_offset,false
+inla__forecast_uncertainty_default__use_offset_false__seasonal_shared__interaction_exchangeable__3,inla,INFLAenza,INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable),seasonal,shared
+inla__forecast_uncertainty_default__use_offset_false__seasonal_shared__interaction_exchangeable__3,inla,INFLAenza,INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable),interaction,exchangeable
+starima__fourier_k_3__4,starima,STArima,STArima (fourier_k=3),fourier_k,3
+newgbqr__fit_method_fast__model_type_global__num_bags_10__nrounds_20__num_leaves_11__1,newgbqr,flexGBQR,flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),fit_method,fast
+newgbqr__fit_method_fast__model_type_global__num_bags_10__nrounds_20__num_leaves_11__1,newgbqr,flexGBQR,flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),model_type,global
+newgbqr__fit_method_fast__model_type_global__num_bags_10__nrounds_20__num_leaves_11__1,newgbqr,flexGBQR,flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),num_bags,10
+newgbqr__fit_method_fast__model_type_global__num_bags_10__nrounds_20__num_leaves_11__1,newgbqr,flexGBQR,flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),nrounds,20
+newgbqr__fit_method_fast__model_type_global__num_bags_10__nrounds_20__num_leaves_11__1,newgbqr,flexGBQR,flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11),num_leaves,11
+starima__fourier_k_1__1_x,starima,STArima,STArima K1 (custom name),fourier_k,1

@@ -95,10 +95,14 @@ write_hub_submission_zip <- function(df, output_zip, team, target, location_map 
   dir.create(temp_dir)
   on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
   files <- character()
-  for (m in unique(hub$model)) {
+  models <- unique(hub$model)
+  # Configuration names that differ only in punctuation ("STArima (K: 5)",
+  # "STArima K-5") must not share a folder and overwrite each other.
+  safe_models <- stats::setNames(make.unique(hub_safe_name(models), sep = "_"), models)
+  for (m in models) {
     model_df <- hub[hub$model == m, , drop = FALSE]
     ref <- max(model_df$reference_date)
-    model_dir <- paste0(team, "-", hub_safe_name(m))
+    model_dir <- paste0(team, "-", safe_models[[m]])
     dir.create(file.path(temp_dir, model_dir), showWarnings = FALSE)
     f <- file.path(model_dir, paste0(ref, "-", model_dir, ".csv"))
     readr::write_csv(dplyr::select(model_df, -model), file.path(temp_dir, f))
@@ -136,14 +140,7 @@ combined_results <- reactive({
   req(rv$raw_data, forecasts_current())
 
   combined <- bind_rows(
-    rv$baseline_regular,
-    rv$baseline_seasonal,
-    rv$baseline_opt,
-    rv$inla,
-    rv$calcopycat,
-    rv$fourcat,
-    rv$newgbqr,
-    rv$starima,
+    bind_rows(model_results_in_order()),
     if (length(rv$outside_models) > 0) bind_rows(rv$outside_models) else NULL,
     rv$ensemble
   )
@@ -186,7 +183,7 @@ observe({
   updateSelectizeInput(
     session,
     "download_models",
-    choices = choices,
+    choices = model_display_choices(choices),
     selected = selected,
     server = TRUE
   )
@@ -202,53 +199,15 @@ selected_download_results <- reactive({
 
 available_model_plot_results <- reactive({
   if (!forecasts_current()) return(list())
-  plot_results <- list(
-    list(
-      name = "Regular Baseline",
-      forecast_df = rv$baseline_regular,
-      caption = "Forecast with the Regular Baseline model."
-    ),
-    list(
-      name = "Seasonal Baseline",
-      forecast_df = rv$baseline_seasonal,
-      caption = "Forecast with the Seasonal Baseline model."
-    ),
-    list(
-      name = "Optimal Baseline",
-      forecast_df = rv$baseline_opt,
-      caption = "Forecast with the Optimal Baseline model."
-    ),
-    list(
-      name = "INFLAenza",
-      forecast_df = rv$inla,
-      caption = "Forecast with the INFLAenza model."
-    ),
-    list(
-      name = "Copycat",
-      forecast_df = rv$calcopycat,
-      caption = "Forecast with the Copycat model."
-    ),
-    list(
-      name = "FourCAT",
-      forecast_df = rv$fourcat,
-      caption = "Forecast with the FourCAT model."
-    ),
-    list(
-      name = "flexGBQR",
-      forecast_df = rv$newgbqr,
-      caption = "Forecast with the flexGBQR model."
-    ),
-    list(
-      name = "STArima",
-      forecast_df = rv$starima,
-      caption = "Forecast with the STArima model."
-    ),
-    list(
-      name = "Ensemble",
-      forecast_df = rv$ensemble,
-      caption = "Forecast with the Ensemble model."
-    )
-  )
+  plot_results <- lapply(model_results_in_order(), function(forecast_df) {
+    name <- if (NROW(forecast_df) > 0) as.character(forecast_df$model[[1]]) else ""
+    list(name = name, forecast_df = forecast_df, caption = paste0("Forecast with ", name, "."))
+  })
+  plot_results <- c(unname(plot_results), list(list(
+    name = "Ensemble",
+    forecast_df = rv$ensemble,
+    caption = "Combined forecast (Ensemble)."
+  )))
 
   keep(plot_results, ~ has_forecast_rows(.x$forecast_df))
 })

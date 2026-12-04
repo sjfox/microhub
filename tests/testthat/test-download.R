@@ -172,3 +172,17 @@ test_that("hub submission export writes one hubverse file per model", {
   expect_setequal(files, c("My_Team-Ensemble/2026-12-05-My_Team-Ensemble.csv",
                            "My_Team-Regular_Baseline/2026-12-05-My_Team-Regular_Baseline.csv"))
 })
+
+test_that("hub submission export keeps configurations whose names differ only in punctuation apart", {
+  df <- tibble::tibble(
+    model = rep(c("STArima (K: 5)", "STArima K-5"), each = 2),
+    reference_date = as.Date("2026-12-05"), horizon = rep(0:1, 2),
+    target_end_date = as.Date("2026-12-05") + 7 * rep(0:1, 2), target_group = "US",
+    output_type = "quantile", output_type_id = "0.5", value = 1:4
+  )
+  zip_path <- tempfile(fileext = ".zip")
+  write_hub_submission_zip(df, zip_path, team = "T", target = "wk inc")
+  files <- zip::zip_list(zip_path)$filename
+  expect_length(unique(dirname(files)), 2)
+  expect_setequal(dirname(files), c("T-STArima_K_5", "T-STArima_K_5_1"))
+})

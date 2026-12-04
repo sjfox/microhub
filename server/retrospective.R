@@ -491,69 +491,35 @@ retrospective_has_population <- reactive({
   !is.null(retrospective$raw_data) && "population" %in% names(retrospective$raw_data)
 })
 
-retrospective_default_config <- function(model_id) {
-  settings <- retrospective_default_settings(
-    has_population = retrospective_has_population()
-  )
-
-  configs <- retrospective_build_run_configs(
-    models = model_id,
-    settings = settings,
-    has_population = retrospective_has_population(),
-    labels_use_base_model = FALSE
-  )
-  # A model run with its default settings is shown by its plain name
-  # ("INFLAenza", not "INFLAenza (forecast_uncertainty=default; ...)").
-  # Extra configurations added in Research mode keep their settings in the
-  # label, so they stay distinguishable.
-  configs$run_label <- configs$model_label
-  configs
-}
-
-make_unique_retrospective_label <- function(label, existing_labels) {
-  label <- trimws(label)
-  if (!nzchar(label)) {
-    label <- "Retrospective run"
+# Configurations ticked for Compare (server/model_configs.R), in the
+# comparison engine's format. Development models (FourCAT) run only with
+# Research options on. Regular Baseline is always included: it is the
+# reference every relative score is measured against.
+comparison_run_configs <- reactive({
+  configs <- model_configs()
+  if (!isTRUE(input$retrospective_research)) {
+    configs <- configs[!vapply(configs$model_id, function(id) identical(model_catalog()[[id]]$kind, "development"), logical(1)), , drop = FALSE]
   }
-  if (!label %in% existing_labels) {
-    return(label)
+  baseline <- new_model_config("baseline_regular")
+  if (!any(configs$compare & configs$id == baseline$id)) {
+    existing <- configs[configs$id == baseline$id, , drop = FALSE]
+    configs <- configs[configs$id != baseline$id, , drop = FALSE]
+    if (nrow(existing) == 1) baseline$label <- existing$label
+    configs <- dplyr::bind_rows(baseline, configs)
   }
-
-  suffix <- 2L
-  repeat {
-    candidate <- paste0(label, " #", suffix)
-    if (!candidate %in% existing_labels) {
-      return(candidate)
-    }
-    suffix <- suffix + 1L
+  model_configs_as_run_configs(configs, use = "compare")
+})
+# Only a real change to what the comparison would run (not, say, a Forecast
+# tick) makes shown results out of date.
+last_comparison_run_key <- NULL
+observe({
+  rc <- comparison_run_configs()
+  key <- paste(rc$run_id, rc$run_label, sep = "|")
+  if (!is.null(last_comparison_run_key) && !identical(key, last_comparison_run_key)) {
+    isolate(mark_retrospective_result_stale())
   }
-}
-
-sync_retrospective_configs_to_models <- function(selected_models) {
-  selected_models <- retrospective_null_coalesce(selected_models, character())
-  configs <- retrospective_null_coalesce(retrospective$configs, retrospective_empty_configs())
-  if (!all(c("run_id", "model_id", "model_label", "run_label", "params") %in% names(configs))) {
-    configs <- retrospective_empty_configs()
-  }
-  configs <- configs |> dplyr::filter(model_id %in% selected_models)
-
-  missing_models <- setdiff(selected_models, configs$model_id)
-  if (length(missing_models) > 0) {
-    new_configs <- purrr::map_dfr(missing_models, retrospective_default_config)
-    configs <- dplyr::bind_rows(configs, new_configs)
-  }
-
-  retrospective$configs <- configs
-}
-
-reset_retrospective_configs_to_defaults <- function(selected_models) {
-  selected_models <- retrospective_null_coalesce(selected_models, character())
-  retrospective$configs <- if (length(selected_models) == 0) {
-    retrospective_empty_configs()
-  } else {
-    purrr::map_dfr(selected_models, retrospective_default_config)
-  }
-}
+  last_comparison_run_key <<- key
+})
 
 clear_retrospective_result <- function() {
   retrospective$result <- NULL
@@ -585,10 +551,6 @@ mark_retrospective_result_stale <- function(time_period_changed = FALSE) {
 
 
   invisible(TRUE)
-}
-
-retrospective_param_input_id <- function(model_id, param_name) {
-  paste("retrospective_param", model_id, param_name, sep = "_")
 }
 
 observeEvent(input$retrospective_country_select, {
@@ -683,7 +645,6 @@ process_retrospective_upload <- function(upload_info) {
   retrospective$result_stale <- FALSE
   retrospective$time_period_stale <- FALSE
   retrospective$stale_modal_shown <- FALSE
-  retrospective$configs <- retrospective_empty_configs()
   retrospective$ensemble_members <- character()
   retrospective$scoring_reference_choice <- character()
   retrospective$run_name <- NULL
@@ -697,7 +658,6 @@ process_retrospective_upload <- function(upload_info) {
   retrospective$raw_data <- data
   retrospective$valid_data <- TRUE
   retrospective$upload_name <- upload_info$name
-  sync_retrospective_configs_to_models(input$retrospective_models)
 
   # Mirror the main Data tab's country_select behavior (server/data_upload.R):
   # guess the seasonality country from the uploaded FILENAME (e.g.
@@ -721,7 +681,7 @@ process_retrospective_upload <- function(upload_info) {
 
   date_choices <- setNames(
     format(reference_dates, "%Y-%m-%d"),
-    format(reference_dates, "%Y-%m-%d")
+    paste("Week ending", format(reference_dates, "%d %b %Y"))
   )
 
   updateSelectInput(
@@ -958,6 +918,13 @@ process_retrospective_load <- function(source_dir) {
   # tryCatch means a failure here clears the guard immediately and reports
   # as an ordinary load error instead.
   load_setup_result <- tryCatch({
+    # Match the saved configurations to the shared list, and give names that
+    # older versions generated ("Copycat (recent_weeks_touse=12; ...)") the
+    # name of the matching configuration everywhere in the result.
+    has_population <- "population" %in% names(data)
+    merged_configs <- merge_comparison_configs(model_configs(), loaded$result$run_configs, has_population = has_population)
+    loaded$result <- relabel_retrospective_result(
+      loaded$result, legacy_label_map(loaded$result$run_configs, merged_configs, has_population = has_population))
     updateCheckboxInput(session, "retrospective_research", value = TRUE)
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
@@ -993,7 +960,7 @@ process_retrospective_load <- function(source_dir) {
       NULL
     }
 
-    date_choices <- setNames(format(reference_dates, "%Y-%m-%d"), format(reference_dates, "%Y-%m-%d"))
+    date_choices <- setNames(format(reference_dates, "%Y-%m-%d"), paste("Week ending", format(reference_dates, "%d %b %Y")))
     updateSelectInput(session, "retrospective_start_week", choices = date_choices, selected = if (length(saved_dates)) format(min(saved_dates), "%Y-%m-%d") else date_choices[[1]])
     updateSelectInput(session, "retrospective_end_week", choices = date_choices, selected = if (length(saved_dates)) format(max(saved_dates), "%Y-%m-%d") else date_choices[[length(date_choices)]])
     updateNumericInput(session, "retrospective_horizon", value = loaded$horizon)
@@ -1022,11 +989,10 @@ process_retrospective_load <- function(source_dir) {
       }
     }
 
-    # Set BEFORE syncing the "Models" checkboxes below: sync_retrospective_
-    # configs_to_models() only ever filters/adds to whatever's already in
-    # retrospective$configs, so setting the real loaded configs first means
-    # that sync is a no-op pass-through rather than something to race against.
-    retrospective$configs <- loaded$result$run_configs
+    # The saved comparison's configurations become the ones ticked for
+    # Compare (added to the shared list when missing), so the comparison can
+    # be extended. Forecast ticks are left alone.
+    model_configs(merged_configs)
     retrospective$result <- loaded$result
     # A saved comparison made under different safeguards (growth limit,
     # seasons left out) than the current Forecast settings can be reviewed but
@@ -1040,12 +1006,6 @@ process_retrospective_load <- function(source_dir) {
     comparison_job$message <- if (was_stopped) "Opened an incomplete comparison. Completed forecasts are shown; run again for a full comparison." else "Saved comparison opened."
     retrospective$stale_modal_shown <- FALSE
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(loaded$result)
-
-    updateCheckboxGroupInput(
-      session,
-      "retrospective_models",
-      selected = unique(retrospective$configs$model_id)
-    )
 
     # Local app, not a hosted multi-user server -- a few hundred ms is ample
     # for the update*Input() calls above to round-trip through the browser
@@ -1198,166 +1158,6 @@ output$retrospective_data_preview <- renderDT({
   )
 })
 
-observeEvent(input$select_all_retrospective_models, {
-  updateCheckboxGroupInput(
-    session,
-    "retrospective_models",
-    selected = retrospective_model_choices
-  )
-})
-
-observeEvent(input$clear_retrospective_models, {
-  updateCheckboxGroupInput(
-    session,
-    "retrospective_models",
-    selected = character(0)
-  )
-})
-
-observeEvent(input$retrospective_models, {
-  if (isTRUE(input$retrospective_research)) {
-    sync_retrospective_configs_to_models(input$retrospective_models)
-  } else {
-    models <- union("baseline_regular", intersect(input$retrospective_models,
-      setdiff(unname(retrospective_model_choices), retrospective_development_model_choices)))
-    reset_retrospective_configs_to_defaults(models)
-  }
-  mark_retrospective_result_stale()
-}, ignoreInit = FALSE)
-
-output$retrospective_parameter_inputs_ui <- renderUI({
-  req(input$retrospective_config_model)
-
-  specs <- retrospective_parameter_specs(
-    has_population = retrospective_has_population()
-  )[[input$retrospective_config_model]]
-
-  if (length(specs) == 0) {
-    return(tags$p(
-      class = "plot-helper-text",
-      "This model does not expose additional retrospective parameters."
-    ))
-  }
-
-  # Widget construction itself lives in retrospective_parameter_input_widget()
-  # (R/retrospective.R) so it can be unit-tested against every spec outside a
-  # live Shiny session -- see that function's own comment for why a spec
-  # omitting an optional bound (e.g. max_matches has no `max`) used to crash
-  # this render with "argument is of length zero".
-  tagList(lapply(names(specs), function(param_name) {
-    spec <- specs[[param_name]]
-    input_id <- retrospective_param_input_id(input$retrospective_config_model, param_name)
-    retrospective_parameter_input_widget(input_id, spec)
-  }))
-})
-
-current_retrospective_config_params <- reactive({
-  req(input$retrospective_config_model)
-  specs <- retrospective_parameter_specs(
-    has_population = retrospective_has_population()
-  )[[input$retrospective_config_model]]
-
-  params <- purrr::imap(specs, function(spec, param_name) {
-    input[[retrospective_param_input_id(input$retrospective_config_model, param_name)]]
-  })
-
-  retrospective_validate_model_params(
-    model_id = input$retrospective_config_model,
-    params = params,
-    has_population = retrospective_has_population()
-  )
-})
-
-observeEvent(input$add_retrospective_config, {
-  req(input$retrospective_config_model)
-
-  params <- tryCatch(
-    current_retrospective_config_params(),
-    error = function(e) {
-      showNotification(conditionMessage(e), type = "error")
-      NULL
-    }
-  )
-  if (is.null(params)) {
-    return(invisible(NULL))
-  }
-
-  current_configs <- retrospective_null_coalesce(
-    retrospective$configs,
-    retrospective_empty_configs()
-  )
-  existing_labels <- current_configs$run_label
-  auto_label <- retrospective_make_run_label(
-    input$retrospective_config_model,
-    params
-  )
-  requested_label <- input$retrospective_config_label
-  run_label <- make_unique_retrospective_label(
-    if (nzchar(trimws(requested_label))) requested_label else auto_label,
-    existing_labels
-  )
-  run_id <- retrospective_make_run_id(
-    input$retrospective_config_model,
-    params,
-    paste0(format(Sys.time(), "%Y%m%d%H%M%S"), "_", input$add_retrospective_config)
-  )
-
-  new_config <- tibble::tibble(
-    run_id = run_id,
-    model_id = input$retrospective_config_model,
-    model_label = retrospective_model_label(input$retrospective_config_model),
-    run_label = run_label,
-    params = list(params)
-  )
-
-  retrospective$configs <- dplyr::bind_rows(current_configs, new_config)
-  mark_retrospective_result_stale()
-  updateCheckboxGroupInput(
-    session,
-    "retrospective_models",
-    selected = union(input$retrospective_models, input$retrospective_config_model)
-  )
-  updateTextInput(session, "retrospective_config_label", value = "")
-})
-
-observeEvent(input$reset_retrospective_configs, {
-  reset_retrospective_configs_to_defaults(input$retrospective_models)
-  mark_retrospective_result_stale()
-})
-
-output$retrospective_remove_config_ui <- renderUI({
-  configs <- retrospective$configs
-  if (is.null(configs) || nrow(configs) == 0) {
-    return(NULL)
-  }
-
-  tagList(
-    selectInput(
-      "retrospective_config_to_remove",
-      "Remove Configuration",
-      choices = stats::setNames(configs$run_id, configs$run_label),
-      selected = configs$run_id[[nrow(configs)]]
-    ),
-    actionButton(
-      "remove_retrospective_config",
-      "Remove Selected",
-      class = "btn-sm btn-outline-danger"
-    )
-  )
-})
-
-observeEvent(input$remove_retrospective_config, {
-  req(input$retrospective_config_to_remove)
-  configs <- retrospective_null_coalesce(
-    retrospective$configs,
-    retrospective_empty_configs()
-  )
-
-  retrospective$configs <- configs |>
-    dplyr::filter(run_id != input$retrospective_config_to_remove)
-  mark_retrospective_result_stale()
-})
-
 observeEvent(
   list(
     input$retrospective_start_week,
@@ -1375,39 +1175,10 @@ observeEvent(
   ignoreInit = TRUE
 )
 
-output$retrospective_config_table <- renderDT({
-  configs <- retrospective$configs
-  if (is.null(configs) || nrow(configs) == 0) {
-    return(datatable(
-      tibble::tibble(`Run label` = character(), Model = character(), Parameters = character()),
-      rownames = FALSE,
-      selection = "none",
-      options = list(dom = "t")
-    ))
-  }
-
-  config_table <- configs |>
-    dplyr::mutate(
-      Parameters = vapply(params, retrospective_params_label, character(1))
-    ) |>
-    dplyr::transmute(
-      `Run label` = run_label,
-      Model = model_label,
-      Parameters = Parameters
-    )
-
-  datatable(
-    config_table,
-    rownames = FALSE,
-    selection = "none",
-    options = list(dom = "t", paging = FALSE, scrollX = TRUE)
-  )
-})
-
 output$retrospective_run_size_ui <- renderUI({
   req(retrospective$raw_data)
   n_dates <- length(selected_retrospective_reference_dates())
-  n_configs <- if (is.null(retrospective$configs)) 0L else nrow(retrospective$configs)
+  n_configs <- nrow(comparison_run_configs())
   # retrospective_upload_group_values() req()s on there being a group column,
   # which would otherwise silently abort this whole renderUI for the common
   # (non-grouped) upload -- guard it the same way every other call site does.
@@ -1441,7 +1212,7 @@ output$retrospective_run_size_ui <- renderUI({
     paste0(n_runs, " model-date fit(s)"),
     tags$span(
       style = "display:block; font-size:.875em;",
-      paste0(n_dates, " reference week(s) x ", n_configs, " model configuration(s)", group_span)
+      paste0(n_dates, " forecast week(s) x ", n_configs, " model configuration(s)", group_span)
     )
   )
 })
@@ -1498,7 +1269,7 @@ retrospective_run_blockers <- reactive({
         blockers,
         if (length(comparison_safeguards()$excluded_seasons) == 0)
           "the First/Last Reference Week range covers no forecastable weeks"
-        else "every forecast date in the range falls in a season left out of training (Forecast > Advanced settings)"
+        else "every forecast week in the range falls in a season left out of training (Forecast > Advanced settings)"
       )
     }
   }
@@ -1507,13 +1278,12 @@ retrospective_run_blockers <- reactive({
     blockers <- c(blockers, "weeks ahead must be a whole number from 1 to 6")
   }
 
-  n_configs <- if (is.null(retrospective$configs)) 0L else nrow(retrospective$configs)
+  n_configs <- nrow(comparison_run_configs())
   if (n_configs == 0) {
     blockers <- c(
       blockers,
       paste0(
-        "no model configurations are selected -- tick a model under Models, ",
-        "or add one under Advanced Setup"
+        "no model configurations are ticked for Compare -- tick one under Models"
       )
     )
   }
@@ -1545,7 +1315,7 @@ output$retrospective_run_blockers_ui <- renderUI({
 
 observeEvent(input$run_retrospective, {
   req(retrospective$raw_data, isTRUE(retrospective$valid_data))
-  req(retrospective$configs, nrow(retrospective$configs) > 0)
+  req(nrow(comparison_run_configs()) > 0)
   req(length(selected_retrospective_reference_dates()) > 0)
   start_comparison_job()
 })
@@ -1675,7 +1445,7 @@ output$retrospective_ensemble_controls_ui <- renderUI({
       div(
         class = "alert alert-info",
         style = "padding:8px 12px; margin-top:10px;",
-        tags$strong("Ensemble unavailable. "),
+        tags$strong("Combined forecast unavailable. "),
         "At least two model configurations must complete successfully."
       )
     ))
@@ -1700,7 +1470,7 @@ output$retrospective_ensemble_controls_ui <- renderUI({
     scoring_control,
     radioButtons(
       "retrospective_ensemble_method",
-      "Ensemble Method",
+      "Combining method",
       choices = c(
         "Median (per quantile)"         = "median",
         "Mean (per quantile)"           = "mean",
@@ -1711,7 +1481,7 @@ output$retrospective_ensemble_controls_ui <- renderUI({
     ),
     selectizeInput(
       "retrospective_ensemble_models",
-      "Ensemble Members",
+      "Models in the combined forecast",
       choices = completed_labels,
       selected = selected,
       multiple = TRUE,
@@ -1719,12 +1489,12 @@ output$retrospective_ensemble_controls_ui <- renderUI({
     ),
     actionButton(
       "run_retrospective_ensemble",
-      "Run Ensemble"
+      "Rebuild combined forecast"
     ),
     helpText(
-      "Rebuilds the ensemble for every group at once from these members -- ",
+      "Rebuilds the combined forecast for every group at once from these members -- ",
       "a group where one of them didn't complete just leaves it out of ",
-      "that group's ensemble."
+      "that group's combined forecast."
     )
   )
 })
@@ -1934,16 +1704,16 @@ observeEvent(input$run_retrospective_ensemble, {
   # worth a heads-up if it happened to be every group in this run.
   if (length(group_produced_ensemble) > 0 && !any(group_produced_ensemble)) {
     showNotification(
-      "The ensemble produced no rows for any group -- none of the selected members completed together in the same group.",
+      "The combined forecast produced no rows for any group -- none of the selected members completed together in the same group.",
       type = "warning",
       duration = 8
     )
   } else if (length(group_produced_ensemble) > 1 && !all(group_produced_ensemble)) {
     showNotification(
       paste0(
-        "The ensemble was rebuilt, but ", sum(!group_produced_ensemble), " of ",
+        "The combined forecast was rebuilt, but ", sum(!group_produced_ensemble), " of ",
         length(group_produced_ensemble), " group(s) had fewer than 2 of the selected members complete, ",
-        "so those groups have no Ensemble rows."
+        "so those groups have no combined forecast."
       ),
       type = "warning",
       duration = 8
@@ -1962,7 +1732,7 @@ output$retrospective_run_summary_ui <- renderUI({
   if (is.null(result)) {
     return(tags$p(
       class = "plot-helper-text",
-      "Run retrospective forecasts to summarize model performance across past forecast dates."
+      "Run retrospective forecasts to summarize model performance across past forecast weeks."
     ))
   }
 
@@ -1983,7 +1753,7 @@ output$retrospective_run_summary_ui <- renderUI({
     pull(reference_date)
 
   forecast_date_label <- if (length(completed_dates) == 0) {
-    "No forecast dates completed"
+    "No forecast weeks completed"
   } else if (length(completed_dates) == 1) {
     format(completed_dates, "%Y-%m-%d")
   } else {
@@ -2137,9 +1907,9 @@ output$retrospective_run_summary_ui <- renderUI({
           else if (length(sg$excluded_seasons) == 0) "None"
           else paste(season_label(sg$excluded_seasons, input_or_default(input$retrospective_seasonality, "E")), collapse = ", ")
         }),
-        tags$dt("Forecast dates run"),
+        tags$dt("Forecast weeks run"),
         tags$dd(style = "margin:0;", forecast_date_label),
-        tags$dt("Target dates predicted"),
+        tags$dt("Weeks forecast (targets)"),
         tags$dd(style = "margin:0;", target_date_label),
         tags$dt("Models run"),
         tags$dd(style = "margin:0;", if (length(attempted_models) > 0) paste(attempted_models, collapse = ", ") else "None"),
@@ -2167,15 +1937,15 @@ output$retrospective_run_summary_ui <- renderUI({
             }
           )
         ),
-        tags$dt(if (is_grouped) "Ensemble members (all groups)" else "Ensemble members"),
+        tags$dt(if (is_grouped) "Combined forecast members (all groups)" else "Combined forecast members"),
         tags$dd(
           style = "margin:0;",
           {
             ensemble_members <- retrospective_null_coalesce(retrospective$ensemble_members, character())
-            if (length(ensemble_members) > 0) paste(ensemble_members, collapse = ", ") else "No ensemble run"
+            if (length(ensemble_members) > 0) paste(ensemble_members, collapse = ", ") else "No combined forecast"
           }
         ),
-        tags$dt("Ensemble method"),
+        tags$dt("Combining method"),
         tags$dd(
           style = "margin:0;",
           if (length(result$ensemble_models) > 0) ensemble_method_label(retrospective_null_coalesce(result$ensemble_method, "median")) else "—"
@@ -2242,8 +2012,8 @@ output$retrospective_plot_model_ui <- renderUI({
 
   selectInput(
     "retrospective_plot_model",
-    "Forecast Plot Model",
-    choices = choices,
+    "Forecast plot: model",
+    choices = model_display_choices(choices),
     selected = if ("Ensemble" %in% choices) "Ensemble" else choices[[1]],
     width = "100%"
   )
@@ -2279,10 +2049,10 @@ output$retrospective_forecast_plot_message_ui <- renderUI({
   div(
     class = "alert alert-info",
     style = "padding:8px 12px; margin-bottom:10px;",
-    tags$strong("No ensemble forecast was generated. "),
+    tags$strong("No combined forecast was generated. "),
     "Showing ",
     tags$strong(plot_data$model),
-    " instead. Select at least two completed model configurations in the summary panel to generate an ensemble."
+    " instead. Select at least two completed model configurations in the summary panel to build a combined forecast."
   )
 })
 
@@ -2327,10 +2097,11 @@ format_retrospective_score_summary <- function(score_tbl, data_type = "count") {
       mean_log_wis = round(mean_log_wis, 3),
       mean_relative_log_wis = round(mean_relative_log_wis, 3),
       coverage_50 = round(100 * coverage_50, 1),
-      coverage_95 = round(100 * coverage_95, 1)
+      coverage_95 = round(100 * coverage_95, 1),
+      model = display_model_name(model)
     ) |>
     rename(
-      `Forecast date` = any_of("reference_date"),
+      `Forecast week` = any_of("reference_date"),
       `Target group` = any_of("target_group"),
       Model = model,
       WIS = mean_wis,
@@ -2374,7 +2145,7 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
 
   display_tbl <- format_retrospective_score_summary(score_tbl |> dplyr::select(-is_best), data_type = data_type)
   if (!isTRUE(detailed)) {
-    display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast date", "Relative WIS",
+    display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast week", "Relative WIS",
                                                          "95% coverage (target 95%)", "Forecasts scored")))
   }
   display_tbl$is_best <- score_tbl$is_best

@@ -11,56 +11,7 @@ nav_panel(
           "Run INFLAenza"
         )
       ),
-      tags$details(
-        tags$summary("Advanced INFLAenza settings"),
-        selectizeInput(
-          "forecast_uncertainty_parameter",
-          label = tagList(
-            "How quickly can trends change?",
-            modal_info_link("modal_forecast_uncertainty")
-          ),
-          choices = c("Flexible (default)" = "default", "Moderate" = "small", "Steady" = "tiny")
-        ),
-        selectizeInput(
-          "inla_interaction",
-          label = tagList(
-            "Group structure",
-            modal_info_link("modal_inla_interaction")
-          ),
-          choices = c(
-            "Exchangeable (default)" = "exchangeable",
-            "Independent (iid)" = "iid",
-            "None (shared trend)" = "none",
-            "Exchangeable + main trend" = "exchangeable_main",
-            "Independent + main trend" = "iid_main",
-            "Spatial (neighbor graph)" = "besagproper"
-          ),
-          selected = "exchangeable"
-        ),
-        selectizeInput(
-          "inla_seasonal",
-          label = tagList(
-            "Seasonality",
-            modal_info_link("modal_inla_seasonal")
-          ),
-          choices = c(
-            "Shared across all groups (default)" = "shared",
-            "One curve per seasonal group" = "season_group",
-            "One curve per target group" = "target_group"
-          ),
-          selected = "shared"
-        ),
-        radioButtons(
-          "use_population_column",
-          label = tagList(
-            "Use population column?",
-            modal_info_link("modal_population")
-          ),
-          choices = c("Yes", "No"),
-          selected = "No",
-          inline = TRUE
-        )
-      ),
+      control_section("Model Settings", uiOutput("research_config_ui_inla")),
       tags$details(tags$summary("Spatial and seasonal data"),
       tags$hr(),
       strong("Neighbor Graph (optional)"),
@@ -80,6 +31,7 @@ nav_panel(
         width = "100%"
       ),
       uiOutput("neighbor_graph_status_ui"),
+      uiOutput("inla_graph_action_ui"),
       tags$hr(),
       strong("Seasonal Groups (optional)"),
       helpText(
@@ -98,7 +50,8 @@ nav_panel(
         accept = ".csv",
         width = "100%"
       ),
-      uiOutput("season_groups_status_ui")
+      uiOutput("season_groups_status_ui"),
+      uiOutput("inla_season_action_ui")
       )
     ),
     plot_output = plotOutput("inla_plots", height = "600px"),

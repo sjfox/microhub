@@ -61,6 +61,7 @@ source("R/FourCAT.R")
 source("R/ensemble.R")
 source("R/forecast_checks.R")
 source("R/retrospective.R")
+source("R/model_configs.R")
 source("R/comparison_archive.R")
 
 # Load epizone lookup data =====================================================
@@ -84,6 +85,7 @@ ui <- page_navbar(
   fillable = FALSE,
   header = tags$head(
     tags$link(rel = "stylesheet", type = "text/css", href = "styles.css"),
+    tags$script(src = "model-configs.js"),
     useShinyjs(),
   ),
   title = "MicroHub",
@@ -116,9 +118,9 @@ ui <- page_navbar(
   ),
   source("ui/tab_retrospective.R", local = TRUE)$value,
   nav_panel("Research", value = "research",
-    tags$p(class = "workflow-intro", "Explore individual models and experimental settings. Changes here also apply to Generate forecast. Experimental models are excluded from the standard workflow."),
+    tags$p(class = "workflow-intro", "Run one model configuration at a time and see its forecast. Settings are shared with Generate forecast and Compare past performance. Experimental models are excluded from the standard workflow."),
     uiOutput("research_freshness_ui"),
-    actionButton("reset_research_settings", "Reset model settings to defaults", class = "btn-outline-secondary"),
+    actionButton("reset_research_settings", "Reset all model settings to recommended", class = "btn-outline-secondary"),
     navset_card_underline(
       source("ui/tab_individual_models.R", local = TRUE)$value,
       source("ui/tab_baseline.R", local = TRUE)$value,
@@ -137,12 +139,8 @@ server <- function(input, output, session) {
   source("server/modals.R",      local = TRUE)
   source("server/data_upload.R", local = TRUE)
   source("server/model_runs.R",  local = TRUE)
-  source("server/baselines.R",   local = TRUE)
-  source("server/inlaenza.R",    local = TRUE)
-  source("server/calcopycat.R", local = TRUE)
-  source("server/newgbqr.R",     local = TRUE)
-  source("server/starima.R",     local = TRUE)
-  source("server/fourcat.R",     local = TRUE)
+  source("server/model_configs.R", local = TRUE)
+  source("server/research_runs.R", local = TRUE)
   source("server/download.R",    local = TRUE)
   source("server/ensemble.R",    local = TRUE)
   source("server/retrospective.R", local = TRUE)

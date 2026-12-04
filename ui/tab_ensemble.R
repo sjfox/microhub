@@ -19,7 +19,7 @@ tags$details(tags$summary("Customize combined forecast"),
         )
       ),
       control_section(
-        "Ensemble Method",
+        "Combining method",
         radioButtons(
           "ensemble_method",
           "How should member forecasts be combined?",
@@ -37,15 +37,15 @@ tags$details(tags$summary("Customize combined forecast"),
         )
       ),
       control_section(
-        "Ensemble Members",
+        "Models in the combined forecast",
         selectizeInput(
           "ensemble_models",
-          "Select at least two models to include in the ensemble:",
+          "Select at least two models to combine:",
           width = "100%",
           multiple = TRUE,
           choices = NULL,
           options = list(
-            placeholder = "Run at least two models to populate this input",
+            placeholder = "Generate a forecast with at least two models first",
             plugins = list("remove_button")
           )
         )
@@ -53,7 +53,7 @@ tags$details(tags$summary("Customize combined forecast"),
       control_section(
         "Outside Model Upload",
         helpText(
-          "Add a forecast from an external model to the ensemble. Download the template below, fill in the 'value' and 'model' columns, then upload it."
+          "Add a forecast from an external model to the combined forecast. Download the template below, fill in the 'value' and 'model' columns, then upload it."
         ),
         uiOutput("outside_model_template_ui"),
         fileInput(

@@ -12,15 +12,15 @@ summary_scores <- function(ensemble = 0.9, best = 0.85, cov = 0.86, n = c(100, 1
 test_that("the comparison summary describes the ensemble, best model and coverage", {
   s <- retrospective_plain_summary(summary_scores(), n_dates = 26)
   expect_length(s, 3)
-  expect_equal(s[[1]], "Over 26 past forecast dates, the combined forecast was 10% more accurate than the Regular Baseline.")
-  expect_equal(s[[2]], "INFLAenza was the most accurate single model (15% more accurate than the Regular Baseline), ahead of the combined forecast.")
+  expect_equal(s[[1]], "Over 26 past forecast weeks, the combined forecast had 10% lower WIS than the Regular Baseline.")
+  expect_equal(s[[2]], "INFLAenza was the most accurate single model (15% lower WIS than the Regular Baseline), ahead of the combined forecast.")
   expect_match(s[[3]], "contained the true value 86% of the time, close to the 95%")
 })
 
 test_that("the comparison summary flags narrow ranges, ties, worse models and uneven counts", {
   s <- retrospective_plain_summary(summary_scores(ensemble = 1.01, best = 1.2, cov = 0.7, n = c(100, 100, 90, 100)))
   expect_match(s[[1]], "^The combined forecast was about as accurate as the Regular Baseline\\.$")
-  expect_match(s[[2]], "Copycat was the most accurate single model \\(5% less accurate")
+  expect_match(s[[2]], "Copycat was the most accurate single model \\(5% higher WIS")
   expect_match(s[[3]], "so they were too narrow")
   expect_match(s[[4]], "scored on fewer forecasts")
 })
@@ -28,8 +28,10 @@ test_that("the comparison summary flags narrow ranges, ties, worse models and un
 test_that("the comparison summary works without an ensemble and is empty without relative scores", {
   no_ens <- summary_scores() |> dplyr::filter(model != "Ensemble")
   s <- retrospective_plain_summary(no_ens, n_dates = 1)
-  expect_match(s[[1]], "^Over 1 past forecast date, INFLAenza was the most accurate model, 15% more accurate")
+  expect_match(s[[1]], "^Over 1 past forecast week, INFLAenza was the most accurate model, 15% lower WIS")
   expect_match(s[[2]], "^INFLAenza's 95% ranges")
+  expect_match(s[[3]], "With only 1 forecast week, small differences are not reliable")
+  expect_false(any(grepl("not reliable", retrospective_plain_summary(summary_scores(), n_dates = 26))))
 
   no_ref <- summary_scores() |> dplyr::mutate(mean_relative_wis = NA_real_)
   expect_length(retrospective_plain_summary(no_ref), 0)
@@ -40,7 +42,7 @@ test_that("the comparison summary says when a simple baseline beat every model",
     dplyr::bind_rows(tibble::tibble(model = "Optimal Baseline", mean_relative_wis = 0.93,
                                     coverage_95 = 0.9, n_forecast_targets = 100))
   s <- retrospective_plain_summary(scores)
-  expect_true(any(grepl("^The simple Optimal Baseline did better than every model \\(7% more accurate", s)))
+  expect_true(any(grepl("^The simple Optimal Baseline did better than every model \\(7% lower WIS", s)))
   expect_false(any(grepl("did better than every model", retrospective_plain_summary(summary_scores()))))
 })
 
@@ -112,4 +114,14 @@ test_that("a comparison leaves out the latest incomplete weeks of its data", {
   expect_equal(nrow(trimmed), 8)
   expect_identical(retrospective_drop_incomplete_tail(data_df, 0), data_df)
   expect_equal(nrow(retrospective_drop_incomplete_tail(data_df, 10)), 0)
+})
+
+test_that("the ensemble is shown as the combined forecast, keeping its stored name", {
+  expect_identical(display_model_name(c("Ensemble", "STArima")), c("Combined forecast (Ensemble)", "STArima"))
+  expect_identical(model_display_choices(c("Ensemble", "STArima")),
+                   c(`Combined forecast (Ensemble)` = "Ensemble", STArima = "STArima"))
+  scores <- tibble::tibble(model = c("Ensemble", "STArima"), mean_wis = 1, mean_relative_wis = c(0.8, 0.9),
+                           mean_log_wis = 1, mean_relative_log_wis = 1, coverage_50 = 0.5, coverage_95 = 0.9,
+                           n_forecast_targets = 10)
+  expect_identical(format_retrospective_score_summary(scores)$Model, c("Combined forecast (Ensemble)", "STArima"))
 })

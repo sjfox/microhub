@@ -1,0 +1,4 @@
+field,value
+scoring_reference,Regular Baseline (default)
+ensemble_models,Copycat (recent_weeks_touse=12; resp_week_range=2; share_groups=true; level_matching=false);INFLAenza (forecast_uncertainty=default; use_offset=false; seasonal=shared; interaction=exchangeable);STArima (fourier_k=3);flexGBQR (fit_method=fast; model_type=global; num_bags=10; nrounds=20; num_leaves=11);STArima K1 (custom name)
+ensemble_method,median

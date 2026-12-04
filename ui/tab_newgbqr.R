@@ -11,42 +11,7 @@ nav_panel(
           "Run flexGBQR"
         )
       ),
-      control_section(
-        "Model Settings",
-        radioButtons(
-          "newgbqr_fit_method",
-          label = "Fitting speed",
-          choices = c(
-            "Quick (recommended)" = "fast",
-            "Thorough (one model per quantile, about 6 times slower)" = "full"
-          ),
-          selected = "fast"
-        ),
-        helpText("Quick fits one central model and builds the forecast range from its past errors. In backtests on three datasets it was as accurate as Thorough or better.")
-      ),
-      tags$details(
-        tags$summary("Advanced model settings"),
-        radioButtons(
-          "newgbqr_model_type",
-          label = tagList(
-            "Learn from",
-            modal_info_link("modal_newgbqr_model_type")
-          ),
-          choices = c(
-            "All groups together (recommended)" = "global",
-            "Each group separately" = "individual"
-          ),
-          selected = "global"
-        ),
-        numericInput(
-          "newgbqr_num_bags",
-          label = "Number of resampled model fits (bags)",
-          value = 50,
-          min = 10,
-          max = 100,
-          step = 1
-        )
-      )
+      control_section("Model Settings", uiOutput("research_config_ui_newgbqr"))
     ),
     plot_output = plotOutput("newgbqr_plots", height = "600px"),
     download_button = downloadButton(

@@ -259,3 +259,21 @@ summary:focus-visible { outline: 3px solid #477bad; outline-offset: 4px; }
 .btn.btn-outline-primary {
   border-color: #002454 !important;
 }
+
+/* Shared model configuration tables (server/model_configs.R) */
+.model-config-table { margin-bottom: 0.5rem; font-size: 0.9rem; }
+.model-config-table td { vertical-align: top; padding: 0.35rem 0.25rem; }
+.model-config-table .model-config-tick { width: 1.6rem; padding-top: 0.45rem; }
+.model-config-table .model-config-tick input { width: 1rem; height: 1rem; cursor: pointer; }
+.model-config-name { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.model-config-summary { color: #5a5f66; font-size: 0.8rem; line-height: 1.3; }
+.model-config-other { font-style: italic; }
+.model-config-off .model-config-name { color: #6c757d; font-weight: 400; }
+.model-config-actions { white-space: nowrap; text-align: right; width: 1%; }
+.model-config-actions .btn-link { padding: 0.1rem 0.3rem; color: #002454; }
+.model-config-actions .btn-link:disabled { color: #adb5bd; }
+.model-config-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.75rem; }
+.model-config-help { color: #5a5f66; font-size: 0.8rem; margin-top: -0.5rem; margin-bottom: 0.75rem; }
+.model-config-advanced { margin-bottom: 0.75rem; }
+.model-config-advanced > summary { margin-bottom: 0.5rem; }
+.comparison-use-best { border-top: 1px solid #dee2e6; margin-top: 0.75rem; padding-top: 0.75rem; }

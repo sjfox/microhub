@@ -46,169 +46,16 @@ retrospective_error_message <- function(e) {
   paste0(msg, "\n(raised in: ", paste0(calls, "()", collapse = " > "), ")")
 }
 
+# Derived from model_catalog() (R/model_configs.R), the single definition of
+# every model's settings. The INLA population default follows the data here
+# for saved comparisons and older callers; shared model configurations always
+# validate with has_population = TRUE (see model_config_params()).
 retrospective_parameter_specs <- function(has_population = FALSE) {
-  list(
-    baseline_regular = list(),
-    baseline_seasonal = list(
-      follow_current_level = list(
-        label = "Follow the current level",
-        type = "logical",
-        default = FALSE
-      ),
-      recalibrate_uncertainty = list(
-        label = "Recalibrate uncertainty (only with Follow the current level)",
-        type = "logical",
-        default = FALSE
-      )
-    ),
-    baseline_opt = list(),
-    inla = list(
-      forecast_uncertainty = list(
-        label = "Forecast uncertainty",
-        type = "choice",
-        default = "default",
-        choices = c("default", "small", "tiny")
-      ),
-      use_offset = list(
-        label = "Use population offset",
-        type = "logical",
-        default = isTRUE(has_population)
-      ),
-      # "besagproper" additionally needs a neighbor graph, uploaded on the
-      # Retrospective tab itself (not the Data tab -- this tab has its own
-      # dataset and validates the graph against ITS target groups). Without a
-      # usable one the fit falls back to "exchangeable" and warns.
-      #
-      # The graph is captured once per run by retrospective_model_runners(),
-      # not carried in params, so configs in the same run cannot use DIFFERENT
-      # graphs. "With vs without" is expressed by this setting instead: a
-      # config on "exchangeable" ignores the graph, one on "besagproper" uses
-      # it, and both can sit in one run.
-      seasonal = list(
-        label = "Seasonality",
-        type = "choice",
-        default = "shared",
-        choices = c("shared", "season_group", "target_group")
-      ),
-      interaction = list(
-        label = "Group structure",
-        type = "choice",
-        default = "exchangeable",
-        choices = c(
-          "exchangeable", "iid", "none",
-          "exchangeable_main", "iid_main",
-          "besagproper"
-        )
-      )
-    ),
-    calcopycat = list(
-      recent_weeks_touse = list(
-        label = "Weeks to use",
-        type = "numeric",
-        default = 12L,
-        min = 3L,
-        max = 50L,
-        step = 1L
-      ),
-      resp_week_range = list(
-        label = "Response week range",
-        type = "numeric",
-        default = 2L,
-        min = 0L,
-        max = 10L,
-        step = 1L
-      ),
-      share_groups = list(
-        label = "Share target groups",
-        type = "logical",
-        default = TRUE
-      ),
-      level_matching = list(
-        label = "Also match on season size",
-        type = "logical",
-        default = FALSE
-      )
-    ),
-    newgbqr = list(
-      fit_method = list(
-        label = "Fitting speed",
-        type = "choice",
-        default = "fast",
-        choices = c("fast", "full")
-      ),
-      model_type = list(
-        label = "Model type",
-        type = "choice",
-        default = "global",
-        choices = c("global", "individual")
-      ),
-      num_bags = list(
-        label = "Bags",
-        type = "numeric",
-        default = 50L,
-        min = 10L,
-        max = 100L,
-        step = 1L
-      ),
-      nrounds = list(
-        label = "Boosting rounds",
-        type = "numeric",
-        default = 100L,
-        min = 10L,
-        max = 300L,
-        step = 10L
-      ),
-      num_leaves = list(
-        label = "Max leaves per tree",
-        type = "numeric",
-        default = 11L,
-        min = 3L,
-        max = 63L,
-        step = 2L
-      )
-    ),
-    pargbqr = list(
-      model_type = list(
-        label = "Model type",
-        type = "choice",
-        default = "global",
-        choices = c("global", "individual")
-      ),
-      num_bags = list(
-        label = "Bags",
-        type = "numeric",
-        default = 50L,
-        min = 10L,
-        max = 100L,
-        step = 1L
-      ),
-      nrounds = list(
-        label = "Boosting rounds",
-        type = "numeric",
-        default = 100L,
-        min = 10L,
-        max = 300L,
-        step = 10L
-      ),
-      num_leaves = list(
-        label = "Max leaves per tree",
-        type = "numeric",
-        default = 11L,
-        min = 3L,
-        max = 63L,
-        step = 2L
-      )
-    ),
-    starima = list(
-      fourier_k = list(
-        label = "Seasonal shape: Fourier terms (K)",
-        type = "choice",
-        default = "3",
-        choices = c("1", "2", "3", "4", "5", "6", "auto")
-      )
-    ),
-    fourcat = list()
-  )
+  specs <- purrr::map(model_catalog(), function(model) {
+    purrr::map(model$params, function(spec) spec[intersect(names(spec), c("label", "type", "default", "choices", "min", "max", "step"))])
+  })
+  specs$inla$use_offset$default <- isTRUE(has_population)
+  specs
 }
 
 retrospective_default_settings <- function(has_population = FALSE) {
@@ -993,10 +840,10 @@ load_retrospective_run <- function(source_dir) {
   analysis_metadata <- read_retrospective_metadata_file(
     file.path(source_dir, "retrospective_analysis_metadata.csv")
   )
-  ensemble_models <- {
-    raw <- retrospective_null_coalesce(analysis_metadata$ensemble_models, NA_character_)
-    if (is.na(raw) || !nzchar(raw)) character() else strsplit(raw, ";", fixed = TRUE)[[1]]
-  }
+  ensemble_models <- retrospective_split_member_labels(
+    retrospective_null_coalesce(analysis_metadata$ensemble_models, NA_character_),
+    known = c(run_configs$run_label, retrospective_null_coalesce(analysis_metadata$scoring_reference, character()))
+  )
   ensemble_method <- retrospective_null_coalesce(analysis_metadata$ensemble_method, "median")
 
   # A missing file (e.g. no failures at all -- retrospective_failures.csv is
@@ -1706,8 +1553,8 @@ plot_retrospective_forecast_date_scores <- function(score_tbl,
     ggplot2::geom_point(size = 2.8, alpha = 0.95) +
     ggplot2::scale_color_manual(values = model_colors) +
     ggplot2::labs(
-      title = "Retrospective performance by forecast date",
-      x = "Forecast date",
+      title = "Retrospective performance by forecast week",
+      x = "Forecast week (week ending)",
       y = metric$label,
       color = "Model"
     ) +
@@ -2337,149 +2184,28 @@ summarize_retrospective_scores_pooled_across_groups <- function(score_rows, refe
 # `params`, because params is serialised into run ids and run labels
 # (retrospective_make_run_id()) and an edge-list data frame has no sensible
 # string form. What belongs in params is the *choice* of structure.
+# Every runner fits through fit_model_config() (R/model_configs.R), the same
+# function weekly forecasts use, so a configuration means the same fit in
+# both places. `settings` supplies defaults for settings a configuration
+# leaves out.
 retrospective_model_runners <- function(settings, data_type = "count", neighbor_graph = NULL,
                                         season_groups = NULL) {
-  list(
-    baseline_regular = list(
-      label = "Regular Baseline",
+  model_ids <- c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla", "calcopycat",
+                 "newgbqr", "pargbqr", "fourcat", "starima")
+  stats::setNames(lapply(model_ids, function(model_id) {
+    force(model_id)
+    list(
+      label = model_plain_label(model_id),
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        fit_process_baseline_flat(
-          df = train_data,
-          weeks_ahead = horizon,
-          quantiles_needed = quantiles_needed,
-          data_type = data_type
-        )
-      }
-    ),
-    baseline_seasonal = list(
-      label = "Seasonal Baseline",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(
-          retrospective_null_coalesce(settings$baseline_seasonal, list()), params
-        )
-        fit_process_baseline_seasonal(
-          clean_data = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          seasonality = seasonality,
-          data_type = data_type,
-          anchor = isTRUE(params$follow_current_level),
-          recalibrate = isTRUE(params$recalibrate_uncertainty)
-        )
-      }
-    ),
-    baseline_opt = list(
-      label = "Optimal Baseline",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        fit_process_baseline_flat(
-          df = train_data,
-          weeks_ahead = horizon,
-          quantiles_needed = quantiles_needed,
-          window_size = 8,
-          data_type = data_type
-        )
-      }
-    ),
-    inla = list(
-      label = "INFLAenza",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$inla, params)
-        fit_process_inla(
-          df = train_data,
-          weeks_ahead = horizon,
-          quantiles_needed = quantiles_needed,
-          forecast_uncertainty = params$forecast_uncertainty,
-          use_offset = params$use_offset,
-          interaction = params$interaction,
-          neighbor_graph = neighbor_graph,
-          seasonal = params$seasonal,
-          season_groups = season_groups,
-          data_type = data_type
-        )
-      }
-    ),
-    calcopycat = list(
-      label = "Copycat",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$calcopycat, params)
-        fit_process_calcopycat(
-          df = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          recent_weeks_touse = params$recent_weeks_touse,
-          resp_week_range = params$resp_week_range,
-          share_groups = params$share_groups,
-          level_matching = isTRUE(params$level_matching),
-          seasonality = seasonality,
-          data_type = data_type
-        )
-      }
-    ),
-    newgbqr = list(
-      label = "flexGBQR",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$newgbqr, params)
-        fit_process_flexgbqr(
-          clean_data = train_data,
-          fit_method = retrospective_null_coalesce(params$fit_method, "fast"),
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          num_bags = params$num_bags,
-          bag_frac_samples = 0.7,
-          nrounds = params$nrounds,
-          num_leaves = params$num_leaves,
-          seasonality = seasonality,
-          model_type = params$model_type,
-          data_type = data_type
-        )
-      }
-    ),
-    pargbqr = list(
-      label = "parGBQR",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$pargbqr, params)
-        fit_process_pargbqr(
-          clean_data = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          num_bags = params$num_bags,
-          bag_frac_samples = 0.7,
-          nrounds = params$nrounds,
-          num_leaves = params$num_leaves,
-          seasonality = seasonality,
-          model_type = params$model_type,
-          data_type = data_type
-        )
-      }
-    ),
-    fourcat = list(
-      label = "FourCAT",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        fit_process_fourcat(
-          clean_data = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          zone = seasonality,
-          data_type = data_type
-        )
-      }
-    ),
-    starima = list(
-      label = "STArima",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$starima, params)
-        fit_process_starima(
-          clean_data = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          fourier_k = params$fourier_k,
-          origin_date = max(as.Date(train_data$date), na.rm = TRUE) + 7L,
-          lambda_data = NULL,
-          data_type = data_type
-        )
+        params <- utils::modifyList(retrospective_null_coalesce(settings[[model_id]], list()),
+                                    retrospective_null_coalesce(params, list()))
+        fit_model_config(model_id, params, train_data = train_data, horizon = horizon,
+                         quantiles_needed = quantiles_needed, seasonality = seasonality,
+                         data_type = data_type, neighbor_graph = neighbor_graph,
+                         season_groups = season_groups)
       }
     )
-  )
+  }), model_ids)
 }
 
 write_retrospective_zip <- function(output_dir) {
@@ -2568,7 +2294,7 @@ run_retrospective_forecasts_single <- function(data,
   if (length(excluded_seasons) > 0 && length(reference_dates) > 0) {
     in_excluded <- retrospective_reference_season(reference_dates, seasonality) %in% excluded_seasons
     if (all(in_excluded)) {
-      stop("Every selected forecast date falls in a season left out of training.", call. = FALSE)
+      stop("Every selected forecast week falls in a season left out of training.", call. = FALSE)
     }
     reference_dates <- reference_dates[!in_excluded]
   }
@@ -3850,13 +3576,15 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
   if (nrow(scores) == 0) return(character())
 
   pct <- function(x) paste0(round(100 * x), "%")
-  versus <- function(rel) {
+  # "10% lower WIS than the Regular Baseline"; with verb = TRUE the phrase
+  # also reads after a subject ("had 10% lower WIS ...", "was about as ...").
+  versus <- function(rel, verb = FALSE) {
     change <- 1 - rel
-    if (abs(change) < 0.02) return(paste0("about as accurate as the ", reference_model))
-    paste0(pct(abs(change)), if (change > 0) " more" else " less", " accurate than the ", reference_model)
+    if (abs(change) < 0.02) return(paste0(if (verb) "was " else "", "about as accurate as the ", reference_model))
+    paste0(if (verb) "had " else "", pct(abs(change)), if (change > 0) " lower" else " higher", " WIS than the ", reference_model)
   }
   period <- if (is.finite(n_dates) && n_dates > 0) {
-    paste0("Over ", n_dates, " past forecast date", if (n_dates == 1) "" else "s", ", ")
+    paste0("Over ", n_dates, " past forecast week", if (n_dates == 1) "" else "s", ", ")
   } else {
     ""
   }
@@ -3870,7 +3598,7 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
   focus <- NULL
 
   if (nrow(ensemble) == 1) {
-    sentences <- c(sentences, paste0(cap(paste0(period, "the combined forecast was ", versus(ensemble$mean_relative_wis))), "."))
+    sentences <- c(sentences, paste0(cap(paste0(period, "the combined forecast ", versus(ensemble$mean_relative_wis, verb = TRUE))), "."))
     focus <- list(name = "The combined forecast's", row = ensemble)
     if (nrow(singles) > 0) {
       best <- singles[1, ]
@@ -3917,6 +3645,10 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
   if (dplyr::n_distinct(score_tbl$n_forecast_targets) > 1) {
     sentences <- c(sentences, "Some models were scored on fewer forecasts than others, so compare them with care.")
   }
+  if (is.finite(n_dates) && n_dates > 0 && n_dates < 10) {
+    sentences <- c(sentences, paste0("With only ", n_dates, " forecast week", if (n_dates == 1) "" else "s",
+      ", small differences are not reliable; compare over a longer period before changing settings."))
+  }
   sentences
 }
 
@@ -3932,4 +3664,47 @@ retrospective_drop_incomplete_tail <- function(data, n_weeks = 0L) {
   if (length(dates) <= n_weeks) return(data[0, , drop = FALSE])
   last_kept <- dates[length(dates) - n_weeks]
   data[as.Date(data$date) <= last_kept, , drop = FALSE]
+}
+
+# Ensemble members are saved as one ";"-separated string, but names from older
+# versions contain ";" ("Copycat (recent_weeks_touse=12; resp_week_range=2;
+# ...)"). When a plain split gives pieces that are not known names, match whole
+# known names instead, in the order they appear.
+retrospective_split_member_labels <- function(raw, known = character()) {
+  if (length(raw) != 1 || is.na(raw) || !nzchar(raw)) return(character())
+  pieces <- strsplit(raw, ";", fixed = TRUE)[[1]]
+  known <- unique(known[!is.na(known) & nzchar(known)])
+  if (length(known) == 0 || all(pieces %in% known)) return(pieces)
+  padded <- paste0(";", raw, ";")
+  at <- vapply(known, function(k) regexpr(paste0(";", k, ";"), padded, fixed = TRUE)[[1]], integer(1))
+  known[at > 0][order(at[at > 0])]
+}
+
+# Renames runs throughout a comparison result (forecasts, scores, run configs,
+# successes, failures, ensemble members, scoring reference). `old_to_new` is a
+# named character vector: names are current labels, values the new ones.
+relabel_retrospective_result <- function(result, old_to_new) {
+  if (is.null(result) || length(old_to_new) == 0) return(result)
+  swap <- function(x) {
+    if (is.null(x)) return(x)
+    out <- as.character(x)
+    hit <- !is.na(out) & out %in% names(old_to_new)
+    out[hit] <- unname(old_to_new[out[hit]])
+    if (!is.null(names(x))) names(out) <- names(x)
+    out
+  }
+  for (nm in c("forecasts", "successes", "failures")) {
+    if (is.data.frame(result[[nm]]) && "model" %in% names(result[[nm]])) result[[nm]]$model <- swap(result[[nm]]$model)
+  }
+  for (nm in names(result$scores)) {
+    if (is.data.frame(result$scores[[nm]]) && "model" %in% names(result$scores[[nm]])) {
+      result$scores[[nm]]$model <- swap(result$scores[[nm]]$model)
+    }
+  }
+  if (is.data.frame(result$run_configs) && "run_label" %in% names(result$run_configs)) {
+    result$run_configs$run_label <- swap(result$run_configs$run_label)
+  }
+  result$ensemble_models <- swap(result$ensemble_models)
+  result$scoring_reference <- swap(result$scoring_reference)
+  result
 }

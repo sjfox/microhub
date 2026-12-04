@@ -50,6 +50,17 @@ observeEvent(input$outside_model_file, {
   if (!is.null(result$data)) {
     model_name <- unique(result$data$model)[1]
 
+    # An outside model must not share a name with one of MicroHub's own
+    # configurations or the ensemble: results, members and exports are keyed
+    # by name.
+    if (tolower(model_name) %in% tolower(c(model_configs()$label, "Ensemble"))) {
+      rv$last_outside_model_validation <- list(
+        errors = list(name = paste0("\"", model_name, "\" is already the name of a MicroHub model configuration. ",
+                                    "Rename the model in your file's model column and upload it again.")),
+        warnings = list(), data = NULL)
+      return()
+    }
+
     if (model_name %in% names(rv$outside_models)) {
       rv$last_outside_model_validation$replaced <- TRUE
     }
@@ -77,7 +88,7 @@ output$outside_model_validation_ui <- renderUI({
       paste0("Updated \u201c", model_name, "\u201d with ", n_rows, " new rows.")
     } else {
       paste0(n_rows, " rows loaded. Select \u201c", model_name,
-             "\u201d in the model dropdown above to include it in the ensemble.")
+             "\u201d under Models in the combined forecast above to include it.")
     }
     panels[[1]] <- div(
       style = "background:#d4edda; border:1px solid #c3e6cb; border-radius:4px; padding:10px; margin-top:8px;",
@@ -171,9 +182,12 @@ observe({
     pull(model)
 
   if (length(model_choices) >= 2) {
-    current_selection    <- isolate(input$ensemble_models)
-    non_baseline_choices <- model_choices[!grepl("Baseline", model_choices, ignore.case = TRUE)]
-    new_selection <- if (is.null(rv$ensemble_members)) non_baseline_choices else intersect(current_selection, model_choices)
+    # Show the members the combined forecast on screen was actually built
+    # from (the live input may not yet reflect the latest Generate run);
+    # otherwise the default, one configuration per model.
+    members <- isolate(rv$ensemble_members)
+    new_selection <- if (is.null(members)) default_ensemble_members(model_choices, isolate(model_configs())) else
+      intersect(members, model_choices)
     updateSelectizeInput(session, "ensemble_models",
                          choices  = model_choices,
                          selected = new_selection,
@@ -203,7 +217,7 @@ run_and_render_ensemble <- function(members, method) {
   req(forecasts_current())
   ensemble_results <- NULL
 
-  withProgress(message = "Ensemble", value = 0, {
+  withProgress(message = "Combined forecast", value = 0, {
     incProgress(0.1, detail = "Processing...")
 
     ensemble_results <- build_ensemble(

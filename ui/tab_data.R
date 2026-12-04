@@ -1,8 +1,8 @@
 nav_panel(
   title = "1. Data & run", value = "setup",
-  tags$p(class = "workflow-intro", "Upload weekly data, review the settings, then generate your forecast. Model tuning is available in Research."),
+  tags$p(class = "workflow-intro", "Upload weekly data, review the settings and models, then generate your forecast."),
   layout_columns(
-    col_widths = c(3, 9),
+    col_widths = c(4, 8),
     card(
       strong("Upload Data"),
       fileInput(
@@ -113,13 +113,16 @@ nav_panel(
       ),
       tags$hr(),
       uiOutput("forecast_setup_summary_ui"),
-      tags$details(
-        tags$summary("Customize models"),
-        helpText("All selected models use the settings shown in Research. The combined forecast is built automatically when at least two non-baseline models succeed."),
-        checkboxGroupInput("run_all_models", NULL,
-          choices = run_all_model_choices[!run_all_model_choices %in% c("fourcat", "ensemble")],
-          selected = setdiff(run_all_default_model_choices, "ensemble"))
+      strong("Models"),
+      helpText("Tick the model configurations to forecast with. A combined forecast is built automatically when at least two non-baseline configurations succeed. Settings are shared with Compare past performance: use the pencil to change settings, or the copy button to add a variant to test."),
+      uiOutput("forecast_model_configs_ui"),
+      tags$details(tags$summary("Save, load or reset model settings"),
+        helpText("Saves the model configurations and their ticks only, to reuse later or share with colleagues. Data, dates and Advanced settings are not included."),
+        downloadButton("download_model_settings", "Save settings (.json)", class = "btn-sm btn-outline-secondary"),
+        fileInput("upload_model_settings", "Load settings", accept = ".json"),
+        actionButton("reset_model_configs", "Reset to recommended settings", class = "btn-sm btn-outline-secondary")
       ),
+      tags$hr(),
       tags$details(tags$summary("Advanced settings"),
       # Choices are filled in from the uploaded data (server/workflow.R).
       checkboxGroupInput(

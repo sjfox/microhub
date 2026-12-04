@@ -19,7 +19,7 @@ tryCatch({
   spec$args$progress_callback <- function(reference_date_index, total_reference_dates, reference_date,
                                          group = NULL, group_index = NULL, total_groups = NULL) {
     write_job_file(paste0(if (!is.null(group)) paste0(group, ": ") else "",
-      "Forecast date ", reference_date_index, " of ", total_reference_dates,
+      "Forecast week ", reference_date_index, " of ", total_reference_dates,
       " (", reference_date, ")"), "progress.rds")
   }
   result <- do.call(if (spec$incremental) add_retrospective_run_configs else run_retrospective_forecasts, spec$args)

@@ -190,77 +190,8 @@ output$download_neighbor_graph_template <- downloadHandler(
   }
 )
 
-# The spatial structure is only offered once a graph is actually loaded.
-# Without this the option is selectable with no graph, and the fit silently
-# falls back -- in a retrospective run that produces rows labelled
-# "besagproper" that were fit as "exchangeable".
-INLA_INTERACTION_BASE_CHOICES <- c(
-  "Exchangeable (default)" = "exchangeable",
-  "Independent (iid)" = "iid",
-  "None (shared trend)" = "none",
-  # The "+ main trend" variants add a separate main temporal effect. They need
-  # no graph, and exist so a spatial fit can be compared against a non-spatial
-  # one that has the same main term -- see INLA_INTERACTION_CHOICES in R/inla.R.
-  "Exchangeable + main trend" = "exchangeable_main",
-  "Independent + main trend" = "iid_main"
-)
-
-observe({
-  has_graph <- !is.null(rv$neighbor_graph) && nrow(rv$neighbor_graph) > 0
-
-  choices <- INLA_INTERACTION_BASE_CHOICES
-  if (has_graph) {
-    choices <- c(choices, "Spatial (neighbor graph)" = "besagproper")
-  }
-
-  # Uploading a neighbor graph IS the opt-in: select the spatial structure
-  # rather than merely offering it. This matches how a population column
-  # auto-selects the offset above -- an optional upload that changes nothing
-  # visible reads as broken. The user can still pick any other structure
-  # afterwards; this observer only re-fires when the graph itself changes, so a
-  # deliberate choice is not overwritten.
-  current <- isolate(input$inla_interaction)
-  selected <- if (has_graph) {
-    "besagproper"
-  } else if (!is.null(current) && current %in% choices) {
-    current
-  } else {
-    "exchangeable"
-  }
-
-  updateSelectizeInput(
-    session,
-    "inla_interaction",
-    choices = choices,
-    selected = selected
-  )
-})
-
-INLA_SEASONAL_BASE_CHOICES <- c(
-  "Shared across all groups (default)" = "shared",
-  "One curve per target group" = "target_group"
-)
-
-observe({
-  has_groups <- !is.null(rv$season_groups) && nrow(rv$season_groups) > 0
-
-  choices <- INLA_SEASONAL_BASE_CHOICES
-  if (has_groups) {
-    choices <- c(choices, "One curve per seasonal group" = "season_group")
-  }
-
-  # Same reasoning as the neighbor graph above: the upload is the opt-in.
-  current <- isolate(input$inla_seasonal)
-  selected <- if (has_groups) {
-    "season_group"
-  } else if (!is.null(current) && current %in% choices) {
-    current
-  } else {
-    "shared"
-  }
-
-  updateSelectizeInput(session, "inla_seasonal", choices = choices, selected = selected)
-})
+# Loading a neighbor graph or seasonal groups file offers to switch the
+# INFLAenza configurations to use it (server/model_configs.R).
 
 observeEvent(input$neighbor_graph_file, {
   req(input$neighbor_graph_file)
@@ -686,7 +617,7 @@ output$active_dataset_ui <- renderUI({
         style = "padding:8px 12px; margin-bottom:8px;",
         tags$strong("Example data (workshop Exercise 1): "),
         "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
-        "February 2022 to the week ending 3 Jan 2026, with state populations. ",
+        "September 2023 to the week ending 3 Jan 2026, with state populations. ",
         "The forecast date is set to 7 Jan 2026, so the forecast starts with the week ending 10 Jan 2026. ",
         "The US influenza season usually runs October\u2013April (Zone A), so the country below is set to the United States. ",
         "With your own data, choose your own country."
@@ -733,20 +664,6 @@ observe({
     enable("run_starima")
     enable("run_all_default_models")
 
-    # For INLA, also enable and update population button if col exists
-    suppressWarnings({
-      # Population offset only makes sense for raw counts -- a value that's
-      # already a proportion shouldn't also be divided/multiplied by a
-      # population, so keep the offset control off in that mode regardless
-      # of whether a population column was uploaded.
-      if (!is.null(rv$raw_data$population) && identical(data_type(), "count")) {
-        enable("use_population_column")
-        updateRadioButtons(session, "use_population_column", selected = "Yes")
-      } else {
-        disable("use_population_column")
-        updateRadioButtons(session, "use_population_column", selected = "No")
-      }
-    })
   } else {
     disable("run_baseline_regular")
     disable("run_baseline_opt")
@@ -757,7 +674,5 @@ observe({
     disable("run_newgbqr")
     disable("run_starima")
     disable("run_all_default_models")
-    disable("use_population_column")
-    updateRadioButtons(session, "use_population_column", selected = "No")
   }
 })

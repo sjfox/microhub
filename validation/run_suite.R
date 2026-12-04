@@ -175,7 +175,7 @@ load_app_code <- function(root) {
               "CalCopycat.R", "newGBQR_main_fxns.R", "newGBQR_helper_fxns.R", "parGBQR.R",
               "plot.R", "utils.R", "data_utils.R", "validate_neighbor_graph.R",
               "validate_season_groups.R", "FourCAT.R", "ensemble.R", "forecast_checks.R",
-              "retrospective.R")) {
+              "retrospective.R", "model_configs.R")) {
     source(file.path("R", f), local = globalenv())
   }
   # FourCAT looks for its checkpoints relative to the app folder.

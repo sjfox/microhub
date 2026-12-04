@@ -515,8 +515,20 @@ process_uploaded_data <- function(file_info) {
     upload_country <- country_from_upload_filename(
       filename = file_info$name,
       epizone_data = epizone_data,
-      default = "Paraguay"
+      default = NA_character_
     )
+    if (is.na(upload_country)) {
+      upload_country <- "Paraguay"
+      showNotification(
+        paste(
+          "The file name doesn't include a country, so the seasonal pattern is set to Paraguay.",
+          "Please choose your country under \"Country / seasonal pattern\":",
+          "it tells the models when your respiratory season usually happens."
+        ),
+        type = "warning",
+        duration = NULL
+      )
+    }
 
     updateSelectizeInput(
       session,
@@ -716,7 +728,6 @@ observe({
     enable("run_baseline_opt")
     enable("run_baseline_seasonal")
     enable("run_inla")
-    enable("run_copycat")
     enable("run_calcopycat")
     enable("run_fourcat")
     enable("run_newgbqr")
@@ -742,7 +753,6 @@ observe({
     disable("run_baseline_opt")
     disable("run_baseline_seasonal")
     disable("run_inla")
-    disable("run_copycat")
     disable("run_calcopycat")
     disable("run_fourcat")
     disable("run_newgbqr")

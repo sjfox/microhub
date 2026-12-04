@@ -158,6 +158,61 @@ align_group_end_dates <- function(df, max_lag_weeks = 4L) {
   df |> dplyr::filter(as.Date(date) <= common_end)
 }
 
+## A model can return missing or infinite values for a group whose series is
+## too short or all zeros. Drop those groups (all of their rows) instead of
+## letting them break plots, ensembles and scoring; report which were dropped.
+drop_invalid_forecast_groups <- function(forecast_df) {
+  # Groups a model skipped on purpose (see fit_groups_safely()) come back as an
+  # attribute, so they are reported alongside groups with invalid values.
+  skipped <- skipped_groups(forecast_df)
+  if (is.null(forecast_df) || nrow(forecast_df) == 0) {
+    return(list(data = forecast_df, dropped = names(skipped), reasons = skipped))
+  }
+  bad <- unique(as.character(forecast_df$target_group[!is.finite(as.numeric(forecast_df$value))]))
+  bad <- setdiff(bad, names(skipped))
+  reasons <- c(skipped, stats::setNames(rep("missing or infinite values", length(bad)), bad))
+  if (length(reasons) == 0) {
+    return(list(data = forecast_df, dropped = character(), reasons = character()))
+  }
+  data <- forecast_df[!as.character(forecast_df$target_group) %in% bad, , drop = FALSE]
+  attr(data, "skipped_groups") <- NULL
+  list(data = data, dropped = names(reasons), reasons = reasons)
+}
+
+# Groups a model left out, as a named character vector (group = reason).
+skipped_groups <- function(forecast_df) {
+  out <- attr(forecast_df, "skipped_groups", exact = TRUE)
+  if (is.null(out)) character() else out
+}
+
+# One line per left-out group, e.g. "MA (fewer than 2 weeks of data)".
+describe_skipped_groups <- function(reasons) {
+  if (length(reasons) == 0) return("")
+  paste0(names(reasons), " (", unname(reasons), ")", collapse = "; ")
+}
+
+# Fit each group on its own so that one group the model can't handle (too
+# short, all zeros, no analogs) is left out instead of stopping the forecast
+# for every group. `fit_one(group_name)` returns that group's forecast rows.
+# Skipped groups and their reasons are attached as attr(, "skipped_groups");
+# if every group fails, the first group's error is raised as before.
+fit_groups_safely <- function(groups, fit_one) {
+  reasons <- character()
+  results <- vector("list", length(groups))
+  first_error <- NULL
+  for (i in seq_along(groups)) {
+    results[[i]] <- tryCatch(fit_one(groups[[i]]), error = function(e) {
+      if (is.null(first_error)) first_error <<- e
+      reasons[[as.character(groups[[i]])]] <<- conditionMessage(e)
+      NULL
+    })
+  }
+  if (length(groups) > 0 && length(reasons) == length(groups)) stop(first_error)
+  out <- dplyr::bind_rows(results)
+  if (length(reasons) > 0) attr(out, "skipped_groups") <- reasons
+  out
+}
+
 get_fcast_data <- function(df,
                            forecast_date,
                            data_to_drop,
@@ -551,6 +606,17 @@ format_forecasts <- function(forecast_df,
 
   ## Optional safeguard: cap implausibly fast growth (R/forecast_checks.R).
   ## data_df is the training data the model saw, so its last week anchors k.
+  checked <- drop_invalid_forecast_groups(forecast_df)
+  if (length(checked$dropped) > 0) {
+    warning(
+      model_name, " could not produce a valid forecast for: ",
+      describe_skipped_groups(checked$reasons),
+      ". These groups are left out.",
+      call. = FALSE
+    )
+  }
+  forecast_df <- checked$data
+
   if (isTRUE(growth_cap)) {
     forecast_df <- apply_growth_cap(forecast_df, data_df, data_type)
   }

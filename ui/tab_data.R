@@ -120,7 +120,7 @@ nav_panel(
         tags$summary("Customize models"),
         helpText("All selected models use the settings shown in Research. The combined forecast is built automatically when at least two non-baseline models succeed."),
         checkboxGroupInput("run_all_models", NULL,
-          choices = run_all_model_choices[!run_all_model_choices %in% c("copycat", "fourcat", "ensemble")],
+          choices = run_all_model_choices[!run_all_model_choices %in% c("fourcat", "ensemble")],
           selected = setdiff(run_all_default_model_choices, "ensemble"))
       ),
       tags$details(tags$summary("Advanced settings"),

@@ -140,7 +140,6 @@ combined_results <- reactive({
     rv$baseline_seasonal,
     rv$baseline_opt,
     rv$inla,
-    rv$copycat,
     rv$calcopycat,
     rv$fourcat,
     rv$newgbqr,
@@ -228,11 +227,6 @@ available_model_plot_results <- reactive({
       name = "Copycat",
       forecast_df = rv$calcopycat,
       caption = "Forecast with the Copycat model."
-    ),
-    list(
-      name = "Spline Copycat",
-      forecast_df = rv$copycat,
-      caption = "Forecast with the Spline Copycat model (legacy)."
     ),
     list(
       name = "FourCAT",

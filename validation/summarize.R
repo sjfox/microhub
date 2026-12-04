@@ -42,8 +42,12 @@ read_job <- function(file, job_id) {
   if (is.null(x) || nrow(x) == 0) return(NULL)
   mutate(x, job_id = job_id)
 }
-forecasts <- map_dfr(jobs$job_id, ~ read_job("forecasts.rds", .x))
+# Spline Copycat (legacy) is no longer validated; older runs that include it
+# are summarised without it.
+retired_models <- c("Spline Copycat")
+forecasts <- map_dfr(jobs$job_id, ~ read_job("forecasts.rds", .x)) |> filter(!model %in% retired_models)
 failures <- map_dfr(jobs$job_id, ~ read_job("failures.rds", .x))
+if (nrow(failures) > 0) failures <- filter(failures, !model %in% retired_models)
 timing <- map_dfr(jobs$job_id, ~ read_job("timing.rds", .x))
 
 truth <- jobs |> distinct(job_id, data_file) |>
@@ -79,6 +83,15 @@ score_rows <- function(fc, truth, shift_weeks = 0L) {
     mutate(cov50 = observed >= q25 & observed <= q75,
            cov95 = observed >= q025 & observed <= q975)
 }
+
+# Invalid values (missing/infinite) are counted, then left out of scoring.
+invalid_values <- forecasts |>
+  group_by(job_id, model) |>
+  summarise(pct_invalid_values = mean(!is.finite(value)), .groups = "drop")
+forecasts <- forecasts |>
+  group_by(job_id, model, reference_date, target_group) |>
+  filter(all(is.finite(value))) |>
+  ungroup()
 
 cat("Scoring", nrow(forecasts), "forecast rows...\n")
 scores <- score_rows(forecasts, truth) |>
@@ -140,12 +153,14 @@ checks <- by_job |>
   select(job_id, source, disease, geography, model, rel_wis, cov50, cov95) |>
   left_join(completeness |> select(job_id, model, completeness), by = c("job_id", "model")) |>
   left_join(validity, by = c("job_id", "model")) |>
+  left_join(invalid_values, by = c("job_id", "model")) |>
   left_join(align, by = c("job_id", "model")) |>
   mutate(
     is_baseline = grepl("Baseline", model),
     runs = flag(completeness >= 0.95, completeness >= 0.8),
-    valid_output = flag(pct_not_monotone == 0 & pct_negative == 0 & pct_bad_quantile_count == 0,
-                        pct_not_monotone < 0.01),
+    valid_output = flag(pct_not_monotone == 0 & pct_negative == 0 & pct_bad_quantile_count == 0 &
+                          coalesce(pct_invalid_values, 0) == 0,
+                        pct_not_monotone < 0.01 & coalesce(pct_invalid_values, 0) < 0.01),
     dates_labelled = flag(pct_bad_dates == 0 & horizons_ok, FALSE),
     beats_baseline = ifelse(is_baseline, "n/a", flag(rel_wis <= 1, rel_wis <= 1.1)),
     coverage95 = flag(cov95 >= 0.80 & cov95 <= 0.99, cov95 >= 0.65),
@@ -156,9 +171,9 @@ ens_check <- by_job |>
   filter(!grepl("Baseline", model)) |>
   group_by(job_id) |>
   summarise(ensemble_rel_wis = rel_wis[model == "Ensemble"][1],
-            member_median_rel_wis = median(rel_wis[model != "Ensemble"]),
+            member_median_rel_wis = median(rel_wis[model != "Ensemble"], na.rm = TRUE),
             best_member = model[model != "Ensemble"][which.min(rel_wis[model != "Ensemble"])],
-            best_member_rel_wis = min(rel_wis[model != "Ensemble"]), .groups = "drop") |>
+            best_member_rel_wis = min(rel_wis[model != "Ensemble"], na.rm = TRUE), .groups = "drop") |>
   mutate(ensemble_ok = flag(ensemble_rel_wis < 1 & ensemble_rel_wis <= member_median_rel_wis,
                             ensemble_rel_wis <= 1.05)) |>
   left_join(jobs |> select(job_id, source, disease, geography), by = "job_id")
@@ -192,7 +207,7 @@ base64enc_file <- function(f) {
   jsonlite::base64_enc(raw)
 }
 
-model_order <- c("Ensemble", "INFLAenza", "Copycat", "flexGBQR", "STArima", "Spline Copycat (legacy)",
+model_order <- c("Ensemble", "INFLAenza", "Copycat", "flexGBQR", "STArima",
                  "FourCAT", "Seasonal Baseline", "Opt Baseline", "Regular Baseline")
 mo <- function(x) factor(x, levels = unique(c(model_order, sort(unique(x)))))
 
@@ -276,7 +291,7 @@ html <- paste0(
   "WHO forecasts drop the most recent week to mimic reporting delay.</p>",
   "<h2>1. Overall</h2>", html_table(overall_tbl),
   "<h2>2. Release checks (count of datasets per result)</h2>",
-  "<p class='note'>runs: forecasts produced for at least 95% of dates. valid_output: all quantiles present, increasing, non-negative. dates_labelled: every target week equals the reference date plus the horizon, and horizons 0-3 are all present. beats_baseline: relative WIS at most 1 (warn up to 1.1). coverage95: 0.80-0.99. coverage50: 0.35-0.65.</p>",
+  "<p class='note'>runs: forecasts produced for at least 95% of dates. valid_output: all quantiles present, finite, increasing, non-negative. dates_labelled: every target week equals the reference date plus the horizon, and horizons 0-3 are all present. beats_baseline: relative WIS at most 1 (warn up to 1.1). coverage95: 0.80-0.99. coverage50: 0.35-0.65.</p>",
   html_table(check_summary, 0),
   "<h3>Ensemble</h3><p class='note'>The ensemble should beat the baseline and do at least as well as the typical member.</p>",
   html_table(ens_check |> select(job_id, ensemble_rel_wis, member_median_rel_wis, best_member, best_member_rel_wis, ensemble_ok)),

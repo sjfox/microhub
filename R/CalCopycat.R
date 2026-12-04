@@ -403,9 +403,10 @@ fit_process_calcopycat <- function(df,
   }
 
   groups <- unique(history$target_group)
-  group_forecasts <- vector("list", length = length(groups))
 
-  for (curr_group in groups) {
+  ## Each group is forecast on its own; a group with no usable analogs is left
+  ## out (and reported) instead of stopping every other group's forecast.
+  final_forecasts <- fit_groups_safely(groups, function(curr_group) {
     curr_series <- history |>
       filter(target_group == curr_group) |>
       filter(date <= max(date[!is.na(value)]))
@@ -452,12 +453,14 @@ fit_process_calcopycat <- function(df,
         value
       )
 
-    group_forecasts[[match(curr_group, groups)]] <- cleaned_forecasts_quantiles |>
+    cleaned_forecasts_quantiles |>
       mutate(output_type_id = as.character(output_type_id))
-  }
+  })
 
-  final_forecasts <- bind_rows(group_forecasts) |>
+  skipped <- skipped_groups(final_forecasts)
+  final_forecasts <- final_forecasts |>
     arrange(target_group, horizon, output_type_id)
+  if (length(skipped) > 0) attr(final_forecasts, "skipped_groups") <- skipped
 
   return(final_forecasts)
 }

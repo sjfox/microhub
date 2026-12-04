@@ -30,7 +30,7 @@ test_that("parGBQR is offered only through flexGBQR's fitting speed", {
   expect_equal(unname(retrospective_model_choices["flexGBQR"]), "newgbqr")
   expect_equal(unname(retrospective_model_choices["Copycat"]), "calcopycat")
   expect_true("calcopycat" %in% unname(retrospective_default_model_choices))
-  expect_false("copycat" %in% unname(retrospective_default_model_choices))
+  expect_false("copycat" %in% unname(retrospective_model_choices))
 })
 
 test_that("retrospective formatter converts model horizons to hub horizons", {
@@ -284,7 +284,7 @@ test_that("retrospective runner supports multiple parameter configurations for o
 
   seen_params <- list()
   runners <- list(
-    copycat = list(
+    calcopycat = list(
       label = "Copycat",
       run = function(train_data, horizon, quantiles_needed, seasonality, params) {
         seen_params[[length(seen_params) + 1]] <<- params
@@ -300,12 +300,12 @@ test_that("retrospective runner supports multiple parameter configurations for o
   )
 
   run_configs <- tibble(
-    run_id = c("copycat_100", "copycat_10"),
-    model_id = c("copycat", "copycat"),
+    run_id = c("calcopycat_40", "calcopycat_10"),
+    model_id = c("calcopycat", "calcopycat"),
     model_label = c("Copycat", "Copycat"),
-    run_label = c("Copycat weeks 100", "Copycat weeks 10"),
+    run_label = c("Copycat weeks 40", "Copycat weeks 10"),
     params = list(
-      list(recent_weeks_touse = 100L, resp_week_range = 2L, share_groups = TRUE),
+      list(recent_weeks_touse = 40L, resp_week_range = 2L, share_groups = TRUE),
       list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE)
     )
   )
@@ -326,9 +326,9 @@ test_that("retrospective runner supports multiple parameter configurations for o
     runners = runners
   )
 
-  expect_equal(result$forecasts$model, c("Copycat weeks 100", "Copycat weeks 10"))
-  expect_equal(result$forecasts$value, c(100, 10))
-  expect_equal(vapply(seen_params, `[[`, integer(1), "recent_weeks_touse"), c(100L, 10L))
+  expect_equal(result$forecasts$model, c("Copycat weeks 40", "Copycat weeks 10"))
+  expect_equal(result$forecasts$value, c(40, 10))
+  expect_equal(vapply(seen_params, `[[`, integer(1), "recent_weeks_touse"), c(40L, 10L))
   expect_false("Ensemble" %in% result$forecasts$model)
   expect_true(file.exists(file.path(output_dir, "retrospective_run_configs.csv")))
 })
@@ -337,18 +337,10 @@ test_that("retrospective default settings exactly match model-specific tab param
   settings <- retrospective_default_settings(has_population = TRUE)
 
   expect_length(settings$baseline_regular, 0)
-  expect_length(settings$baseline_seasonal, 0)
+  expect_equal(names(settings$baseline_seasonal), c("follow_current_level", "recalibrate_uncertainty"))
   expect_length(settings$baseline_opt, 0)
   expect_equal(names(settings$inla), c("forecast_uncertainty", "use_offset", "seasonal", "interaction"))
-  expect_equal(names(settings$copycat), c(
-    "recent_weeks_touse",
-    "resp_week_range",
-    "share_groups",
-    "weight_exponent",
-    "add_poisson_noise",
-    "points_per_knot",
-    "max_matches"
-  ))
+  expect_null(settings$copycat)
   expect_equal(names(settings$calcopycat), c(
     "recent_weeks_touse",
     "resp_week_range",
@@ -378,7 +370,7 @@ test_that("retrospective validation rejects non-tab parameters", {
   )
   expect_error(
     retrospective_validate_model_params(
-      "copycat",
+      "calcopycat",
       list(nsamps = 100L)
     ),
     "Unknown parameter"
@@ -576,7 +568,7 @@ test_that("parameterized regular baseline is used as default scoring reference",
         runner_data(20)
       }
     ),
-    copycat = list(
+    calcopycat = list(
       label = "Copycat",
       run = function(train_data, horizon, quantiles_needed, seasonality, params) {
         runner_data(30)
@@ -585,13 +577,13 @@ test_that("parameterized regular baseline is used as default scoring reference",
   )
 
   run_configs <- tibble(
-    run_id = c("baseline_regular_default", "copycat_default"),
-    model_id = c("baseline_regular", "copycat"),
+    run_id = c("baseline_regular_default", "calcopycat_default"),
+    model_id = c("baseline_regular", "calcopycat"),
     model_label = c("Regular Baseline", "Copycat"),
     run_label = c("Regular Baseline", "Copycat default"),
     params = list(
       list(),
-      list(recent_weeks_touse = 100L, resp_week_range = 2L, share_groups = TRUE)
+      list(recent_weeks_touse = 40L, resp_week_range = 2L, share_groups = TRUE)
     )
   )
 
@@ -668,7 +660,7 @@ test_that("retrospective runner builds ensemble only from selected configuration
   }
 
   runners <- list(
-    copycat = list(
+    calcopycat = list(
       label = "Copycat",
       run = function(train_data, horizon, quantiles_needed, seasonality, params) {
         runner_data(params$recent_weeks_touse)
@@ -677,12 +669,12 @@ test_that("retrospective runner builds ensemble only from selected configuration
   )
 
   run_configs <- tibble(
-    run_id = c("copycat_100", "copycat_10", "copycat_50"),
-    model_id = rep("copycat", 3),
+    run_id = c("calcopycat_40", "calcopycat_10", "calcopycat_50"),
+    model_id = rep("calcopycat", 3),
     model_label = rep("Copycat", 3),
-    run_label = c("Copycat weeks 100", "Copycat weeks 10", "Copycat weeks 50"),
+    run_label = c("Copycat weeks 40", "Copycat weeks 10", "Copycat weeks 50"),
     params = list(
-      list(recent_weeks_touse = 100L, resp_week_range = 2L, share_groups = TRUE),
+      list(recent_weeks_touse = 40L, resp_week_range = 2L, share_groups = TRUE),
       list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE),
       list(recent_weeks_touse = 50L, resp_week_range = 2L, share_groups = TRUE)
     )
@@ -700,7 +692,7 @@ test_that("retrospective runner builds ensemble only from selected configuration
     quantiles_needed = c(0.5),
     output_dir = output_dir,
     run_configs = run_configs,
-    ensemble_models = c("Copycat weeks 100", "Copycat weeks 10"),
+    ensemble_models = c("Copycat weeks 40", "Copycat weeks 10"),
     auto_ensemble = FALSE,
     runners = runners
   )
@@ -709,7 +701,7 @@ test_that("retrospective runner builds ensemble only from selected configuration
     filter(model == "Ensemble")
 
   expect_equal(nrow(ensemble_forecast), 1)
-  expect_equal(ensemble_forecast$value, 55)
+  expect_equal(ensemble_forecast$value, 25)
   expect_true(file.exists(file.path(output_dir, "retrospective_ensemble_members.csv")))
   expect_false("Copycat weeks 50" %in% result$ensemble_models)
 })
@@ -1598,7 +1590,7 @@ test_that("rewrite_retrospective_output_files keeps colliding group names in sep
     }
   )
   configs <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-rewrite-collision-test-", Sys.getpid()))
@@ -1608,7 +1600,7 @@ test_that("rewrite_retrospective_output_files keeps colliding group names in sep
   result <- run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-17"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = configs,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner)
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner)
   )
 
   manifest <- readr::read_csv(file.path(output_dir, "retrospective_group_folders.csv"), show_col_types = FALSE)
@@ -1646,7 +1638,7 @@ test_that("add_retrospective_run_configs keeps forecast history when a run's lab
     }
   )
   initial_configs <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat v1",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat v1",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-rename-test-", Sys.getpid()))
@@ -1656,7 +1648,7 @@ test_that("add_retrospective_run_configs keeps forecast history when a run's lab
   existing_result <- run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-17"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = initial_configs,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner)
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner)
   )
   expect_equal(existing_result$forecasts$model, "Copycat v1")
 
@@ -1666,7 +1658,7 @@ test_that("add_retrospective_run_configs keeps forecast history when a run's lab
   merged <- add_retrospective_run_configs(
     existing_result = existing_result, data = df, reference_dates = as.Date("2026-01-17"),
     horizon = 1, seasonality = "E", quantiles_needed = c(0.5), run_configs = renamed_configs,
-    runners = list(copycat = fake_runner)
+    runners = list(calcopycat = fake_runner)
   )
 
   expect_equal(nrow(merged$forecasts), 1)
@@ -1689,7 +1681,7 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
     }
   )
   initial_configs <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat 1",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat 1",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-stale-marker-test-", Sys.getpid()))
@@ -1710,7 +1702,7 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
   initial_result <- run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-17"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = initial_configs,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner)
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner)
   )
   assign("run_retrospective_forecasts_single", original_single, envir = .GlobalEnv)
 
@@ -1721,7 +1713,7 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
   added_configs <- dplyr::bind_rows(
     initial_configs,
     tibble(
-      run_id = "copycat_2", model_id = "copycat", model_label = "Copycat", run_label = "Copycat 2",
+      run_id = "calcopycat_2", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat 2",
       params = list(list(recent_weeks_touse = 5L, resp_week_range = 2L, share_groups = TRUE))
     )
   )
@@ -1729,7 +1721,7 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
   merged <- add_retrospective_run_configs(
     existing_result = initial_result, data = df, reference_dates = as.Date("2026-01-17"),
     horizon = 1, seasonality = "E", quantiles_needed = c(0.5), run_configs = added_configs,
-    runners = list(copycat = fake_runner)
+    runners = list(calcopycat = fake_runner)
   )
 
   expect_true(nrow(merged$forecasts |> dplyr::filter(retrospective_group == "Brazil")) > 0)
@@ -1753,7 +1745,7 @@ test_that("add_retrospective_run_configs adds a new model and removes a dropped 
   )
 
   configs_1 <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat 1",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat 1",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-add-remove-test-", Sys.getpid()))
@@ -1763,19 +1755,19 @@ test_that("add_retrospective_run_configs adds a new model and removes a dropped 
   result_1 <- run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-17"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = configs_1,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner)
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner)
   )
   expect_equal(result_1$forecasts$model, "Copycat 1")
 
   configs_2 <- dplyr::bind_rows(
     configs_1,
-    tibble(run_id = "copycat_2", model_id = "copycat", model_label = "Copycat", run_label = "Copycat 2",
+    tibble(run_id = "calcopycat_2", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat 2",
            params = list(list(recent_weeks_touse = 5L, resp_week_range = 2L, share_groups = TRUE)))
   )
   result_2 <- add_retrospective_run_configs(
     existing_result = result_1, data = df, reference_dates = as.Date("2026-01-17"),
     horizon = 1, seasonality = "E", quantiles_needed = c(0.5), run_configs = configs_2,
-    runners = list(copycat = fake_runner)
+    runners = list(calcopycat = fake_runner)
   )
   expect_setequal(result_2$forecasts$model, c("Copycat 1", "Copycat 2"))
   expect_equal(
@@ -1783,11 +1775,11 @@ test_that("add_retrospective_run_configs adds a new model and removes a dropped 
     result_1$forecasts$value
   )
 
-  configs_3 <- configs_2 |> dplyr::filter(run_id == "copycat_2")
+  configs_3 <- configs_2 |> dplyr::filter(run_id == "calcopycat_2")
   result_3 <- add_retrospective_run_configs(
     existing_result = result_2, data = df, reference_dates = as.Date("2026-01-17"),
     horizon = 1, seasonality = "E", quantiles_needed = c(0.5), run_configs = configs_3,
-    runners = list(copycat = fake_runner)
+    runners = list(calcopycat = fake_runner)
   )
   expect_equal(result_3$forecasts$model, "Copycat 2")
   expect_false("Copycat 1" %in% result_3$successes$model)
@@ -1829,7 +1821,7 @@ test_that("load_retrospective_run preserves numeric-looking and boolean-looking 
     }
   )
   configs <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-idcols-test-", Sys.getpid()))
@@ -1839,7 +1831,7 @@ test_that("load_retrospective_run preserves numeric-looking and boolean-looking 
   run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-17"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = configs,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner)
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner)
   )
 
   loaded <- load_retrospective_run(output_dir)
@@ -2015,35 +2007,35 @@ test_that("retrospective_params_label joins formatted name=value pairs, or falls
 
 test_that("retrospective_make_run_label combines model and param labels, honoring compact_default", {
   expect_equal(
-    retrospective_make_run_label("copycat", list(recent_weeks_touse = 12L)),
-    paste0(retrospective_model_label("copycat"), " (recent_weeks_touse=12)")
+    retrospective_make_run_label("calcopycat", list(recent_weeks_touse = 12L)),
+    paste0(retrospective_model_label("calcopycat"), " (recent_weeks_touse=12)")
   )
   # With no params, compact_default = FALSE still appends "(default)" ...
   expect_equal(
-    retrospective_make_run_label("copycat", list()),
-    paste0(retrospective_model_label("copycat"), " (default)")
+    retrospective_make_run_label("calcopycat", list()),
+    paste0(retrospective_model_label("calcopycat"), " (default)")
   )
   # ... but compact_default = TRUE collapses that down to just the model label.
   expect_equal(
-    retrospective_make_run_label("copycat", list(), compact_default = TRUE),
-    retrospective_model_label("copycat")
+    retrospective_make_run_label("calcopycat", list(), compact_default = TRUE),
+    retrospective_model_label("calcopycat")
   )
 })
 
 test_that("retrospective_make_run_id sanitizes param punctuation and appends an optional index", {
-  expect_equal(retrospective_make_run_id("copycat", list()), "copycat__default")
+  expect_equal(retrospective_make_run_id("calcopycat", list()), "calcopycat__default")
   expect_equal(
     retrospective_make_run_id("newgbqr", list(model_type = "global", num_bags = 50L)),
     "newgbqr__model_type_global__num_bags_50"
   )
   # Non-alphanumeric characters in a formatted value get collapsed to "-".
   expect_equal(
-    retrospective_make_run_id("copycat", list(label = "a/b c")),
-    "copycat__label_a-b-c"
+    retrospective_make_run_id("calcopycat", list(label = "a/b c")),
+    "calcopycat__label_a-b-c"
   )
   expect_equal(
-    retrospective_make_run_id("copycat", list(), index = 2),
-    "copycat__default__2"
+    retrospective_make_run_id("calcopycat", list(), index = 2),
+    "calcopycat__default__2"
   )
 })
 
@@ -2053,22 +2045,22 @@ test_that("retrospective_build_run_configs builds one labeled row per model, or 
   expect_equal(names(empty), c("run_id", "model_id", "model_label", "run_label", "params"))
 
   configs <- retrospective_build_run_configs(
-    c("copycat", "baseline_regular"),
+    c("calcopycat", "baseline_regular"),
     settings = retrospective_default_settings()
   )
   expect_equal(nrow(configs), 2)
-  expect_equal(configs$model_id, c("copycat", "baseline_regular"))
+  expect_equal(configs$model_id, c("calcopycat", "baseline_regular"))
   expect_true(all(nzchar(configs$run_id)))
   expect_true(anyDuplicated(configs$run_id) == 0)
   expect_true(anyDuplicated(configs$run_label) == 0)
   expect_equal(configs$model_label[configs$model_id == "baseline_regular"], retrospective_model_label("baseline_regular"))
 
   base_labeled <- retrospective_build_run_configs(
-    c("copycat", "baseline_regular"),
+    c("calcopycat", "baseline_regular"),
     settings = retrospective_default_settings(),
     labels_use_base_model = TRUE
   )
-  expect_equal(base_labeled$run_id, c("copycat", "baseline_regular"))
+  expect_equal(base_labeled$run_id, c("calcopycat", "baseline_regular"))
   expect_equal(base_labeled$run_label, base_labeled$model_label)
 })
 
@@ -2120,9 +2112,9 @@ test_that("retrospective_parameter_specs toggles the INLA population-offset defa
   expect_true(specs_with_pop$inla$use_offset$default)
 
   expect_equal(specs_no_pop$baseline_regular, list())
-  expect_true("recent_weeks_touse" %in% names(specs_no_pop$copycat))
-  expect_equal(specs_no_pop$copycat$recent_weeks_touse$min, 3L)
-  expect_equal(specs_no_pop$copycat$recent_weeks_touse$max, 100L)
+  expect_true("recent_weeks_touse" %in% names(specs_no_pop$calcopycat))
+  expect_equal(specs_no_pop$calcopycat$recent_weeks_touse$min, 3L)
+  expect_equal(specs_no_pop$calcopycat$recent_weeks_touse$max, 50L)
 })
 
 test_that("is_retrospective_baseline_model matches any model label containing 'Baseline', case-insensitively", {
@@ -2160,8 +2152,8 @@ test_that("retrospective_score_metric prefers relative WIS when available and fa
 
 test_that("retrospective_run_config_metadata and retrospective_run_configs_from_metadata round-trip run_configs", {
   run_configs <- retrospective_build_run_configs(
-    c("copycat", "baseline_regular"),
-    settings = list(copycat = list(recent_weeks_touse = 100L, resp_week_range = 2L, share_groups = TRUE))
+    c("calcopycat", "baseline_regular"),
+    settings = list(calcopycat = list(recent_weeks_touse = 40L, resp_week_range = 2L, share_groups = TRUE))
   )
 
   metadata <- retrospective_run_config_metadata(run_configs)
@@ -2174,9 +2166,9 @@ test_that("retrospective_run_config_metadata and retrospective_run_configs_from_
   rebuilt <- retrospective_run_configs_from_metadata(metadata)
   expect_equal(sort(rebuilt$run_id), sort(run_configs$run_id))
 
-  copycat_params <- rebuilt$params[[which(rebuilt$model_id == "copycat")]]
-  expect_equal(copycat_params$recent_weeks_touse, "100")
-  expect_equal(copycat_params$share_groups, "true")
+  calcopycat_params <- rebuilt$params[[which(rebuilt$model_id == "calcopycat")]]
+  expect_equal(calcopycat_params$recent_weeks_touse, "40")
+  expect_equal(calcopycat_params$share_groups, "true")
 
   baseline_params <- rebuilt$params[[which(rebuilt$model_id == "baseline_regular")]]
   expect_equal(baseline_params, list())
@@ -2188,7 +2180,7 @@ test_that("retrospective_group_failure_result shapes a failure marker with empty
   result <- retrospective_group_failure_result(
     group_value = "Chile",
     error_message = "boom",
-    run_configs = tibble(run_id = "copycat__default"),
+    run_configs = tibble(run_id = "calcopycat__default"),
     ensemble_models = NULL,
     ensemble_method = "median"
   )
@@ -2207,7 +2199,7 @@ test_that("retrospective_group_failure_result shapes a failure marker with empty
 test_that("retrospective_validate_run_configs rejects missing columns, empty tables, and duplicate ids/labels", {
   base <- tibble(
     run_id = c("r1", "r2"),
-    model_id = c("copycat", "copycat"),
+    model_id = c("calcopycat", "calcopycat"),
     model_label = c("Copycat", "Copycat"),
     run_label = c("Copycat (a)", "Copycat (b)"),
     params = list(list(), list())
@@ -2466,7 +2458,7 @@ test_that("a run's Session Name round-trips through write/load, and is blank for
     }
   )
   configs <- tibble(
-    run_id = "copycat_1", model_id = "copycat", model_label = "Copycat", run_label = "Copycat",
+    run_id = "calcopycat_1", model_id = "calcopycat", model_label = "Copycat", run_label = "Copycat",
     params = list(list(recent_weeks_touse = 10L, resp_week_range = 2L, share_groups = TRUE))
   )
   output_dir <- file.path(tempdir(), paste0("retro-runname-test-", Sys.getpid()))
@@ -2476,7 +2468,7 @@ test_that("a run's Session Name round-trips through write/load, and is blank for
   run_retrospective_forecasts(
     data = df, reference_dates = as.Date("2026-01-24"), horizon = 1, seasonality = "E",
     quantiles_needed = c(0.5), output_dir = output_dir, run_configs = configs,
-    auto_ensemble = FALSE, runners = list(copycat = fake_runner),
+    auto_ensemble = FALSE, runners = list(calcopycat = fake_runner),
     run_name = "Copycat noise test"
   )
 

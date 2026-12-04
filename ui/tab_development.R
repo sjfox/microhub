@@ -1,7 +1,6 @@
 nav_panel(
   title = "Development",
   navset_card_underline(
-    source("ui/tab_copycat.R", local = TRUE)$value,
     nav_panel(
       title = "FourCAT",
       includeMarkdown("www/content/fourcat.md"),

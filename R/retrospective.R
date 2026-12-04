@@ -12,14 +12,13 @@ retrospective_model_choices <- c(
   "Copycat" = "calcopycat",
   "flexGBQR" = "newgbqr",
   "STArima" = "starima",
-  "Spline Copycat (legacy)" = "copycat",
   "FourCAT" = "fourcat"
 )
 
 # CalCopycat is grouped with the other still-maturing models below (it was
 # recently rebuilt around a season-free date-indexed matching engine -- see
 # R/CalCopycat.R).
-retrospective_development_model_choices <- c("copycat", "fourcat")
+retrospective_development_model_choices <- c("fourcat")
 
 retrospective_default_model_choices <- retrospective_model_choices[
   !(retrospective_model_choices %in% retrospective_development_model_choices)
@@ -29,10 +28,39 @@ retrospective_null_coalesce <- function(x, y) {
   if (is.null(x)) y else x
 }
 
+# A model error's message, plus the functions it was raised in. Errors from
+# purrr/dplyr arrive as "In index: N. Caused by error: ..." with no hint of
+# where they happened; the function names make such failures traceable.
+retrospective_error_message <- function(e) {
+  msg <- conditionMessage(e)
+  calls <- character()
+  cnd <- e
+  for (i in 1:5) {
+    if (is.null(cnd)) break
+    cl <- conditionCall(cnd)
+    if (is.call(cl) && is.symbol(cl[[1]])) calls <- c(calls, as.character(cl[[1]]))
+    cnd <- cnd$parent
+  }
+  calls <- unique(calls)
+  if (length(calls) == 0) return(msg)
+  paste0(msg, "\n(raised in: ", paste0(calls, "()", collapse = " > "), ")")
+}
+
 retrospective_parameter_specs <- function(has_population = FALSE) {
   list(
     baseline_regular = list(),
-    baseline_seasonal = list(),
+    baseline_seasonal = list(
+      follow_current_level = list(
+        label = "Follow the current level",
+        type = "logical",
+        default = FALSE
+      ),
+      recalibrate_uncertainty = list(
+        label = "Recalibrate uncertainty (only with Follow the current level)",
+        type = "logical",
+        default = FALSE
+      )
+    ),
     baseline_opt = list(),
     inla = list(
       forecast_uncertainty = list(
@@ -71,57 +99,6 @@ retrospective_parameter_specs <- function(has_population = FALSE) {
           "exchangeable_main", "iid_main",
           "besagproper"
         )
-      )
-    ),
-    copycat = list(
-      recent_weeks_touse = list(
-        label = "Weeks to use",
-        type = "numeric",
-        default = 100L,
-        min = 3L,
-        max = 100L,
-        step = 1L
-      ),
-      resp_week_range = list(
-        label = "Response week range",
-        type = "numeric",
-        default = 2L,
-        min = 0L,
-        max = 10L,
-        step = 1L
-      ),
-      share_groups = list(
-        label = "Share target groups",
-        type = "logical",
-        default = TRUE
-      ),
-      weight_exponent = list(
-        label = "Weight exponent",
-        type = "numeric",
-        default = 2L,
-        min = 1L,
-        max = 3L,
-        step = 1L
-      ),
-      add_poisson_noise = list(
-        label = "Add Poisson noise",
-        type = "logical",
-        default = TRUE
-      ),
-      points_per_knot = list(
-        label = "Data points per knot",
-        type = "numeric",
-        default = 5L,
-        min = 3L,
-        max = 6L,
-        step = 1L
-      ),
-      max_matches = list(
-        label = "Max historical matches",
-        type = "optional_numeric",
-        default = NA_real_,
-        min = 1L,
-        step = 1L
       )
     ),
     calcopycat = list(
@@ -237,7 +214,7 @@ retrospective_model_label <- function(model_id) {
   # parGBQR is no longer offered (it is flexGBQR's "fast" fitting speed) but
   # saved comparisons may still contain it.
   labels <- c(stats::setNames(names(retrospective_model_choices), retrospective_model_choices),
-              pargbqr = "parGBQR")
+              pargbqr = "parGBQR", copycat = "Spline Copycat (legacy)")
   label <- if (model_id %in% names(labels)) unname(labels[[model_id]]) else NULL
   if (is.null(label) || is.na(label)) model_id else label
 }
@@ -386,6 +363,12 @@ retrospective_validate_model_params <- function(model_id, params, has_population
     }
 
     validated[[param_name]] <- value
+  }
+
+  if (identical(model_id, "baseline_seasonal") &&
+      isTRUE(validated$recalibrate_uncertainty) && !isTRUE(validated$follow_current_level)) {
+    stop("Recalibrate uncertainty only works together with Follow the current level. ",
+         "Tick both, or untick Recalibrate uncertainty.", call. = FALSE)
   }
 
   if (model_id %in% c("newgbqr", "pargbqr") &&
@@ -2209,6 +2192,11 @@ score_retrospective_forecasts <- function(formatted_forecasts,
     )
   }
 
+  # Never let a single missing/infinite forecast or observation abort scoring
+  # of the whole comparison (hubEvals refuses non-finite values).
+  formatted_forecasts <- formatted_forecasts[is.finite(as.numeric(formatted_forecasts$value)), , drop = FALSE]
+  actual_data <- actual_data[is.finite(as.numeric(actual_data$value)), , drop = FALSE]
+
   hub_inputs <- retrospective_hubevals_inputs(formatted_forecasts, actual_data)
   model_out_tbl <- hub_inputs$model_out_tbl
   oracle_output <- hub_inputs$oracle_output
@@ -2344,12 +2332,17 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
     baseline_seasonal = list(
       label = "Seasonal Baseline",
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
+        params <- utils::modifyList(
+          retrospective_null_coalesce(settings$baseline_seasonal, list()), params
+        )
         fit_process_baseline_seasonal(
           clean_data = train_data,
           fcast_horizon = horizon,
           quantiles_needed = quantiles_needed,
           seasonality = seasonality,
-          data_type = data_type
+          data_type = data_type,
+          anchor = isTRUE(params$follow_current_level),
+          recalibrate = isTRUE(params$recalibrate_uncertainty)
         )
       }
     ),
@@ -2379,26 +2372,6 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
           neighbor_graph = neighbor_graph,
           seasonal = params$seasonal,
           season_groups = season_groups,
-          data_type = data_type
-        )
-      }
-    ),
-    copycat = list(
-      label = "Spline Copycat",
-      run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(settings$copycat, params)
-        fit_process_copycat(
-          df = train_data,
-          fcast_horizon = horizon,
-          quantiles_needed = quantiles_needed,
-          recent_weeks_touse = params$recent_weeks_touse,
-          resp_week_range = params$resp_week_range,
-          seasonality = seasonality,
-          share_groups = params$share_groups,
-          weight_exponent = params$weight_exponent,
-          add_poisson_noise = params$add_poisson_noise,
-          points_per_knot = params$points_per_knot,
-          max_matches = if (is.na(params$max_matches)) Inf else params$max_matches,
           data_type = data_type
         )
       }
@@ -2681,6 +2654,14 @@ run_retrospective_forecasts_single <- function(data,
             seasonality = seasonality,
             params = params
           )
+          # Drop groups with missing/infinite values before anything else, so
+          # the growth cap can't turn an invalid forecast into a plausible one.
+          checked <- drop_invalid_forecast_groups(raw_forecast)
+          if (nrow(checked$data) == 0) {
+            stop("produced no valid forecast values (missing or infinite) for any group; ",
+                 "the data may be too short or all zeros.", call. = FALSE)
+          }
+          raw_forecast <- checked$data
           # Same safeguard as the weekly forecast's "Limit implausibly fast
           # growth" setting (R/forecast_checks.R); baselines stay untouched.
           if (isTRUE(getOption("microhub.growth_cap", TRUE)) && !startsWith(model_id, "baseline")) {
@@ -2694,13 +2675,24 @@ run_retrospective_forecasts_single <- function(data,
             data_type = data_type
           )
 
-          list(ok = TRUE, data = formatted, message = "")
+          list(ok = TRUE, data = formatted, dropped = checked$dropped,
+               reasons = checked$reasons, message = "")
         },
         error = function(e) {
-          list(ok = FALSE, data = NULL, message = conditionMessage(e))
+          list(ok = FALSE, data = NULL, message = retrospective_error_message(e))
         }
       )
 
+      if (isTRUE(result$ok) && length(result$dropped) > 0) {
+        failure_rows[[length(failure_rows) + 1]] <- tibble::tibble(
+          reference_date = reference_date,
+          run_id = run_id,
+          model_id = model_id,
+          model = run_label,
+          message = paste0("No valid forecast for: ",
+                           describe_skipped_groups(result$reasons))
+        )
+      }
       if (isTRUE(result$ok)) {
         weekly_results[[run_id]] <- result$data
         success_rows[[length(success_rows) + 1]] <- tibble::tibble(
@@ -3108,7 +3100,7 @@ run_retrospective_forecasts <- function(data,
       error = function(e) {
         retrospective_group_failure_result(
           group_value = group_value,
-          error_message = conditionMessage(e),
+          error_message = retrospective_error_message(e),
           run_configs = run_configs,
           ensemble_models = ensemble_models,
           ensemble_method = ensemble_method

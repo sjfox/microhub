@@ -2,11 +2,10 @@
 forecast_setting_ids <- c(
   "forecast_date", "data_to_drop", "excluded_seasons", "limit_growth", "forecast_output", "country_select", "seasonality",
   "forecast_horizon", "data_type", "forecast_uncertainty_parameter", "use_population_column",
-  "inla_interaction", "inla_seasonal", "recent_weeks_touse", "resp_week_range",
-  "copycat_share_groups", "copycat_weight_exponent", "copycat_poisson_noise",
-  "copycat_noise_dispersion", "copycat_points_per_knot", "copycat_max_matches",
+  "inla_interaction", "inla_seasonal",
   "recent_weeks_touse_cal", "resp_week_range_cal", "calcopycat_share_groups", "calcopycat_level_matching",
-  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method"
+  "newgbqr_model_type", "newgbqr_num_bags", "newgbqr_fit_method", "seasonal_follow_level",
+  "seasonal_recalibrate"
 )
 current_forecast_signature <- reactive({
   list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
@@ -153,15 +152,14 @@ output$ensemble_plot_download <- downloadHandler(
 )
 
 observeEvent(input$reset_research_settings, {
-  numeric_defaults <- c(recent_weeks_touse = 100, resp_week_range = 2,
-    copycat_weight_exponent = 2, copycat_noise_dispersion = 100, copycat_points_per_knot = 5,
-    copycat_max_matches = NA_real_, recent_weeks_touse_cal = 12, resp_week_range_cal = 2,
+  numeric_defaults <- c(recent_weeks_touse_cal = 12, resp_week_range_cal = 2,
     newgbqr_num_bags = 50)
   for (id in names(numeric_defaults)) updateNumericInput(session, id, value = numeric_defaults[[id]])
-  radio_defaults <- c(copycat_share_groups = "shared", copycat_poisson_noise = "Yes",
-    calcopycat_share_groups = "shared", newgbqr_model_type = "global", newgbqr_fit_method = "fast")
+  radio_defaults <- c(calcopycat_share_groups = "shared", newgbqr_model_type = "global", newgbqr_fit_method = "fast")
   for (id in names(radio_defaults)) updateRadioButtons(session, id, selected = radio_defaults[[id]])
   updateCheckboxInput(session, "calcopycat_level_matching", value = FALSE)
+  updateCheckboxInput(session, "seasonal_follow_level", value = FALSE)
+  updateCheckboxInput(session, "seasonal_recalibrate", value = FALSE)
   updateRadioButtons(session, "use_population_column", selected =
     if (!is.null(rv$raw_data$population) && identical(data_type(), "count")) "Yes" else "No")
   updateSelectizeInput(session, "forecast_uncertainty_parameter", selected = "default")

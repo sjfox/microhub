@@ -9,21 +9,22 @@
 - Plots carry a plain-language key; the app version is shown in the navigation bar and PDF report.
 
 ## Models
-- **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline Copycat is available as *Spline Copycat (legacy)* in Research.
+- **Copycat** is now the former CalCopycat (calendar-accurate analogue matching, reproducible). The original spline-based Copycat has been removed (its ranges were far too narrow in validation).
 - **flexGBQR** replaces newGBQR and parGBQR (Quick and Thorough fitting speeds).
 - New **STArima** model (STL + ARIMA with bootstrapped simulation).
 - INFLAenza: seeded sampling, neighbor-graph and season-group options, Beta likelihood for proportions.
+- Seasonal Baseline: optional **Follow the current level** setting moves the typical-year curve to match the last 3 weeks, and **Recalibrate uncertainty** sizes its ranges by horizon from past changes (both off by default). Groups that cannot be fit are skipped instead of stopping the model.
 
 ## Bug fixes
 - FourCAT forecasts were labelled one week late and ignored the newest week of data.
 - INFLAenza's forecast-uncertainty setting had no effect (the prior was passed under a name INLA ignores).
 - Seasonal Baseline forced the first and last week of the season to be equal (51-week cycle); it is now reproducible and explains when data are too short.
 - Groups ending on different weeks received the wrong target dates.
-- STArima failed with "object 'lambda' not found" when any week was missing; Spline Copycat failed on sparse or short series.
+- STArima failed with "object 'lambda' not found" when any week was missing.
 - Dates written day-first (dd/mm/yyyy) are read correctly; outside-model uploads no longer break downloads.
 - Zip downloads no longer need an external `zip` program (Windows).
 
 ## Release engineering
 - Tests run on every pull request; the Docker image is only published from passing code.
-- `validation/` suite scores all models on US (influenza, COVID-19, RSV; national, states, territories, with real-time data snapshots) and WHO data from 12 countries.
+- `validation/` suite scores all models on US (influenza, COVID-19, RSV; national, states, DC and Puerto Rico) and WHO data from 12 countries, through the standard retrospective pipeline.
 - Version numbers are kept in sync from `R/version.R`.

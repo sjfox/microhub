@@ -7,7 +7,14 @@ fit_process_baseline_seasonal <- function(
   seasonality,
   n_sim = 10000,
   data_type = "count",
-  seed = 1L
+  seed = 1L,
+  # FALSE (default): a pure "typical year" forecast from the seasonal curve.
+  # TRUE: "Follow the current level" -- shift the curve to recent data.
+  anchor = FALSE,
+  # TRUE: "Recalibrate uncertainty" -- with anchor = TRUE, ranges come from
+  # how much the gap to the curve has changed over each horizon in the past
+  # (narrower, widening with horizon). Has no effect without anchor.
+  recalibrate = FALSE
 ) {
   df <- clean_data
   # Reproducible draws without disturbing the caller's random state.
@@ -48,11 +55,11 @@ fit_process_baseline_seasonal <- function(
       )
 
     if (nrow(train_df) < 10 || dplyr::n_distinct(train_df$season_week) < 5) {
-      return(NULL)
+      stop("needs at least 10 weeks of data covering 5 or more different weeks of the season",
+           call. = FALSE)
     }
 
     k_basis <- min(20, dplyr::n_distinct(train_df$season_week) - 1)
-    if (k_basis < 4) return(NULL)
 
     s <- mgcv::s
     # Cyclic smooths join the cycle at the knot ends. Without explicit knots
@@ -114,9 +121,28 @@ fit_process_baseline_seasonal <- function(
       )
     } else {
       eta <- as.numeric(predict(model, newdata = newdata))
-      sigma <- sqrt(model$sig2)
+      sigma <- rep(sqrt(model$sig2), length(eta))
+      if (isTRUE(anchor)) {
+        # Anchor the seasonal shape to the current level: shift the curve by
+        # how far the last 3 weeks sat above/below it. Pure climatology can be
+        # several times off when reporting or population coverage changed
+        # (e.g. a surveillance system that now reports 10x fewer cases).
+        resid <- train_df$gam_y[order(train_df$date)] - as.numeric(stats::fitted(model))[order(train_df$date)]
+        offset <- mean(utils::tail(resid, 3))
+        eta <- eta + offset
+        if (isTRUE(recalibrate)) {
+          # Recalibrated uncertainty: the anchored forecast's error h weeks
+          # ahead is how much the gap to the curve changes over h weeks, so
+          # use the spread of those changes in the historical data. Without
+          # this the fixed whole-history spread above is kept.
+          sigma <- vapply(seq_along(eta), function(h) {
+            if (length(resid) <= h + 3) return(sqrt(model$sig2))
+            stats::sd(utils::tail(resid, -h) - utils::head(resid, -h), na.rm = TRUE)
+          }, numeric(1))
+        }
+      }
       sim_raw <- matrix(
-        rnorm(n_sim * length(eta), mean = rep(eta, each = n_sim), sd = sigma),
+        rnorm(n_sim * length(eta), mean = rep(eta, each = n_sim), sd = rep(sigma, each = n_sim)),
         nrow = n_sim,
         ncol = length(eta)
       )
@@ -141,20 +167,21 @@ fit_process_baseline_seasonal <- function(
       select(horizon, target_group, output_type, output_type_id, value)
   }
 
-  results <- df |>
-    mutate(date = as.Date(date)) |>
-    group_split(target_group) |>
-    purrr::map_dfr(fit_one_group)
+  # One group that can't be fit (too short, or an all-zero series) shouldn't
+  # stop the forecast for every other group; it is left out and reported.
+  df <- df |> mutate(date = as.Date(date))
+  results <- tryCatch(
+    fit_groups_safely(sort(unique(as.character(df$target_group))), function(grp) {
+      fit_one_group(df |> filter(target_group == grp))
+    }),
+    error = function(e) {
+      stop("The Seasonal Baseline could not be fit for any group: ", conditionMessage(e),
+           call. = FALSE)
+    }
+  )
 
-  if (nrow(results) == 0) {
-    stop(
-      "The Seasonal Baseline needs at least 10 weeks of data covering 5 or more ",
-      "different weeks of the season for a group. None of the groups had enough data.",
-      call. = FALSE
-    )
-  }
-
-  results |>
+  skipped <- skipped_groups(results)
+  out <- results |>
     mutate(output_type_id = as.character(output_type_id)) |>
     dplyr::select(
       horizon,
@@ -163,4 +190,6 @@ fit_process_baseline_seasonal <- function(
       output_type_id,
       value
     )
+  if (length(skipped) > 0) attr(out, "skipped_groups") <- skipped
+  out
 }

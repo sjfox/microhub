@@ -25,11 +25,41 @@ nav_panel(
       model_tab_shell(
         summary_text = ui_summary("baseline-seasonal"),
         methodology_link_id = "modal_baseline_seasonal_methodology",
-        controls = control_section(
-          "Run Model",
-          actionButton(
-            "run_baseline_seasonal",
-            "Run Seasonal Baseline"
+        controls = tagList(
+          control_section(
+            "Run Model",
+            actionButton(
+              "run_baseline_seasonal",
+              "Run Seasonal Baseline"
+            )
+          ),
+          tags$details(
+            tags$summary("Advanced Seasonal Baseline settings"),
+            checkboxInput(
+              "seasonal_follow_level",
+              "Follow the current level",
+              value = FALSE
+            ),
+            helpText(
+              "Off (default): forecasts what a typical year looks like at this time of the season, ",
+              "whatever the recent numbers are. On: keeps the seasonal shape but moves it up or down ",
+              "to match the last 3 weeks of data. Turn it on if reporting has grown or shrunk a lot ",
+              "compared with earlier years."
+            ),
+            conditionalPanel(
+              "input.seasonal_follow_level",
+              checkboxInput(
+                "seasonal_recalibrate",
+                "Recalibrate uncertainty",
+                value = FALSE
+              ),
+              helpText(
+                "Off (default): the range of possible values is as wide as the differences between ",
+                "past years, at every week ahead. On: the range reflects how much the data have ",
+                "drifted from the seasonal curve over the same number of weeks in the past, so it ",
+                "is narrower and widens the further ahead you forecast."
+              )
+            )
           )
         ),
         plot_output = plotOutput("baseline_seasonal_plots", height = "600px"),

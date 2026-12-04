@@ -36,11 +36,19 @@ fit_process_baseline_flat <- function(
   is_proportion <- identical(data_type, "proportion")
   logit_eps <- 1e-4
 
-  preds <- map_dfr(unique(df$target_group), \(grp) {
+  # Each group is fit on its own; a group with too little data is left out
+  # (and reported) instead of stopping every other group.
+  preds <- fit_groups_safely(unique(df$target_group), \(grp) {
 
-    df_grp <- df |> filter(target_group == grp)
+    # Missing weeks (unreported, or blank in an upload) are skipped: the
+    # baseline is built from the observed week-to-week changes and starts
+    # from the most recent observed value.
+    df_grp <- df |> filter(target_group == grp, !is.na(value))
+    if (nrow(df_grp) < 2) {
+      stop("needs at least 2 weeks of data, has ", nrow(df_grp), call. = FALSE)
+    }
 
-    wsize <- if (is.null(window_size)) nrow(df_grp)-1 else window_size
+    wsize <- if (is.null(window_size)) nrow(df_grp)-1 else min(window_size, nrow(df_grp) - 1)
 
     # For proportions, do the bounded transform ourselves and hand `simplets`
     # an already-transformed series (transformation = "none"): a plain sqrt
@@ -94,7 +102,10 @@ fit_process_baseline_flat <- function(
       )
   })
 
-  preds |>
+  skipped <- skipped_groups(preds)
+  out <- preds |>
     mutate(horizon=h, output_type="quantile", output_type_id=as.character(quantile)) |>
     select(horizon, target_group, output_type, output_type_id, value)
+  if (length(skipped) > 0) attr(out, "skipped_groups") <- skipped
+  out
 }

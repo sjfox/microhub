@@ -9,12 +9,14 @@ testServer(server, {
   process_uploaded_data(list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data/microhub-template.csv")))
   session$flushReact()
   expect_true(rv$valid_data)
-  # The example's last week (21 Sep 2024) is half-reported: flagged before any run.
-  expect_match(output$incomplete_week_hint_ui$html, "may still be incomplete")
+  # The template's last week (21 Sep 2024) is half-reported: the best guess
+  # says so before any run, and notes the current setting differs.
+  expect_match(output$incomplete_week_hint_ui$html, "Best guess: exclude 1 week")
   expect_match(output$incomplete_week_hint_ui$html, "21 Sep 2024")
+  expect_match(output$incomplete_week_hint_ui$html, "Currently excluding 0 weeks")
   expect_match(output$forecast_weeks_ui$html, "Latest data used: week ending 21 Sep 2024. Forecasting weeks ending 28 Sep")
   session$setInputs(data_to_drop = "1 week")
-  expect_null(output$incomplete_week_hint_ui$html)
+  expect_no_match(output$incomplete_week_hint_ui$html, "Currently excluding")
   expect_match(output$forecast_weeks_ui$html, "week ending 21 Sep 2024 excluded")
   session$setInputs(data_to_drop = "0 weeks")
   run_baseline_regular_model(show_progress = FALSE)

@@ -250,40 +250,40 @@ output$training_series_plot <- renderPlot({
 })
 
 # Recent incomplete weeks ------------------------------------------------------
-# Checked as soon as data are loaded, next to "Exclude recent incomplete
-# weeks", so the first forecast doesn't predict a fall that is only a week
-# still being reported (R/forecast_checks.R detect_incomplete_latest_week()).
+# A best guess at how many of the latest weeks are still being reported
+# (R/forecast_checks.R estimate_incomplete_weeks()), shown under "Exclude
+# recent incomplete weeks" as guidance only; the setting is never changed.
 weeks_excluded_now <- function() get_weeks_to_drop(input_or_default(input$data_to_drop, "0 weeks"))
-weeks_to_drop_choice <- function(n) if (n <= 0) "0 weeks" else if (n == 1) "1 week" else paste(n, "week")
-exclude_one_more_week <- function() {
-  n <- weeks_excluded_now() + 1
-  if (n > 4) {
-    showNotification("Up to 4 recent weeks can be excluded.", type = "warning")
-    return(FALSE)
-  }
-  updateSelectInput(session, "data_to_drop", selected = weeks_to_drop_choice(n))
-  TRUE
-}
-incomplete_latest_week <- reactive({
-  req(isTRUE(rv$valid_data), rv$raw_data, input$forecast_date, input$data_to_drop)
-  used <- get_fcast_data(rv$raw_data, input$forecast_date, input$data_to_drop)
-  detect_incomplete_latest_week(used, data_type())
+incomplete_weeks_estimate <- reactive({
+  req(isTRUE(rv$valid_data), rv$raw_data, input$forecast_date)
+  available <- get_fcast_data(rv$raw_data, input$forecast_date, "0 weeks")
+  estimate_incomplete_weeks(available, data_type())
 })
 output$incomplete_week_hint_ui <- renderUI({
-  inc <- tryCatch(incomplete_latest_week(), error = function(e) NULL)
-  if (is.null(inc) || nrow(inc) == 0) return(NULL)
-  fmt <- function(x) if (identical(data_type(), "proportion")) format(signif(x, 2)) else format(round(x), big.mark = ",")
-  main <- inc[which.max(inc$prior_mean), ]
-  others <- setdiff(inc$target_group, main$target_group)
-  div(class = "alert alert-warning incomplete-week-hint", role = "status",
-    tags$strong("The latest week may still be incomplete. "),
-    sprintf("Week ending %s: %s is %s, against an average of %s in the three weeks before.",
-            format(main$last_date, "%d %b %Y"), main$target_group, fmt(main$last_value), fmt(main$prior_mean)),
-    if (length(others) > 0) sprintf(" %s also fell by more than half.", paste(others, collapse = ", ")),
-    if (weeks_excluded_now() < 4) tags$div(class = "mt-2",
-      actionButton("exclude_latest_week", "Exclude this week", class = "btn-outline-primary btn-sm")))
+  est <- tryCatch(incomplete_weeks_estimate(), error = function(e) NULL)
+  if (is.null(est)) return(NULL)
+  now <- weeks_excluded_now()
+  differs <- !is.na(est$weeks) && est$weeks != now
+  div(class = paste("alert incomplete-week-hint", if (differs && est$weeks > now) "alert-warning" else "alert-light"),
+      role = "status", style = "padding:8px 12px; font-size:.92em;",
+      est$text,
+      if (differs) tags$div(class = "mt-1", tags$em(sprintf("Currently excluding %d week%s.", now, if (now == 1) "" else "s"))))
 })
-observeEvent(input$exclude_latest_week, exclude_one_more_week())
+
+# Same for the country (seasonal pattern): an upload or the example data can
+# set it after the comparison has already taken the forecast dataset.
+observeEvent(input$country_select, {
+  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
+      identical(retrospective$upload_name, rv$active_upload_name)) {
+    updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
+  }
+}, ignoreInit = TRUE)
+observeEvent(input$data_type, {
+  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
+      identical(retrospective$upload_name, rv$active_upload_name)) {
+    updateRadioButtons(session, "retrospective_data_type", selected = input$data_type)
+  }
+}, ignoreInit = TRUE)
 
 observeEvent(input$data_to_drop, {
   # While the comparison uses the forecast dataset and hasn't been run, keep

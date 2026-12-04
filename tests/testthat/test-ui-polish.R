@@ -83,15 +83,6 @@ weekly <- function(values, start = as.Date("2024-08-03"), group = "Overall") {
   tibble::tibble(date = start + 7 * (seq_along(values) - 1), target_group = group, value = values)
 }
 
-test_that("a latest week far below the three before it is flagged as incomplete", {
-  inc <- detect_incomplete_latest_week(weekly(c(380, 400, 390, 388, 62)))
-  expect_equal(nrow(inc), 1)
-  expect_equal(inc$last_date, as.Date("2024-08-31"))
-  expect_equal(inc$last_value, 62)
-  expect_equal(nrow(detect_incomplete_latest_week(weekly(c(380, 400, 390, 388, 300)))), 0)
-  expect_equal(nrow(detect_incomplete_latest_week(weekly(c(400, 62)))), 0)
-})
-
 test_that("the forecast-weeks text names the latest data used, exclusions and target weeks", {
   data_df <- weekly(c(380, 400, 390, 388, 62))   # last week ending Sat 31 Aug 2024
   d <- describe_forecast_weeks(data_df, as.Date("2024-09-04"), weeks_to_drop = 1, horizon = 4)

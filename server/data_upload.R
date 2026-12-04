@@ -161,7 +161,7 @@ output$neighbor_graph_template_ui <- renderUI({
 # Listing every possible pair turns the user's job into DELETION, and the number
 # of pairs grows quadratically while real adjacency grows roughly linearly: with
 # 5 age groups that is 10 rows to prune, but with the 255 countries in
-# data/epizone_assignment_March2026.csv it is 32,385 rows of which a real
+# data/epizone_assignment_Oct2026.csv it is 32,385 rows of which a real
 # neighbor list keeps only a few hundred. Nobody prunes that by hand. So above a
 # threshold the template becomes a header plus a couple of example rows -- the
 # user's job is then ADDITION, which is the shape the real answer has.

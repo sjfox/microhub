@@ -66,7 +66,7 @@ source("R/comparison_archive.R")
 # Load epizone lookup data =====================================================
 
 epizone_data <- read.csv(
-  "data/epizone_assignment_March2026.csv",
+  "data/epizone_assignment_Oct2026.csv",
   stringsAsFactors = FALSE
 ) |>
   dplyr::filter(!is.na(epi_zone) & epi_zone != "NA") |>

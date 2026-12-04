@@ -1,0 +1,256 @@
+COUNTRY,COUNTRY_CODE,epi_zone
+Albania,ALB,A
+Algeria,DZA,B
+Armenia,ARM,A
+Austria,AUT,A
+Bahrain,BHR,C
+Belarus,BLR,A
+Belgium,BEL,A
+Bulgaria,BGR,B
+Cameroon,CMR,C
+Canada,CAN,B
+China,CHN,B
+"China, Hong Kong SAR",HKG,C
+Congo (DRC),COD,C
+Costa Rica,CRI,C
+Croatia,HRV,A
+Czechia,CZE,A
+Côte d'Ivoire,CIV,C
+Denmark,DNK,A
+Ecuador,ECU,C
+Egypt,EGY,C
+Estonia,EST,A
+Ethiopia,ETH,C
+Finland,FIN,A
+France,FRA,A
+Georgia,GEO,B
+Germany,DEU,A
+Ghana,GHA,C
+Greece,GRC,A
+Guatemala,GTM,C
+Hungary,HUN,A
+Iceland,ISL,A
+India,IND,C
+Indonesia,IDN,C
+Iran,IRN,B
+Ireland,IRL,B
+Israel,ISR,B
+Italy,ITA,B
+Jamaica,JAM,A
+Japan,JPN,B
+Jordan,JOR,B
+Kazakhstan,KAZ,B
+Kyrgyzstan,KGZ,B
+Lao PDR,LAO,C
+Latvia,LVA,A
+Lebanon,LBN,A
+Lithuania,LTU,A
+Luxembourg,LUX,A
+Malaysia,MYS,C
+Malta,MLT,B
+Martinique,MTQ,A
+Mexico,MEX,B
+Mongolia,MNG,B
+Morocco,MAR,B
+Netherlands,NLD,A
+Nicaragua,NIC,C
+Norway,NOR,A
+Oman,OMN,C
+Pakistan,PAK,B
+Poland,POL,A
+Portugal,PRT,B
+Qatar,QAT,C
+Republic of Korea,KOR,B
+Republic of Moldova,MDA,A
+Romania,ROU,A
+Russian Federation,RUS,A
+Senegal,SEN,C
+Serbia,SRB,A
+Singapore,SGP,C
+Slovakia,SVK,A
+Slovenia,SVN,A
+Spain,ESP,B
+Sweden,SWE,A
+Switzerland,CHE,A
+Tanzania,TZA,C
+Togo,TGO,C
+Tunisia,TUN,A
+Turkey,TUR,B
+Ukraine,UKR,A
+United Kingdom,GBR,B
+United States of America,USA,B
+Argentina,ARG,E
+Australia,AUS,E
+Bangladesh,BGD,E
+Bhutan,BTN,D
+Bolivia,BOL,E
+Brazil,BRA,D
+Cambodia,KHM,D
+Chile,CHL,E
+Colombia,COL,D
+Cuba,CUB,D
+El Salvador,SLV,E
+Fiji,FJI,E
+Honduras,HND,D
+Kenya,KEN,D
+Madagascar,MDG,D
+Mauritius,MUS,D
+Myanmar,MMR,D
+Nepal,NPL,D
+New Caledonia,NCL,D
+New Zealand,NZL,E
+Panama,PAN,E
+Paraguay,PRY,E
+Peru,PER,D
+Philippines,PHL,D
+South Africa,ZAF,E
+Sri Lanka,LKA,D
+Thailand,THA,D
+Uganda,UGA,D
+Uruguay,URY,E
+Viet Nam,VNM,D
+Zambia,ZMB,D
+Angola,AGO,E
+Antigua and Barbuda,ATG,D
+Central African Republic,CAF,D
+Dominican Republic,DOM,D
+Guyana,GUY,D
+Liberia,LBR,D
+Maldives,MDV,D
+Nigeria,NGA,D
+Rwanda,RWA,D
+Seychelles,SYC,D
+Sierra Leone,SLE,D
+Somalia,SOM,D
+South Sudan,SSD,D
+Venezuela,VEN,D
+Zimbabwe,ZWE,E
+Namibia,NAM,E
+Afghanistan,AFG,B
+Aruba,ABW,C
+Azerbaijan,AZE,B
+Bahamas,BHS,B
+Barbados,BRB,C
+Belize,BLZ,C
+Bermuda,BMU,B
+Bosnia and Herzegovina,BIH,A
+Burkina Faso,BFA,C
+Cayman Islands,CYM,C
+Chad,TCD,C
+Cyprus,CYP,B
+Dominica,DMA,C
+French Guiana,GUF,C
+Gabon,GAB,C
+Guadeloupe,GLP,C
+Guinea,GIN,C
+Haiti,HTI,C
+Iraq,IRQ,B
+Kosovo,XKX,B
+Kuwait,KWT,B
+Libya,LBY,B
+Liechtenstein,LIE,A
+Mali,MLI,C
+Mauritania,MRT,C
+Montenegro,MNE,B
+Mozambique,MOZ,C
+Niger,NER,C
+North Korea,PRK,B
+North Macedonia,MKD,B
+Palestine,PSE,B
+Papua New Guinea,PNG,C
+Saudi Arabia,SAU,C
+Saint Kitts and Nevis,KNA,C
+Saint Lucia,LCA,C
+Saint Vincent and the Grenadines,VCT,C
+Suriname,SUR,C
+Tajikistan,TJK,B
+Timor-Leste,TLS,C
+Trinidad and Tobago,TTO,C
+Turkmenistan,TKM,B
+Turks and Caicos Islands,TCA,C
+United Arab Emirates,ARE,B
+Uzbekistan,UZB,B
+Yemen,YEM,C
+American Samoa,ASM,E
+Andorra,AND,B
+Anguilla,AIA,C
+Benin,BEN,C
+Botswana,BWA,E
+British Virgin Islands,VGB,C
+Burundi,BDI,D
+Cape Verde,CPV,C
+Christmas Island,CXR,E
+Cocos Islands,CCK,E
+Comoros,COM,E
+Republic of Congo,COG,D
+Cook Islands,COK,E
+Curacao,CUW,C
+Djibouti,DJI,C
+Equatorial Guinea,GNQ,D
+Eritrea,ERI,C
+Falkland Islands,FLK,E
+Faroe Islands,FRO,A
+French Polynesia,PYF,E
+Gambia,GMB,C
+Greenland,GRL,A
+Grenada,GRD,C
+Guam,GUM,C
+Guernsey,GGY,A
+Guinea-Bissau,GNB,C
+Isle of Man,IMN,A
+Jersey,JEY,A
+Kiribati,KIR,D
+Lesotho,LSO,E
+Malawi,MWI,E
+Marshall Islands,MHL,C
+Mayotte,MYT,E
+Micronesia,FSM,D
+Monaco,MCO,A
+Montserrat,MSR,C
+Nauru,NRU,D
+Niue,NIU,E
+Norfolk Island,NFK,E
+Northern Mariana Islands,MNP,C
+Palau,PLW,D
+Pitcairn Islands,PCN,E
+Puerto Rico,PRI,C
+Reunion,REU,E
+Saint Martin,MAF,C
+Samoa,WSM,E
+San Marino,SMR,A
+Sint Maarten,SXM,C
+Solomon Islands,SLB,E
+Saint Barthélemy,BLM,C
+Sudan,SDN,C
+Syria,SYR,B
+Taiwan,TWN,C
+Tokelau,TKL,E
+Tonga,TON,E
+Tuvalu,TUV,E
+US Virgin Islands,VIR,C
+Vanuatu,VUT,E
+Vatican,VAT,B
+Wallis and Futuna,WLF,E
+Western Sahara,ESH,B
+Antarctica,ATA,E
+Ascension Island,,E
+Azores,,B
+Barbuda,,C
+Bonaire,,C
+Brunei,BRN,D
+Canary Islands,,B
+Chagos Archipelago,IOT,E
+French Southern and Antarctic Lands,ATF,E
+Grenadines,,C
+Heard Island,,E
+Madeira Islands,,B
+Nevis,KNA,C
+Saba,,C
+Saint Helena,SHN,E
+Saint Pierre and Miquelon,SPM,A
+Sao Tome and Principe,STP,D
+Siachen Glacier,,B
+Sint Eustatius,,C
+South Georgia,SGS,E
+South Sandwich Islands,SGS,E
+Swaziland,SWZ,E

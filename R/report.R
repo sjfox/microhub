@@ -43,7 +43,7 @@
     legend_95 = "95% range",
     legend_last_week = "Last week used",
     tbl_week = "Week ending", tbl_median = "Most likely", tbl_50 = "50% range", tbl_95 = "95% range",
-    range_sep = " – ",
+    range_sep = " - ",
     season_fmt = "%d season",
     season_fmt2 = "%d-%02d season",
     footer_issued = "forecast issued",
@@ -303,7 +303,7 @@ write_forecast_report_pdf <- function(report, file, width = 8.5, height = 11) {
     groups <- cowplot::plot_grid(plotlist = page_blocks, ncol = 1, rel_heights = c(1, 1))
     body <- if (i == 1) {
       cowplot::plot_grid(
-        .report_banner_grob(sprintf("%s – %s", L$title, report$country), report$subtitle),
+        .report_banner_grob(sprintf("%s - %s", L$title, report$country), report$subtitle),
         .report_text(report$intro, size = 9, width = 150),
         groups,
         ncol = 1, rel_heights = c(0.085, 0.06, 0.855))

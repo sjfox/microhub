@@ -330,47 +330,78 @@ observeEvent(input$model_config_event, {
 
 # Save, load, reset ------------------------------------------------------------
 
-output$download_model_settings <- downloadHandler(
+model_settings_download <- function() downloadHandler(
   filename = function() paste0("microhub-model-settings-", format(Sys.Date(), "%Y-%m-%d"), ".json"),
   content = function(file) writeLines(model_configs_to_json(model_configs()), file)
 )
+output$download_model_settings <- model_settings_download()
+output$download_model_settings_compare <- model_settings_download()
 
+# list(configs, can_add, tick_compare) waiting for the user to confirm.
 pending_model_configs <- reactiveVal(NULL)
 
-confirm_replace_model_configs <- function(new_configs, what) {
-  pending_model_configs(new_configs)
-  showModal(modalDialog(title = paste0("Replace model settings with ", what, "?"),
-    sprintf("Your %d configurations will be replaced by %d, here and on Compare past performance. Forecasts already made stay on screen but may be marked out of date. To keep your current list, save it first (Forecast > Data & run > Save, load or reset model settings).",
-            nrow(model_configs()), nrow(new_configs)),
-    footer = tagList(modalButton("Cancel"), actionButton("confirm_replace_model_configs", "Replace", class = "btn-primary"))))
+confirm_replace_model_configs <- function(new_configs, what, can_add = FALSE, tick_compare = FALSE) {
+  pending_model_configs(list(configs = new_configs, can_add = can_add, tick_compare = tick_compare))
+  n_now <- nrow(model_configs())
+  n_new <- nrow(new_configs)
+  body <- if (can_add) {
+    tagList(
+      tags$p(sprintf("The file has %d configuration%s.", n_new, if (n_new == 1) "" else "s"),
+             if (tick_compare) " They will be ticked for Compare."),
+      tags$ul(
+        tags$li(tags$strong("Add to my list"), sprintf(" keeps your %d configurations and adds the file's, skipping any you already have.", n_now)),
+        tags$li(tags$strong("Replace"), sprintf(" swaps your %d configurations for the file's.", n_now))),
+      tags$p("The list is shared by Generate forecast and Compare past performance. Forecasts already made stay on screen but may be marked out of date."))
+  } else {
+    sprintf("Your %d configurations will be replaced by %d, on Generate forecast and on Compare past performance. Forecasts already made stay on screen but may be marked out of date. To keep your current list, save it first.",
+            n_now, n_new)
+  }
+  showModal(modalDialog(title = if (can_add) paste0("Load model settings from ", what, "?") else paste0("Replace model settings with ", what, "?"),
+    body,
+    footer = tagList(modalButton("Cancel"),
+      if (can_add) actionButton("confirm_add_model_configs", "Add to my list", class = "btn-primary"),
+      actionButton("confirm_replace_model_configs", "Replace", class = if (can_add) "btn-outline-primary" else "btn-primary"))))
 }
 
-observeEvent(input$upload_model_settings, {
-  req(input$upload_model_settings)
-  loaded <- tryCatch(model_configs_from_json(paste(readLines(input$upload_model_settings$datapath, warn = FALSE), collapse = "\n")),
+load_model_settings_file <- function(upload, tick_compare) {
+  req(upload)
+  loaded <- tryCatch(model_configs_from_json(paste(readLines(upload$datapath, warn = FALSE), collapse = "\n")),
                      error = function(e) e)
   if (inherits(loaded, "error")) {
     showNotification(conditionMessage(loaded), type = "error", duration = NULL)
     return()
   }
-  confirm_replace_model_configs(loaded, "the saved file")
-})
+  confirm_replace_model_configs(loaded, "the saved file", can_add = TRUE, tick_compare = tick_compare)
+}
+
+observeEvent(input$upload_model_settings, load_model_settings_file(input$upload_model_settings, tick_compare = FALSE))
+observeEvent(input$upload_model_settings_compare, load_model_settings_file(input$upload_model_settings_compare, tick_compare = TRUE))
 
 observeEvent(input$reset_model_configs, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
 observeEvent(input$reset_research_settings, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
 
-observeEvent(input$confirm_replace_model_configs, {
-  new_configs <- pending_model_configs()
-  req(new_configs)
+apply_pending_model_configs <- function(mode) {
+  pending <- pending_model_configs()
+  req(pending)
   if (isTRUE(comparison_job$busy)) {
-    showNotification("Wait for the comparison to finish before replacing model settings.", type = "warning")
+    showNotification("Wait for the comparison to finish before changing model settings.", type = "warning")
     return()
   }
-  model_configs(new_configs)
+  result <- apply_loaded_model_configs(model_configs(), pending$configs, mode, tick_compare = pending$tick_compare)
+  model_configs(result$configs)
   pending_model_configs(NULL)
   removeModal()
-  showNotification(sprintf("Model settings replaced (%d configurations).", nrow(new_configs)), type = "message")
-})
+  message <- if (identical(mode, "replace")) {
+    sprintf("Model settings replaced (%d configurations).", nrow(result$configs))
+  } else {
+    paste0(sprintf("Added %d configuration%s.", length(result$added), if (length(result$added) == 1) "" else "s"),
+           if (length(result$duplicates) > 0) paste0(" Already in your list: ", paste(result$duplicates, collapse = ", "), "."))
+  }
+  showNotification(message, type = "message")
+}
+
+observeEvent(input$confirm_replace_model_configs, apply_pending_model_configs("replace"))
+observeEvent(input$confirm_add_model_configs, apply_pending_model_configs("add"))
 
 # Research tabs ----------------------------------------------------------------
 

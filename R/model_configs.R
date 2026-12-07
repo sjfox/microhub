@@ -565,6 +565,23 @@ model_configs_from_json <- function(text) {
   configs
 }
 
+# Applies configurations read from a settings file. "replace" swaps the whole
+# list for the file's; "add" keeps the current list and adds the file's
+# configurations, skipping any already in it. With tick_compare (loading from
+# Compare past performance) every loaded configuration, including one that
+# was already in the list, is ticked for Compare. Returns list(configs,
+# added = ids, duplicates = labels of existing configurations matched).
+apply_loaded_model_configs <- function(configs, loaded, mode = c("replace", "add"), tick_compare = FALSE) {
+  mode <- match.arg(mode)
+  if (identical(mode, "replace")) {
+    result <- list(configs = loaded, added = loaded$id, duplicates = character())
+  } else {
+    result <- add_model_configs(configs, loaded)
+  }
+  if (isTRUE(tick_compare)) result$configs$compare[result$configs$id %in% loaded$id] <- TRUE
+  result
+}
+
 # Comparison results -> forecast ---------------------------------------------
 
 # For each model in a comparison, the configuration with the lowest relative

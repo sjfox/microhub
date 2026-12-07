@@ -37,6 +37,11 @@ nav_panel(
       strong("3. Compare models"),
       helpText("Tick the configurations to compare. Regular Baseline is always included as the reference, and a median combined forecast of the non-baseline configurations is built automatically. These are the same configurations as Generate forecast: add variants here to test settings, then forecast with the best one."),
       uiOutput("compare_model_configs_ui"),
+      tags$details(tags$summary("Load or save model settings"),
+        helpText("Load a settings file saved from MicroHub to compare your preferred configurations. Loaded configurations are ticked for Compare. You can add them to the list above or replace it."),
+        fileInput("upload_model_settings_compare", "Load settings", accept = ".json"),
+        downloadButton("download_model_settings_compare", "Save settings (.json)", class = "btn-sm btn-outline-secondary")
+      ),
       conditionalPanel("input.retrospective_research",
         textInput("retrospective_run_name", "Experiment name (optional)", ""),
         tags$details(tags$summary("INFLAenza spatial and seasonal files"),

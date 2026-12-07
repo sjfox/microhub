@@ -171,6 +171,35 @@ test_that("settings files round-trip and reject anything else", {
   expect_error(model_configs_from_json(bad_name), "reserved")
 })
 
+test_that("a loaded settings file can replace the list or be added to it", {
+  current <- default_model_configs()
+  current$compare[current$model_id == "starima"] <- FALSE
+  k5 <- new_model_config("starima", list(fourier_k = "5"), forecast = TRUE, compare = FALSE)
+  loaded <- model_configs_from_json(model_configs_to_json(dplyr::bind_rows(
+    new_model_config("starima", forecast = FALSE, compare = FALSE), k5)))
+
+  replaced <- apply_loaded_model_configs(current, loaded, "replace")
+  expect_identical(replaced$configs$id, loaded$id)
+  expect_false(any(replaced$configs$compare))
+
+  added <- apply_loaded_model_configs(current, loaded, "add")
+  expect_identical(nrow(added$configs), nrow(current) + 1L)
+  expect_identical(added$added, k5$id)
+  expect_identical(added$duplicates, "STArima")
+  # the existing STArima keeps its own ticks; the new variant sits next to it
+  expect_false(added$configs$compare[added$configs$label == "STArima"])
+  expect_identical(which(added$configs$id == k5$id), which(added$configs$label == "STArima") + 1L)
+
+  # from Compare past performance: every loaded configuration is ticked for Compare,
+  # including one already in the list, and nothing else changes
+  from_compare <- apply_loaded_model_configs(current, loaded, "add", tick_compare = TRUE)
+  starimas <- from_compare$configs[from_compare$configs$model_id == "starima", ]
+  expect_true(all(starimas$compare))
+  others <- from_compare$configs[from_compare$configs$model_id != "starima", ]
+  expect_identical(others$compare, current$compare[current$model_id != "starima"])
+  expect_true(all(apply_loaded_model_configs(current, loaded, "replace", tick_compare = TRUE)$configs$compare))
+})
+
 test_that("the best configuration of each model is picked by relative WIS, pooled over groups", {
   run_configs <- model_configs_as_run_configs(add_model_configs(default_model_configs(), dplyr::bind_rows(
     new_model_config("starima", list(fourier_k = "5")), new_model_config("starima", list(fourier_k = "2"))))$configs, "all")

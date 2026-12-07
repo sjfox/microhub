@@ -681,9 +681,9 @@ fit_process_inla <- function(
 
   # Report the structure ACTUALLY fit, which differs from the one requested
   # whenever the besagproper fallback above fired. Callers compare this against
-  # what they asked for; run_inla_model() turns a mismatch into a user-visible
-  # notification, since the warning() raised above only reaches the console when
-  # this runs inside a Shiny reactive.
+  # what they asked for; notify_inla_fallbacks() (server/model_runs.R) turns a
+  # mismatch into a user-visible notification, since the warning() raised above
+  # only reaches the console when this runs inside a Shiny reactive.
   attr(out, "interaction_used") <- interaction
   attr(out, "seasonal_used") <- seasonal
   attr(out, "n_season_groups") <- length(unique(attr(fit_df, "season_by_level")))

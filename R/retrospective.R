@@ -235,9 +235,9 @@ retrospective_validate_model_params <- function(model_id, params, has_population
 }
 
 #' Build the Shiny input widget for one retrospective model parameter, from
-#' its `retrospective_parameter_specs()` entry. Pulled out of
-#' output$retrospective_parameter_inputs_ui's renderUI() (server/
-#' retrospective.R) so every spec's widget can be constructed and checked
+#' its `retrospective_parameter_specs()` entry. Used by the model
+#' configuration editor (server/model_configs.R), and kept outside the server
+#' so every spec's widget can be constructed and checked
 #' outside a live Shiny session -- constructing an input tag needs no
 #' reactive context, only rendering/wiring it into the page does.
 #'
@@ -2300,7 +2300,7 @@ run_retrospective_forecasts_single <- function(data,
   }
 
   if (length(reference_dates) == 0) {
-    stop("Select at least one retrospective reference week.")
+    stop("Select at least one forecast week to compare.")
   }
   if (length(horizon) != 1 || is.na(horizon) || horizon < 1) {
     stop("Forecast horizon must be a single positive integer.")

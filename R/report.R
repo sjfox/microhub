@@ -304,7 +304,7 @@ write_forecast_report_pdf <- function(report, file, width = 8.5, height = 11) {
     body <- if (i == 1) {
       cowplot::plot_grid(
         .report_banner_grob(sprintf("%s - %s", L$title, report$country), report$subtitle),
-        .report_text(report$intro, size = 9, width = 150),
+        .report_text(report$intro, size = 9, width = 125),
         groups,
         ncol = 1, rel_heights = c(0.085, 0.06, 0.855))
     } else {

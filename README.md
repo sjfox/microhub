@@ -40,8 +40,8 @@ The dashboard currently includes:
 -   Three baseline models: **Regular Baseline**, **Optimal Baseline**, and **Seasonal Baseline**
 -   Four main individual models: **Copycat**, **INFLAenza**, **flexGBQR**, and **STArima**
 -   Development model in the **Development** tab: **FourCAT**
--   Ensemble functionality to aggregate forecasts from any combination of individual models
--   Retrospective forecast runs for evaluating selected models across past reference weeks
+-   A combined forecast (ensemble) of any combination of individual models
+-   **Compare past performance**: score selected models on past forecast weeks
 
 The tool facilitates three primary tasks:
 
@@ -234,9 +234,9 @@ The app has four main sections: **Forecast**, **Compare past performance**, **Re
 1. Open **Forecast → Data & run**. Upload a CSV, or select **Try example data**. Templates are beside the upload control. The example uses a forecast date appropriate to its historical data.
 2. Review the detected data type, forecast date, country/seasonal pattern, weeks ahead, and how many recent incomplete weeks to exclude. Correct inferred settings when necessary.
 3. Review **Models** and select **Generate forecast**. Every ticked model configuration is run; the standard set with recommended settings is ticked to start with (see *Model configurations* below). Experimental models are available only in Research.
-4. Review **Results**. A median ensemble is built automatically when at least two non-baseline models succeed. Its actual members are listed, and the forecast selector lets you inspect individual models. **Customize combined forecast** provides alternative ensemble methods, membership, and outside-model uploads.
-5. Open **Export** for forecast data and the PDF report. CSV is the default. Additional formats, packaging, and plot collections are under **More export options**. Reports support English, Spanish, and Portuguese.
-6. To submit to a forecast hub, choose **More export options → Forecast hub submission files (.zip)**, enter your team name and the hub's target name (for example `wk inc flu hosp`). The zip holds one file per model named `<reference_date>-<team>-<model>.csv`, with the hubverse columns (`reference_date`, `target`, `horizon`, `location`, `target_end_date`, `output_type`, `output_type_id`, `value`) and only horizons 0 and later. Each target group becomes the `location`, so name your target groups with the hub's location codes.
+4. Review **Results**. A median combined forecast (ensemble) is built automatically when at least two non-baseline models succeed. Its actual members are listed, and the forecast selector lets you inspect individual models. **Customize combined forecast** provides alternative ensemble methods, membership, and outside-model uploads.
+5. Open **Export** for forecast data, a PDF of the plots, and the PDF report. Choose which models to include and how to package them (one file, one file per model, or forecast hub files). Reports support English, Spanish, and Portuguese.
+6. To submit to a forecast hub, choose **Forecast hub submission files (.zip)** under **Download as**, enter your team name and the hub's target name (for example `wk inc flu hosp`). The zip holds one file per model named `<reference_date>-<team>-<model>.csv`, with the hubverse columns (`reference_date`, `target`, `horizon`, `location`, `target_end_date`, `output_type`, `output_type_id`, `value`) and only horizons 0 and later. Each target group becomes the `location`, so name your target groups with the hub's location codes.
 
 Before you generate a forecast, the Data & run tab gives a best guess of how many recent weeks to exclude as incomplete. For each target group it fits a trend to the 4 weeks before the latest weeks and looks for the shape late reporting leaves: the latest weeks below that trend (and below the last complete week), more so each week. Groups are combined into one guess. A real fall in cases can look similar, so the guess never changes the setting. The line under the forecast date also warns when the latest data are 2 or more weeks before the first forecast week.
 
@@ -261,7 +261,7 @@ Editing a configuration that produced a forecast marks the forecast out of date;
 
 ### Compare past performance
 
-The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose the first and last forecast weeks (each past forecast is made in its forecast week from data before it, as a weekly forecast would be), weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays), then select **Compare models**. The comparison runs every configuration ticked for it, always includes Regular Baseline as the reference, and automatically builds a median ensemble of the non-baseline configurations when possible.
+The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose the first and last forecast weeks (each past forecast is made in its forecast week from data before it, as a weekly forecast would be), weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays), then select **Compare models**. The comparison runs every configuration ticked for it, always includes Regular Baseline as the reference, and automatically builds a median combined forecast of the non-baseline configurations when possible.
 
 Comparisons run in a separate R process so the app remains usable. **Stop after current fit** finishes the active model fit and keeps completed forecasts. A stopped run is incomplete; saving it preserves those partial results. Running it again starts a complete comparison. Configuration controls are locked while a comparison runs.
 

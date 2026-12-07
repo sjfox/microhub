@@ -15,7 +15,6 @@
 modal_registry <- tibble::tribble(
   ~id,                                   ~title,                            ~md,
   "modal_template",                      "Target Data",                     "modal-template",
-  "modal_retrospective_template",        "Retrospective Target Data",       "modal-retrospective-template",
   "modal_forecast_date",                 "Forecast Date",                   "modal-forecast-date",
   "modal_data_drop",                     "Exclude recent incomplete weeks", "modal-data-drop",
   "modal_seasonality",                   "Seasonality",                     "modal-seasonality",
@@ -25,20 +24,10 @@ modal_registry <- tibble::tribble(
   "modal_baseline_seasonal_methodology", "Seasonal Baseline Methodology",   "baseline-seasonal",
   "modal_baseline_opt_methodology",      "Optimal Baseline Methodology",    "baseline-opt",
   "modal_inla_methodology",              "INFLAenza Methodology",           "modal-inflaenza",
-  "modal_forecast_uncertainty",          "Forecast Uncertainty",            "modal-forecast-uncertainty",
-  "modal_population",                    "Population offset",              "modal-population",
-  "modal_inla_interaction",              "Group structure",                "modal-inla-interaction",
-  "modal_inla_seasonal",                 "Seasonality",                    "modal-inla-seasonal",
   "modal_ensemble_methodology",          "Ensemble Methodology",            "ensemble",
   "modal_newgbqr_methodology",           "flexGBQR Methodology",             "newgbqr",
-  "modal_newgbqr_model_type",            "Model Fitting",                   "modal-gbqr-model-type",
-  "modal_pargbqr_model_type",            "Model Fitting",                   "modal-gbqr-model-type",
-  "modal_pargbqr_methodology",           "parGBQR Methodology",             "pargbqr",
   "modal_starima_methodology",           "STArima Methodology",             "starima",
-  "modal_calcopycat_methodology",        "Copycat Methodology",          "copycat-cal",
-  "modal_recent_weeks",                  "Recent Weeks to Use",             "modal-recent-weeks",
-  "modal_calcopycat_week_range",          "Respiratory Week Range",         "modal-calcopycat-week-range",
-  "modal_calcopycat_share_groups",       "Group Trajectories",              "modal-copycat-share-groups"
+  "modal_calcopycat_methodology",        "Copycat Methodology",          "copycat-cal"
 )
 
 # Each modal's DOM container id is derived from its (guaranteed-unique) input

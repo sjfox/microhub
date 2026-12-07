@@ -238,7 +238,9 @@ plot_uploaded_time_series <- function(
         "Dropped from fit" = "#D94841",
         "After forecast date" = "#9AA5B1"
       ),
-      drop = FALSE
+      # Only list categories that have points (colours are matched by name,
+      # so they stay the same whichever categories are present).
+      drop = TRUE
     ) +
     labs(
       title = target_group,

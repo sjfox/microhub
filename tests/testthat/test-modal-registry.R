@@ -55,7 +55,7 @@ test_that("modal_info_link() rejects an id that is not in modal_registry", {
 })
 
 test_that("ui_summary() reads a real summary file and errors on an unknown name", {
-  txt <- ui_summary("ensemble")
+  txt <- ui_summary("starima")
   expect_true(is.character(txt))
   expect_true(nchar(txt) > 0)
 

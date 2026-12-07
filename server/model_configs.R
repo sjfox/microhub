@@ -452,12 +452,20 @@ set_inla_forecast_setting <- function(param, value) {
     idx <- which(configs$id == id)
     params <- configs$params[[idx]]
     params[[param]] <- value
-    updated <- tryCatch(update_model_config(configs, id, params), error = function(e) NULL)
-    if (!is.null(updated)) {
+    updated <- tryCatch(update_model_config(configs, id, params), error = function(e) e)
+    if (!inherits(updated, "error")) {
       configs <- updated
-    } else {
-      configs$forecast[configs$id == model_config_key("inla", params)] <- TRUE
+      next
+    }
+    # Only switch the tick when the new settings match an existing
+    # configuration; any other failure leaves this one ticked and unchanged,
+    # so INFLAenza never silently drops out of the forecast.
+    duplicate_key <- tryCatch(model_config_key("inla", params), error = function(e) NA_character_)
+    if (!is.na(duplicate_key) && duplicate_key %in% configs$id) {
+      configs$forecast[configs$id == duplicate_key] <- TRUE
       configs$forecast[idx] <- FALSE
+    } else {
+      showNotification(paste("INFLAenza settings were not changed:", conditionMessage(updated)), type = "warning")
     }
   }
   model_configs(configs)

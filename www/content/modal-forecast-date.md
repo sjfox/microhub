@@ -1,1 +1,5 @@
-**Forecast Date** is the date on which you are running the forecast — typically today's date or the date of the most recent data. It can be any date contained within the uploaded dataset. Note that the Saturday of the same MMWR Week as the selected date is used as the reference date (i.e., the last day of the most recent week of observed data).
+**Forecast date** is the day you are making the forecast, usually today. It can be any date covered by your data.
+
+The forecast starts with the week that contains this date (week 0). Weeks are labelled by the day they end, so if your data's weeks end on Saturdays, a forecast dated Wednesday 7 January is labelled with the week ending Saturday 10 January.
+
+The models only use data up to the forecast date. The line under this field shows the latest week of data used and the weeks being forecast, so you can check both before you run.

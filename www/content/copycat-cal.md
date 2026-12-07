@@ -1,28 +1,27 @@
-The **Copycat** model (formerly Copycat) is Copycat's method of analogues approach
-[[1]](https://pubmed.ncbi.nlm.nih.gov/14607808/), run without first building a
-season-indexed trajectory database. Where Copycat buckets historical data into
-discrete seasons, fits a smoothed growth-rate spline per season, and matches
-against that database, Copycat matches directly against real historical
-dates, so no season boundary ever has to be defined.
+The **Copycat** model uses the method of analogues
+[[1]](https://pubmed.ncbi.nlm.nih.gov/14607808/): it finds past weeks whose
+recent trend looks like today's and copies what happened next. It matches
+directly against real historical dates rather than first splitting the data
+into seasons, so no season boundary ever has to be defined. (MicroHub 2.1
+replaced an earlier, spline-based Copycat with this version.)
 
 Let $C_{w,y,a}$ be the raw hospitalization count for epiweek $w$, year $y$,
-and age group $a$. As in Copycat, we work with the observed logarithmic growth
+and target group $a$. We work with the observed logarithmic growth
 rate,
 
 $$
 g_{w,y,a} = \log\!\left(\frac{C_{w,y,a} + 1}{C_{w-1,y,a} + 1}\right),
 $$
 
-computed once, continuously, across the entire historical record for each age
-group -- there is no per-season restart of this series.
+computed once, continuously, across the entire historical record for each
+target group -- there is no per-season restart of this series.
 
 **Matching.** For the current date, we take the last "Recent Weeks to Use"
 real growth-rate values. Rather than scoring every date in the historical
 record, Copycat assumes the data is weekly and compares today against the
 same calendar position 1 year back, 2 years back, 3 years back, and so on --
 exact 52-week multiples. Each of those anchors is widened into a ring of
-neighboring weeks by the "Respiratory Week Range" setting (default 2 weeks,
-same meaning as Copycat's): any historical week within that many weeks of a
+neighboring weeks by the "Respiratory Week Range" setting (default 2 weeks): any historical week within that many weeks of a
 yearly anchor becomes a candidate. This is plain calendar-week arithmetic,
 not epiweek, so there's no 52-vs-53-week-year boundary handling to get
 wrong, and because only a small ring of weeks around each yearly anchor is
@@ -86,7 +85,7 @@ needing a fitted curve to hang it on.
 There is no separate observation-noise layer added on top of the simulated
 trajectories -- the growth-rate perturbation above already reflects the
 data's own volatility, so an additional Poisson- or Beta-noise step (as used
-in Copycat) turned out to be redundant at best and prone to badly distorting
+in the earlier spline-based Copycat) turned out to be redundant at best and prone to badly distorting
 small proportions at worst. Instead, the one thing that layer used to also
 do -- turning a continuous simulated value into a realistic one -- is handled
 directly: Counts forecasts are rounded to the nearest non-negative integer

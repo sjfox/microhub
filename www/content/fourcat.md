@@ -2,4 +2,4 @@ The **FourCAT** (Fourier-augmented Calendar Aware Transformer) model is a deep l
 
 The model is trained across multiple random seeds and forecasts are ensembled by averaging quantile predictions across seeds to improve robustness.
 
-No additional settings are required. FourCAT uses the forecast date, data to drop, and forecast horizon configured in the **Data Upload & Settings** tab.
+No additional settings are required. FourCAT uses the forecast date, excluded recent weeks and weeks ahead set on the **Forecast** tab.

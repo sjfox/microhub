@@ -1268,7 +1268,7 @@ retrospective_run_blockers <- reactive({
       blockers <- c(
         blockers,
         if (length(comparison_safeguards()$excluded_seasons) == 0)
-          "the First/Last Reference Week range covers no forecastable weeks"
+          "the range from First to Last forecast week has no weeks that can be forecast"
         else "every forecast week in the range falls in a season left out of training (Forecast > Advanced settings)"
       )
     }
@@ -2165,7 +2165,11 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
     )
   )
   coverage_cols <- intersect(c("50% coverage (target 50%)", "95% coverage (target 95%)"), names(display_tbl))
-  if (length(coverage_cols) > 0) dt <- formatString(dt, coverage_cols, suffix = "%")
+  # One decimal place throughout ("90.0%", not "90%" beside "89.2%"); the
+  # values stay numeric so the column still sorts correctly.
+  if (length(coverage_cols) > 0) {
+    dt <- formatCurrency(dt, coverage_cols, currency = "%", before = FALSE, digits = 1, mark = "")
+  }
 
   if (highlight_best) {
     dt <- dt |>

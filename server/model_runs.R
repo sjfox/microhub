@@ -196,8 +196,6 @@ run_research_model <- function(model_id) {
 
 # Kept for scripts and tests: run a model's Research-tab configuration.
 run_baseline_regular_model <- function(show_progress = TRUE) run_model_config(research_selected_config("baseline_regular"), show_progress)
-run_baseline_seasonal_model <- function(show_progress = TRUE) run_model_config(research_selected_config("baseline_seasonal"), show_progress)
-run_baseline_opt_model <- function(show_progress = TRUE) run_model_config(research_selected_config("baseline_opt"), show_progress)
 
 run_default_model_suite <- function() {
   req(rv$raw_data, isTRUE(rv$valid_data))

@@ -619,7 +619,7 @@ output$active_dataset_ui <- renderUI({
         "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
         "September 2023 to the week ending 3 Jan 2026, with state populations. ",
         "The forecast date is set to 7 Jan 2026, so the forecast starts with the week ending 10 Jan 2026. ",
-        "The US influenza season usually runs October\u2013April (Zone A), so the country below is set to the United States. ",
+        "The US influenza season usually runs September\u2013May (Zone B), so the country below is set to the United States. ",
         "With your own data, choose your own country."
       )
     } else {

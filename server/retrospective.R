@@ -1,34 +1,17 @@
 # Retrospective forecasting ===================================================
 
-retrospective <- reactiveValues(
-  raw_data = NULL,
-  valid_data = FALSE,
-  # The data in use and messages about the last upload (server/data_setup.R).
-  upload_errors = NULL,
-  upload_errors_title = NULL,
-  upload_name = NULL,
-  upload_datapath = NULL,
-  upload_note = NULL,
+# The page's state: the shared fields (R/workflow_state.R), including its own
+# data and INFLAenza files, plus its comparison.
+retrospective <- new_workflow_state(
   result = NULL,
   # The settings snapshot the shown result was run with, and whether that
   # run was stopped early (adopt_comparison_result()). Shown results are out
   # of date when the snapshot differs from current_comparison_settings().
   result_settings = NULL,
   result_incomplete = FALSE,
-  pending_upload = NULL,
   # Seasons to leave out, copied or restored, waiting for the season choices
   # of the new data (server/comparison_jobs.R).
   pending_excluded_seasons = NULL,
-  # The retrospective tab has its own dataset, so it needs its own neighbor
-  # graph validated against THAT dataset's target groups -- the Data tab's
-  # rv$neighbor_graph was checked against a possibly different group set.
-  neighbor_graph = NULL,
-  neighbor_graph_validation = NULL,
-  neighbor_graph_name = NULL,
-  season_groups = NULL,
-  season_groups_validation = NULL,
-  season_groups_name = NULL,
-  configs = NULL,
   # Global ensemble member selection (model labels), shared across every
   # retrospective group -- NOT keyed per group. "Run Ensemble" applies this
   # same set (skipping any group a given member didn't complete in) to

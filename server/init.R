@@ -7,19 +7,10 @@ session_plot_dir <- file.path(tempdir(), paste0("plots-", session$token))
 dir.create(session_plot_dir, recursive = TRUE, showWarnings = FALSE)
 session$onSessionEnded(function() unlink(session_plot_dir, recursive = TRUE))
 
-# Reactive values to store data and forecasts
-rv <- reactiveValues(
+# The page's state: the shared fields (R/workflow_state.R) plus its forecasts.
+rv <- new_workflow_state(
   batch_running = FALSE,
   forecast_signature = NULL,
-  raw_data = NULL,
-  valid_data = NULL,
-  pending_upload = NULL,
-  # The data in use and messages about the last upload (server/data_setup.R).
-  upload_name = NULL,
-  upload_datapath = NULL,
-  upload_note = NULL,
-  upload_errors = NULL,
-  upload_errors_title = NULL,
   quantiles_needed = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99),
   # Weekly forecasts, one entry per model configuration id (server/model_runs.R).
   model_results = list(),
@@ -27,20 +18,13 @@ rv <- reactiveValues(
   research_plot_label = list(),
   # Configuration ids the last Generate forecast ran.
   last_generate_ids = NULL,
-  valid_pop = NULL,
   ensemble = NULL,
   ensemble_members = NULL,
   ensemble_method = NULL,
   outside_models = list(),
   outside_model_validations = list(),
   last_outside_model_validation = NULL,
-  neighbor_graph = NULL,
-  neighbor_graph_validation = NULL,
-  neighbor_graph_name = NULL,
-  season_groups = NULL,
-  season_groups_validation = NULL,
-  season_groups_name = NULL,
-  run_all_results = NULL,
+  run_all_results = NULL
 )
 
 # Disable action buttons initially

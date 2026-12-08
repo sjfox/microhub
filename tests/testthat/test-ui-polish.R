@@ -138,3 +138,13 @@ test_that("both workflows describe INFLAenza files the same way", {
   expect_match(bad, "1 error(s): the seasonal groups were not added", fixed = TRUE)
   expect_null(inla_file_status_ui("neighbor_graph", NULL, NULL, NULL))
 })
+
+test_that("both workflow pages start from the same state fields", {
+  shiny::isolate({
+    state <- new_workflow_state(result = NULL)
+    expect_true(all(names(WORKFLOW_STATE_FIELDS) %in% names(state)))
+    expect_false(state$valid_data)
+    expect_true("result" %in% names(state))
+  })
+  expect_error(new_workflow_state(raw_data = 1), "Already a shared workflow field")
+})

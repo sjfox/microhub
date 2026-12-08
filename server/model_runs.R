@@ -27,10 +27,16 @@ model_progress <- function(amount, detail, show_progress) {
   }
 }
 
-build_model_plot <- function(forecast_df, caption) {
+# `groups`: draw only these target groups (default: all of them).
+build_model_plot <- function(forecast_df, caption, groups = NULL) {
+  data_df <- plot_data()
+  if (!is.null(groups)) {
+    forecast_df <- forecast_df[as.character(forecast_df$target_group) %in% groups, , drop = FALSE]
+    data_df <- data_df[as.character(data_df$target_group) %in% groups, , drop = FALSE]
+  }
   grid <- plot_forecasts(
     forecast_df = forecast_df,
-    data_df = plot_data(),
+    data_df = data_df,
     seasonality = input$seasonality
   )
 
@@ -55,6 +61,37 @@ save_model_plot_png <- function(plot_path, plot_obj) {
     dpi = 300,
     bg = "white"
   )
+}
+
+# Target-group picker for a Results forecast plot: previous / next buttons
+# around a list of groups, with "All groups" first when there are few enough
+# to draw together (R/plot.R). Draws `<id>_ui`; hidden with a single group.
+# Returns a reactive with the groups to draw.
+target_group_picker <- function(id, groups, label = "Target group") {
+  prev_id <- paste0("previous_", id)
+  next_id <- paste0("next_", id)
+  output[[paste0(id, "_ui")]] <- renderUI({
+    g <- groups()
+    if (length(g) <= 1) return(NULL)
+    choices <- target_group_choices(g)
+    current <- isolate(input[[id]])
+    selected <- if (!is.null(current) && current %in% choices) current else unname(choices[[1]])
+    tags$div(class = "target-group-picker",
+      tags$label(class = "control-label", `for` = id, label),
+      layout_columns(col_widths = c(2, 8, 2), class = "mb-2",
+        actionButton(prev_id, NULL, icon = icon("chevron-left"), width = "100%", title = "Previous"),
+        selectizeInput(id, NULL, choices = choices, selected = selected, width = "100%"),
+        actionButton(next_id, NULL, icon = icon("chevron-right"), width = "100%", title = "Next")))
+  })
+  move <- function(step) {
+    choices <- unname(target_group_choices(groups()))
+    at <- match(input[[id]], choices)
+    if (is.na(at)) at <- 1L
+    updateSelectizeInput(session, id, selected = choices[[(at - 1L + step) %% length(choices) + 1L]])
+  }
+  observeEvent(input[[prev_id]], move(-1L))
+  observeEvent(input[[next_id]], move(1L))
+  reactive(resolve_target_group_choice(input[[id]], groups()))
 }
 
 clear_model_run_output <- function(rv_key, plot_output_id, download_button_id) {
@@ -82,6 +119,21 @@ clear_default_model_suite_outputs <- function() {
   clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
   rv$ensemble_members <- NULL
   rv$ensemble_method <- NULL
+}
+
+# The configurations behind the stored forecasts, in table order, ticked for
+# Generate forecast: what Export > Model settings used (.json) saves.
+forecast_model_configs_used <- function() {
+  results <- model_results_in_order()
+  rows <- lapply(names(results), function(id) {
+    config <- attr(results[[id]], "microhub_config")
+    if (is.null(config)) config <- model_configs()[model_configs()$id == id, , drop = FALSE]
+    if (NROW(config) == 0 || !has_forecast_rows(results[[id]])) return(NULL)
+    config$forecast <- TRUE
+    config$compare <- FALSE
+    config
+  })
+  dplyr::bind_rows(empty_model_configs(), dplyr::bind_rows(rows))
 }
 
 # Stored forecasts in configuration-table order (so baselines come first).
@@ -119,7 +171,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": the uploaded seasonal grouping does not distinguish these target groups, so '",
       params$seasonal, "' was replaced by '", seasonal_used,
-      "'. Upload a seasonal grouping in Research → INFLAenza to fit separate curves."
+      "'. Upload a seasonal grouping in Real-time forecast › Explore models › INFLAenza to fit separate curves."
     ), type = "warning", duration = 12)
   }
   interaction_used <- attr(results, "interaction_used")
@@ -127,7 +179,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": no usable neighbor graph for these target groups, so the '", params$interaction,
       "' structure was replaced by '", interaction_used,
-      "'. Upload a neighbor graph in Research → INFLAenza to fit the spatial model."
+      "'. Upload a neighbor graph in Real-time forecast › Explore models › INFLAenza to fit the spatial model."
     ), type = "warning", duration = 12)
   }
 }
@@ -171,6 +223,9 @@ run_model_config <- function(config, show_progress = TRUE) {
       data_type = data_type(),
       growth_cap = !model_is_baseline(config$model_id) && isTRUE(input$limit_growth)
     )
+    # The settings that produced this forecast, for Export > Model settings
+    # used (.json), even if the configuration is edited afterwards.
+    attr(formatted, "microhub_config") <- config
     rv$model_results[[config$id]] <- formatted
     model_progress(0.8, "Plotting results...", show_progress)
     show_research_plot(config, formatted)

@@ -17,6 +17,9 @@ retrospective <- reactiveValues(
   time_period_stale = FALSE,
   stale_modal_shown = FALSE,
   pending_upload = NULL,
+  # Seasons to leave out, copied or restored, waiting for the season choices
+  # of the new data (server/comparison_jobs.R).
+  pending_excluded_seasons = NULL,
   # The retrospective tab has its own dataset, so it needs its own neighbor
   # graph validated against THAT dataset's target groups -- the Data tab's
   # rv$neighbor_graph was checked against a possibly different group set.
@@ -492,14 +495,10 @@ retrospective_has_population <- reactive({
 })
 
 # Configurations ticked for Compare (server/model_configs.R), in the
-# comparison engine's format. Development models (FourCAT) run only with
-# Research options on. Regular Baseline is always included: it is the
+# comparison engine's format. Regular Baseline is always included: it is the
 # reference every relative score is measured against.
 comparison_run_configs <- reactive({
   configs <- model_configs()
-  if (!isTRUE(input$retrospective_research)) {
-    configs <- configs[!vapply(configs$model_id, function(id) identical(model_catalog()[[id]]$kind, "development"), logical(1)), , drop = FALSE]
-  }
   baseline <- new_model_config("baseline_regular")
   if (!any(configs$compare & configs$id == baseline$id)) {
     existing <- configs[configs$id == baseline$id, , drop = FALSE]
@@ -925,7 +924,6 @@ process_retrospective_load <- function(source_dir) {
     merged_configs <- merge_comparison_configs(model_configs(), loaded$result$run_configs, has_population = has_population)
     loaded$result <- relabel_retrospective_result(
       loaded$result, legacy_label_map(loaded$result$run_configs, merged_configs, has_population = has_population))
-    updateCheckboxInput(session, "retrospective_research", value = TRUE)
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
     retrospective$run_name <- retrospective_null_coalesce(loaded$run_name, "")
@@ -997,9 +995,13 @@ process_retrospective_load <- function(source_dir) {
     # A saved comparison made under different safeguards (growth limit,
     # seasons left out) than the current Forecast settings can be reviewed but
     # not extended: the next run starts fresh.
+    # Compare's training settings are set to the saved comparison's, so it can
+    # be extended. Only a comparison saved with a setting that no longer
+    # exists (a data start date) has to be rerun.
     saved_sg <- loaded$result$safeguards
-    current_sg <- isolate(comparison_safeguards())
-    safeguards_differ <- !retrospective_safeguards_match(saved_sg, current_sg)
+    if (!is.null(saved_sg)) set_comparison_training_settings(saved_sg$excluded_seasons, saved_sg$growth_cap)
+    safeguards_differ <- !retrospective_safeguards_match(saved_sg, list(growth_cap = saved_sg$growth_cap,
+                                                                       excluded_seasons = saved_sg$excluded_seasons))
     retrospective$result_stale <- safeguards_differ
     retrospective$time_period_stale <- was_stopped || safeguards_differ
     comparison_job$cancelled <- was_stopped
@@ -1028,6 +1030,7 @@ process_retrospective_load <- function(source_dir) {
   if (!is.null(retrospective$result$zip_path) && file.exists(retrospective$result$zip_path)) {
     enable("download_retrospective_zip")
   }
+  nav_select("compare_nav", "results", session = session)
 }
 
 observeEvent(input$retrospective_load_run_dir, {
@@ -1075,7 +1078,7 @@ output$download_retrospective_template <- downloadHandler(
     paste0("microhub-template-retrospective-groups_", Sys.Date(), ".csv")
   },
   content = function(file) {
-    file.copy(file.path("data", if (isTRUE(input$retrospective_research)) "microhub-template-retrospective-groups.csv" else "microhub-template.csv"), file)
+    file.copy(file.path("data", if (identical(input$retrospective_template_choice, "groups")) "microhub-template-retrospective-groups.csv" else "microhub-template.csv"), file)
   }
 )
 
@@ -1122,7 +1125,9 @@ observeEvent(input$confirm_retrospective_file_upload, {
   upload_info <- retrospective$pending_upload
   retrospective$pending_upload <- NULL
   removeModal()
-  process_retrospective_upload(upload_info)
+  if (isTRUE(upload_info$from_forecast)) use_weekly_comparison_data()
+  else if (isTRUE(upload_info$example)) use_comparison_example()
+  else process_retrospective_upload(upload_info)
 }, ignoreInit = TRUE)
 
 output$retrospective_upload_status_ui <- renderUI({
@@ -1132,6 +1137,19 @@ output$retrospective_upload_status_ui <- renderUI({
       style = "padding:8px 12px; margin-bottom:8px;",
       tags$strong("Validation errors:"),
       tags$ul(lapply(retrospective$upload_errors, tags$li))
+    ))
+  }
+
+  if (isTRUE(retrospective$valid_data) && identical(retrospective$upload_name, COMPARISON_EXAMPLE_NAME)) {
+    return(div(
+      class = "alert alert-secondary",
+      style = "padding:8px 12px; margin-bottom:8px;",
+      tags$strong("Example data: "),
+      "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
+      "February 2022 to July 2026 (finalized data, from the workshop exercises). ",
+      "The forecast weeks are set to the 2025\u201326 season from November to the end of March (22 weeks), ",
+      "and the country to the United States (Zone B, season usually September\u2013May). ",
+      "With all the standard models this takes several minutes; fewer weeks or models run faster."
     ))
   }
 
@@ -1187,8 +1205,22 @@ output$retrospective_run_size_ui <- renderUI({
   } else {
     length(retrospective_upload_group_values())
   }
-  n_runs <- n_dates * n_configs * n_groups
+  # Comparing again after a complete comparison fits only new configurations
+  # (server/comparison_jobs.R).
+  result <- retrospective$result
+  extending <- !is.null(result) && !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
+  n_reused <- 0L
+  if (extending) {
+    aligned <- align_run_ids_with_result(comparison_run_configs(), result$run_configs, has_population = retrospective_has_population())
+    n_reused <- sum(aligned$run_id %in% result$run_configs$run_id)
+  }
+  n_new_configs <- n_configs - n_reused
+  n_runs <- n_dates * n_new_configs * n_groups
 
+  if (extending && n_new_configs == 0) {
+    return(div(class = "alert alert-light", style = "padding:8px 12px; margin:10px 0;",
+      "Every ticked configuration is already in this comparison. Tick more to add them, or change the forecast weeks or settings to start a new comparison."))
+  }
   if (n_runs == 0) {
     return(NULL)
   }
@@ -1212,7 +1244,8 @@ output$retrospective_run_size_ui <- renderUI({
     paste0(n_runs, " model-date fit(s)"),
     tags$span(
       style = "display:block; font-size:.875em;",
-      paste0(n_dates, " forecast week(s) x ", n_configs, " model configuration(s)", group_span)
+      paste0(n_dates, " forecast week(s) x ", n_new_configs, if (extending) " new" else "", " model configuration(s)", group_span,
+             if (extending) paste0(". The ", n_reused, " configuration(s) already compared are reused.") else "")
     )
   )
 })
@@ -1269,7 +1302,7 @@ retrospective_run_blockers <- reactive({
         blockers,
         if (length(comparison_safeguards()$excluded_seasons) == 0)
           "the range from First to Last forecast week has no weeks that can be forecast"
-        else "every forecast week in the range falls in a season left out of training (Forecast > Advanced settings)"
+        else "every forecast week in the range falls in a season left out of training (3. Advanced settings)"
       )
     }
   }
@@ -1607,16 +1640,11 @@ observe({
 # set. Rescoring uses the global Scoring Reference choice (also applied to
 # every group -- see global_scoring_reference_choice()), so both global
 # settings stay consistent with each other after either one is touched.
-observeEvent(input$run_retrospective_ensemble, {
-  req(retrospective$result, retrospective$raw_data)
-  req(length(input$retrospective_ensemble_models) >= 2)
-  # Defense in depth: the "Run Ensemble" button is only ever enabled when
-  # retrospective_ensemble_members_co_occur_in_any_group() is TRUE (see the
-  # toggleState() observer above), but req() here guards against acting on
-  # a stale click if the result changed out from under the button between
-  # render and click.
-  req(retrospective_ensemble_members_co_occur_in_any_group(input$retrospective_ensemble_models, retrospective$result))
-
+# Rebuilds the combined forecast of every group from `members` and rescores,
+# then rewrites the saved comparison's files. Used by "Rebuild combined
+# forecast" and after extending a comparison. Returns, per group, whether a
+# combined forecast was produced.
+rebuild_comparison_ensemble <- function(members, method) {
   result <- retrospective$result
   group_col <- retrospective_result_group_col()
   group_values <- if (is.null(group_col)) list(NULL) else as.list(retrospective_result_groups())
@@ -1629,8 +1657,8 @@ observeEvent(input$run_retrospective_ensemble, {
 
     ensemble_result <- build_retrospective_ensemble(
       individual_forecasts,
-      ensemble_members = input$retrospective_ensemble_models,
-      method = input$retrospective_ensemble_method
+      ensemble_members = members,
+      method = method
     )
     has_ensemble <- !is.null(ensemble_result) && nrow(ensemble_result) > 0
     group_produced_ensemble <- c(group_produced_ensemble, has_ensemble)
@@ -1690,12 +1718,26 @@ observeEvent(input$run_retrospective_ensemble, {
     }
   }
 
-  retrospective$ensemble_members <- input$retrospective_ensemble_models
-  result$ensemble_models <- input$retrospective_ensemble_models
-  result$ensemble_method <- input$retrospective_ensemble_method
+  retrospective$ensemble_members <- members
+  result$ensemble_models <- members
+  result$ensemble_method <- method
 
   retrospective$result <- rewrite_retrospective_output_files(result)
   enable("download_retrospective_zip")
+  group_produced_ensemble
+}
+
+observeEvent(input$run_retrospective_ensemble, {
+  req(retrospective$result, retrospective$raw_data)
+  req(length(input$retrospective_ensemble_models) >= 2)
+  # Defense in depth: the "Run Ensemble" button is only ever enabled when
+  # retrospective_ensemble_members_co_occur_in_any_group() is TRUE (see the
+  # toggleState() observer above), but req() here guards against acting on
+  # a stale click if the result changed out from under the button between
+  # render and click.
+  req(retrospective_ensemble_members_co_occur_in_any_group(input$retrospective_ensemble_models, retrospective$result))
+
+  group_produced_ensemble <- rebuild_comparison_ensemble(input$retrospective_ensemble_models, input$retrospective_ensemble_method)
 
   # The toggleState()/req() checks above only guarantee the chosen members
   # co-occur in AT LEAST ONE group -- a group missing 2+ of them still ends
@@ -2019,16 +2061,73 @@ output$retrospective_plot_model_ui <- renderUI({
   )
 })
 
+# One target group at a time, or all together when there are at most
+# MAX_GROUPS_PER_PLOT (R/plot.R).
+comparison_plot_groups <- target_group_picker("comparison_plot_group", reactive({
+  forecasts <- group_scoped(retrospective$result$forecasts)
+  if (is.null(forecasts) || nrow(forecasts) == 0) return(character())
+  sort(unique(as.character(forecasts$target_group)))
+}), label = "Forecast plot: target group")
+
 output$retrospective_ensemble_forecast_plot <- renderPlot({
   req(retrospective$result, retrospective$raw_data)
+  groups <- comparison_plot_groups()
+  forecasts <- group_scoped(retrospective$result$forecasts)
+  actual <- group_scoped_raw_data()
+  if (length(groups) > 0) {
+    forecasts <- forecasts[as.character(forecasts$target_group) %in% groups, , drop = FALSE]
+    actual <- actual[as.character(actual$target_group) %in% groups, , drop = FALSE]
+  }
 
   plot_retrospective_ensemble_forecasts(
-    forecasts = group_scoped(retrospective$result$forecasts),
-    actual_data = group_scoped_raw_data(),
+    forecasts = forecasts,
+    actual_data = actual,
     forecast_stride = 3L,
     selected_model = input$retrospective_plot_model
   )
+}, height = function() forecast_plot_height(max(1L, length(comparison_plot_groups()))))
+
+observeEvent(input$comparison_go_export_plots, nav_select("compare_nav", "export"))
+
+# 3. Export > Download plots (.pdf): every Results plot, for every dataset.
+comparison_plot_pdf_pages <- function() {
+  result <- retrospective$result
+  datasets <- retrospective_result_groups()
+  if (length(datasets) <= 1) datasets <- list(NULL)
+  unlist(lapply(datasets, function(dataset) {
+    scoped <- function(tbl) {
+      tbl <- group_scoped(tbl, dataset)
+      group_col <- retrospective_result_group_col()
+      if (!is.null(tbl) && !is.null(group_col) && group_col %in% names(tbl)) tbl <- tbl[, setdiff(names(tbl), group_col), drop = FALSE]
+      tbl
+    }
+    comparison_plot_pages(
+      forecasts = scoped(result$forecasts),
+      actual_data = group_scoped_raw_data(dataset),
+      by_target_group = scoped(result$scores$by_target_group),
+      by_forecast_date = scoped(result$scores$by_forecast_date),
+      reference_model = retrospective_null_coalesce(current_group_scoring_reference(result, dataset), "Regular Baseline"),
+      data_type = retrospective_data_type(),
+      dataset = dataset)
+  }), recursive = FALSE)
+}
+
+observe({
+  toggleState("download_comparison_plots_pdf", condition = !is.null(retrospective$result) &&
+                NROW(retrospective$result$forecasts) > 0 && !isTRUE(comparison_job$busy))
 })
+
+output$download_comparison_plots_pdf <- downloadHandler(
+  filename = function() {
+    result <- retrospective$result
+    paste0(if (is.null(result)) "comparison" else basename(result$output_dir), "-plots.pdf")
+  },
+  content = function(file) {
+    req(retrospective$result)
+    pages <- withProgress(message = "Drawing the plots", value = 0.3, comparison_plot_pdf_pages())
+    write_model_plots_pdf(lapply(pages, function(plot) list(plot = plot)), file, width = 11, height = 8.5)
+  }
+)
 
 output$retrospective_forecast_plot_message_ui <- renderUI({
   req(retrospective$result, retrospective$raw_data)
@@ -2250,7 +2349,7 @@ output$retrospective_overall_pooled_card_ui <- renderUI({
         )
       )
     },
-    DTOutput("retrospective_score_overall_pooled_table")
+    DTOutput("retrospective_score_overall_pooled_table", fill = FALSE)
   )
 })
 
@@ -2306,56 +2405,24 @@ output$retrospective_group_scoring_reference_note_ui <- renderUI({
   )
 })
 
-output$retrospective_score_target_group_table <- renderDT({
+comparison_target_group_scores <- reactive({
   req(retrospective$result)
   score_tbl <- group_scoped_drop(retrospective$result$scores$by_target_group)
   req(nrow(score_tbl) > 0)
-
-  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
-})
-
-output$retrospective_score_forecast_date_table <- renderDT({
-  req(retrospective$result)
-  score_tbl <- group_scoped_drop(retrospective$result$scores$by_forecast_date)
-  req(nrow(score_tbl) > 0)
-
-  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
+  score_tbl
 })
 
 output$retrospective_score_target_group_plot <- renderPlot({
-  req(retrospective$result)
-  score_tbl <- group_scoped_drop(retrospective$result$scores$by_target_group)
-  req(nrow(score_tbl) > 0)
-
   plot_retrospective_target_group_scores(
-    score_tbl,
+    comparison_target_group_scores(),
     reference_model = current_group_scoring_reference(retrospective$result),
     data_type = retrospective_data_type()
   )
+}, height = function() {
+  score_tbl <- tryCatch(comparison_target_group_scores(), error = function(e) NULL)
+  if (is.null(score_tbl)) return(420)
+  retrospective_target_group_plot_height(dplyr::n_distinct(score_tbl$target_group), dplyr::n_distinct(score_tbl$model))
 })
-
-output$download_retrospective_score_target_group_plot <- downloadHandler(
-  filename = function() {
-    "retrospective-target-group-scores.png"
-  },
-  content = function(file) {
-    req(retrospective$result)
-    score_tbl <- group_scoped_drop(retrospective$result$scores$by_target_group)
-    req(nrow(score_tbl) > 0)
-
-    ggplot2::ggsave(
-      filename = file,
-      plot = plot_retrospective_target_group_scores(
-        score_tbl,
-        reference_model = current_group_scoring_reference(retrospective$result),
-        data_type = retrospective_data_type()
-      ),
-      width = 12,
-      height = 7,
-      dpi = 300
-    )
-  }
-)
 
 output$retrospective_score_forecast_date_plot <- renderPlot({
   req(retrospective$result)
@@ -2367,28 +2434,6 @@ output$retrospective_score_forecast_date_plot <- renderPlot({
     reference_model = current_group_scoring_reference(retrospective$result)
   )
 })
-
-output$download_retrospective_score_forecast_date_plot <- downloadHandler(
-  filename = function() {
-    "retrospective-forecast-date-scores.png"
-  },
-  content = function(file) {
-    req(retrospective$result)
-    score_tbl <- group_scoped_drop(retrospective$result$scores$by_forecast_date)
-    req(nrow(score_tbl) > 0)
-
-    ggplot2::ggsave(
-      filename = file,
-      plot = plot_retrospective_forecast_date_scores(
-        score_tbl,
-        reference_model = current_group_scoring_reference(retrospective$result)
-      ),
-      width = 12,
-      height = 7,
-      dpi = 300
-    )
-  }
-)
 
 output$download_retrospective_zip <- downloadHandler(
   filename = function() {

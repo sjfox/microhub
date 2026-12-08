@@ -3,7 +3,7 @@
 # A *model configuration* is one model plus its settings, under a name the
 # user sees ("STArima", "STArima (K: 5)"). One table of configurations is
 # shared by every part of the app: Generate forecast runs those ticked for
-# Forecast, Compare past performance runs those ticked for Compare, and the
+# Forecast, Test model performance runs those ticked for Compare, and the
 # Research tabs run one at a time. Everything in this file is pure (no Shiny
 # state) so it can be unit-tested; server/model_configs.R holds the UI.
 #
@@ -59,7 +59,7 @@ model_catalog <- function() {
           label = "Seasonality", short = "Seasonality", type = "choice", default = "shared",
           choices = c("Shared across all groups (default)" = "shared", "One curve per seasonal group" = "season_group",
                       "One curve per target group" = "target_group"),
-          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Research > INFLAenza).",
+          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Real-time forecast › Explore models › INFLAenza).",
           advanced = TRUE
         ),
         interaction = list(
@@ -67,7 +67,7 @@ model_catalog <- function() {
           choices = c("Exchangeable (default)" = "exchangeable", "Independent (iid)" = "iid", "None (shared trend)" = "none",
                       "Exchangeable + main trend" = "exchangeable_main", "Independent + main trend" = "iid_main",
                       "Spatial (neighbor graph)" = "besagproper"),
-          help = "How target groups' trends relate. Spatial (Research > INFLAenza only) needs a neighbor graph; without one it falls back to Exchangeable.",
+          help = "How target groups' trends relate. Spatial (Real-time forecast › Explore models › INFLAenza only) needs a neighbor graph; without one it falls back to Exchangeable.",
           advanced = TRUE
         )
       )
@@ -568,7 +568,7 @@ model_configs_from_json <- function(text) {
 # Applies configurations read from a settings file. "replace" swaps the whole
 # list for the file's; "add" keeps the current list and adds the file's
 # configurations, skipping any already in it. With tick_compare (loading from
-# Compare past performance) every loaded configuration, including one that
+# Test model performance) every loaded configuration, including one that
 # was already in the list, is ticked for Compare. Returns list(configs,
 # added = ids, duplicates = labels of existing configurations matched).
 apply_loaded_model_configs <- function(configs, loaded, mode = c("replace", "add"), tick_compare = FALSE) {

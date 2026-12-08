@@ -36,3 +36,23 @@ test_that("simple score summaries retain comparator, coverage, and sample size",
   expect_true(all(c("Model", "Relative WIS", "95% coverage (target 95%)", "Forecasts scored") %in% names(table$x$data)))
   expect_false("Log WIS" %in% names(table$x$data))
 })
+
+test_that("a saved comparison includes a model settings file Load settings can read", {
+  data <- tibble(date = as.Date("2026-01-03") + 7 * 0:8, target_group = "Overall", value = 10:18)
+  runner <- list(baseline_regular = list(label = "Regular Baseline", run = function(train_data, horizon, quantiles_needed, seasonality, params) {
+    tibble(horizon = 1L, target_group = "Overall", output_type = "quantile", output_type_id = "0.5", value = 15)
+  }))
+  result <- run_retrospective_forecasts(data, reference_dates = data$date[5:6], models = "baseline_regular",
+    horizon = 1L, seasonality = "E", quantiles_needed = .5, output_dir = tempfile("comparison-"),
+    runners = runner, auto_ensemble = FALSE)
+  expect_true(COMPARISON_MODEL_SETTINGS_FILE %in% zip::zip_list(result$zip_path)$filename)
+  configs <- model_configs_from_json(readLines(file.path(result$output_dir, COMPARISON_MODEL_SETTINGS_FILE)))
+  expect_equal(configs$model_id, "baseline_regular")
+  expect_true(configs$compare)
+  expect_false(configs$forecast)
+  # A folder without model configurations still zips, just without the file.
+  dir <- tempfile("no-configs-")
+  dir.create(dir)
+  writeLines("hello", file.path(dir, "unrelated.csv"))
+  expect_false(COMPARISON_MODEL_SETTINGS_FILE %in% zip::zip_list(write_retrospective_zip(dir))$filename)
+})

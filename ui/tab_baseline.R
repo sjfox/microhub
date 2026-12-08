@@ -1,5 +1,5 @@
 nav_panel(
-  title = "Baseline",
+  title = "Baselines",
   navset_card_underline(
     nav_panel(
       "Regular Baseline",

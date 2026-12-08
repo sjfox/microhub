@@ -108,25 +108,26 @@ ui <- page_navbar(
   navbar_options = navbar_options(bg = "#002454", theme = "dark"),
 
   id = "main_nav",
-  nav_panel("Forecast", value = "forecast",
+  nav_panel("Real-time forecast", value = "forecast",
     uiOutput("forecast_freshness_ui"),
     navset_card_underline(id = "forecast_nav",
       source("ui/tab_data.R", local = TRUE)$value,
       source("ui/tab_ensemble.R", local = TRUE)$value,
-      source("ui/tab_download.R", local = TRUE)$value
+      source("ui/tab_download.R", local = TRUE)$value,
+      nav_panel("4. Explore models", value = "explore",
+        tags$p(class = "workflow-intro", "Try one model configuration at a time on your real-time data and see its forecast. Each forecast you run here is added to Results and Export. Settings are shared with Generate forecast and Test model performance."),
+        navset_card_underline(id = "explore_nav",
+          source("ui/tab_inlaenza.R", local = TRUE)$value,
+          source("ui/tab_calcopycat.R", local = TRUE)$value,
+          source("ui/tab_newgbqr.R", local = TRUE)$value,
+          source("ui/tab_starima.R", local = TRUE)$value,
+          source("ui/tab_baseline.R", local = TRUE)$value,
+          source("ui/tab_development.R", local = TRUE)$value
+        )
+      )
     )
   ),
   source("ui/tab_retrospective.R", local = TRUE)$value,
-  nav_panel("Research", value = "research",
-    tags$p(class = "workflow-intro", "Run one model configuration at a time and see its forecast. Settings are shared with Generate forecast and Compare past performance. Experimental models are excluded from the standard workflow."),
-    uiOutput("research_freshness_ui"),
-    actionButton("reset_research_settings", "Reset all model settings to recommended", class = "btn-outline-secondary"),
-    navset_card_underline(
-      source("ui/tab_individual_models.R", local = TRUE)$value,
-      source("ui/tab_baseline.R", local = TRUE)$value,
-      source("ui/tab_development.R", local = TRUE)$value
-    )
-  ),
   source("ui/tab_home.R", local = TRUE)$value,
   nav_spacer(),
   nav_item(tags$span(class = "app-version", title = "MicroHub version", paste0("v", MICROHUB_VERSION)))
@@ -140,12 +141,13 @@ server <- function(input, output, session) {
   source("server/data_upload.R", local = TRUE)
   source("server/model_runs.R",  local = TRUE)
   source("server/model_configs.R", local = TRUE)
-  source("server/research_runs.R", local = TRUE)
+  source("server/research_runs.R", local = TRUE)  # 4. Explore models
   source("server/download.R",    local = TRUE)
   source("server/ensemble.R",    local = TRUE)
   source("server/retrospective.R", local = TRUE)
   source("server/workflow.R", local = TRUE)
   source("server/comparison_jobs.R", local = TRUE)
+  source("server/comparison_data.R", local = TRUE)
 }
 
 shinyApp(ui, server)

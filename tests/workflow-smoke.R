@@ -3,7 +3,6 @@ library(testthat)
 testServer(server, {
   session$setInputs(forecast_date = as.Date("2024-09-25"), data_to_drop = "0 weeks", forecast_output = "all",
     country_select = "Paraguay", seasonality = "E", forecast_horizon = 4, data_type = "count",
-    retrospective_research = FALSE,
     retrospective_data_type = "count", retrospective_seasonality = "E", retrospective_horizon = 4)
   process_uploaded_data(list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data/microhub-template.csv")))
   session$flushReact()
@@ -35,6 +34,18 @@ testServer(server, {
   png_path <- output$ensemble_plot_download
   expect_true(file.exists(png_path))
   expect_identical(readBin(png_path, "raw", 4), as.raw(c(0x89, 0x50, 0x4e, 0x47)))
+  # Three target groups: all of them together by default, or one at a time.
+  expect_equal(forecast_result_groups(), c("Adult", "Overall", "Pediatric"))
+  expect_match(output$forecast_result_group_ui$html, "All groups")
+  session$setInputs(forecast_result_group = "Pediatric")
+  expect_equal(forecast_result_groups(), "Pediatric")
+  expect_match(basename(output$ensemble_plot_download), "regular_baseline_pediatric")
+  session$setInputs(forecast_result_group = ALL_GROUPS_CHOICE)
+  # Export > Model settings used: the settings behind the forecasts, loadable again.
+  used <- model_configs_from_json(readLines(output$download_model_settings_used))
+  expect_equal(used$id, reg_id)
+  expect_true(used$forecast)
+  expect_true(file.info(output$download_plots_pdf)$size > 0)
   # Plots are written per session in the temp dir, never into the app folder.
   expect_true(startsWith(normalizePath(session_plot_dir), normalizePath(tempdir())))
   expect_false(dir.exists(file.path(getwd(), "figures", basename(session_plot_dir))))
@@ -144,18 +155,16 @@ testServer(server, {
   expect_false(short$id %in% model_configs()$id)
 
   # Compare uses the same configurations; Regular Baseline is always the
-  # reference; experimental models only with Research options on.
+  # reference; experimental models are offered too, marked experimental.
   model_configs(set_model_config_flag(model_configs(), reg_id, "compare", FALSE))
   model_configs(dplyr::bind_rows(model_configs(), new_model_config("fourcat", forecast = FALSE, compare = TRUE)))
   rc <- comparison_run_configs()
   expect_identical(rc$run_label[[1]], "Regular Baseline")
   expect_true(all(c("STArima (K: 2)", "STArima (K: 4)") %in% rc$run_label))
-  expect_false("FourCAT" %in% rc$run_label)
-  session$setInputs(retrospective_research = TRUE)
-  expect_true("FourCAT" %in% comparison_run_configs()$run_label)
-  session$setInputs(retrospective_research = FALSE)
+  expect_true("FourCAT" %in% rc$run_label)
   session$flushReact()
   expect_match(output$compare_model_configs_ui$html, "reference")
+  expect_match(output$compare_model_configs_ui$html, "experimental")
   expect_match(output$forecast_model_configs_ui$html, "STArima \\(K: 4\\)")
 
   # Comparison results hand the best configuration back to the forecast.
@@ -207,7 +216,7 @@ testServer(server, {
   session$setInputs(confirm_replace_model_configs = 2)
   expect_identical(model_configs(), default_model_configs())
 
-  # Research tabs run the picked configuration; models without settings
+  # Explore models tabs run the picked configuration; models without settings
   # get their only configuration on first use.
   model_configs(add_model_configs(default_model_configs(), new_model_config("starima", list(fourier_k = "1"), forecast = FALSE))$configs)
   k1 <- model_configs()$id[model_configs()$label == "STArima (K: 1)"]
@@ -246,8 +255,9 @@ testServer(server, {
   expect_match(comparison_job$message, "incomplete")
   expect_gt(nrow(retrospective$result$forecasts), 0)
 
-  # Saved comparisons record their safeguards and reopen with them.
-  session$setInputs(limit_growth = TRUE, excluded_seasons = character(0))
+  # Saved comparisons record their safeguards and reopen with them: Compare's
+  # own settings are set to the saved ones, so it can be extended.
+  session$setInputs(retrospective_limit_growth = TRUE, retrospective_excluded_seasons = character(0))
   same <- run_retrospective_forecasts(rv$raw_data, reference_dates = sort(unique(rv$raw_data$date))[140],
     models = "baseline_regular", horizon = 1L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
     output_dir = tempfile("safeguard-comparison-"), auto_ensemble = FALSE)
@@ -256,16 +266,33 @@ testServer(server, {
   expect_true(retrospective$result$safeguards$growth_cap)
   expect_true(retrospective$result$safeguards$recorded)
   expect_false(retrospective$time_period_stale)
-  # Different safeguards: reviewable, but the next run starts fresh.
   write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = 2022L))
   process_retrospective_load(same$output_dir)
   expect_equal(retrospective$result$safeguards$excluded_seasons, 2022L)
-  expect_true(retrospective$time_period_stale)
-  session$setInputs(excluded_seasons = "2022")
-  process_retrospective_load(same$output_dir)
+  expect_identical(isolate(retrospective$pending_excluded_seasons), "2022")
   expect_false(retrospective$time_period_stale)
-  session$flushReact()
+  session$setInputs(retrospective_excluded_seasons = "2022")
   expect_match(output$comparison_safeguards_ui$html, "seasons left out of training: 2022")
+  # The Real-time forecast's settings do not change the comparison's...
+  session$setInputs(limit_growth = FALSE, excluded_seasons = "2023")
+  expect_true(comparison_safeguards()$growth_cap)
+  expect_equal(comparison_safeguards()$excluded_seasons, 2022L)
+  # ...until they are copied with Use the real-time forecast's data and settings.
+  use_weekly_comparison_data()
+  expect_identical(isolate(retrospective$pending_excluded_seasons), "2023")
+  session$setInputs(limit_growth = TRUE, excluded_seasons = character(0))
+  # Test model performance's own example: finalized data covering the whole
+  # 2025-26 season, with its forecast weeks inside the data.
+  use_comparison_example()
+  expect_true(retrospective$valid_data)
+  expect_identical(retrospective$upload_name, COMPARISON_EXAMPLE_NAME)
+  expect_setequal(unique(as.character(retrospective$raw_data$target_group)),
+                  c("Delaware", "Florida", "Georgia", "Maryland", "North Carolina"))
+  example_dates <- sort(unique(as.Date(retrospective$raw_data$date)))
+  expect_true(all(as.Date(COMPARISON_EXAMPLE_WEEKS) %in% example_dates))
+  expect_gte(sum(example_dates > as.Date(COMPARISON_EXAMPLE_WEEKS[[2]])), 6)
+  session$flushReact()
+  expect_match(output$retrospective_upload_status_ui$html, "Example data")
   # A comparison saved with the short-lived start date opens but reruns fresh.
   settings_path <- file.path(same$output_dir, "retrospective_run_settings.csv")
   legacy <- readr::read_csv(settings_path, show_col_types = FALSE, col_types = readr::cols(.default = "c"))

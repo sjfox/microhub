@@ -133,6 +133,14 @@ EXAMPLE_DATA_NAME <- "Exercise 1 - influenza hospitalizations, 5 US states.csv"
 EXAMPLE_COUNTRY <- "United States of America"
 is_example_upload <- function(name) identical(name, EXAMPLE_DATA_NAME)
 
+# Example data for Test model performance: the same five states from the
+# workshop's revised (finalized) admissions file, February 2022 to the week
+# ending 4 July 2026, so a whole season can be scored. The forecast weeks are
+# set to the 2025-26 season from November to the end of March (22 weeks).
+COMPARISON_EXAMPLE_FILE <- "microhub-example-comparison.csv"
+COMPARISON_EXAMPLE_NAME <- "Example - influenza hospitalizations, 5 US states, 2022-2026.csv"
+COMPARISON_EXAMPLE_WEEKS <- c("2025-11-01", "2026-03-28")
+
 # The ensemble is stored and exported as "Ensemble" (hub files, saved
 # comparisons), but the app calls it the combined forecast. Selectors and
 # tables show both so the two names are clearly the same thing.

@@ -1,5 +1,5 @@
 nav_panel(
-  title = "Development",
+  title = "Experimental",
   navset_card_underline(
     nav_panel(
       title = "FourCAT",

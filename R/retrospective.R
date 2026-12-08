@@ -1441,12 +1441,48 @@ plot_retrospective_target_group_scores <- function(score_tbl,
     sort(setdiff(unique(as.character(plot_tbl$model)), model_levels))
   )
 
+  n_groups <- dplyr::n_distinct(plot_tbl$target_group)
+  # With many target groups the columns get too narrow to read, so the
+  # heatmap turns: target groups down the side (the plot grows taller, see
+  # retrospective_target_group_plot_height()) and models across the top.
+  if (n_groups > TARGET_GROUP_HEATMAP_MAX_COLUMNS) {
+    group_levels <- c(intersect("Overall", plot_tbl$target_group),
+                      sort(setdiff(unique(as.character(plot_tbl$target_group)), "Overall")))
+    plot_tbl <- plot_tbl |>
+      dplyr::mutate(model = factor(model, levels = model_levels),
+                    target_group = factor(target_group, levels = rev(group_levels)))
+    p <- ggplot2::ggplot(plot_tbl, ggplot2::aes(x = model, y = target_group, fill = score_value)) +
+      ggplot2::geom_tile(color = "white", linewidth = 0.8) +
+      ggplot2::geom_text(ggplot2::aes(label = score_label), size = 3.8) +
+      ggplot2::scale_x_discrete(position = "top", labels = function(x) retrospective_wrap_labels(x, width = 16L)) +
+      ggplot2::labs(
+        title = "Accuracy by target group",
+        subtitle = if (metric$uses_relative) {
+          paste0("Relative WIS: lower is better, and below 1 beats ", reference_model, ".")
+        } else {
+          "WIS: lower is better."
+        },
+        x = NULL, y = "Target group", fill = metric$label
+      ) +
+      ggplot2::theme_minimal(base_size = 14) +
+      ggplot2::theme(
+        axis.text.x.top = ggplot2::element_text(size = 11, vjust = 0),
+        axis.text.y = ggplot2::element_text(size = 11),
+        legend.position = "bottom",
+        plot.title.position = "plot",
+        plot.title = ggplot2::element_text(size = 18, face = "bold"),
+        plot.subtitle = ggplot2::element_text(size = 14),
+        panel.grid = ggplot2::element_blank()
+      )
+    return(retrospective_score_fill_scale(p, metric))
+  }
+
   plot_tbl <- plot_tbl |>
     dplyr::mutate(model = factor(model, levels = rev(model_levels)))
 
   # With more than a few target groups, horizontal labels run into each other
   # ("Overall" over "Pediatric"), so they are angled instead.
-  many_groups <- dplyr::n_distinct(plot_tbl$target_group) > 4
+  many_groups <- n_groups > 4
 
   p <- ggplot2::ggplot(plot_tbl, ggplot2::aes(x = target_group, y = model, fill = score_value)) +
     ggplot2::geom_tile(color = "white", linewidth = 0.8) +
@@ -1483,6 +1519,13 @@ plot_retrospective_target_group_scores <- function(score_tbl,
       panel.grid = ggplot2::element_blank()
     )
 
+  retrospective_score_fill_scale(p, metric)
+}
+
+# Above this many target groups the accuracy heatmap is drawn sideways.
+TARGET_GROUP_HEATMAP_MAX_COLUMNS <- 8L
+
+retrospective_score_fill_scale <- function(p, metric) {
   if (metric$uses_relative) {
     p +
       ggplot2::scale_fill_gradient2(
@@ -1500,6 +1543,52 @@ plot_retrospective_target_group_scores <- function(score_tbl,
         na.value = "#E5E7EB"
       )
   }
+}
+
+# Screen / page height (px) for the accuracy-by-target-group heatmap.
+retrospective_target_group_plot_height <- function(n_groups, n_models) {
+  if (n_groups > TARGET_GROUP_HEATMAP_MAX_COLUMNS) return(max(520, 200 + 30 * n_groups))
+  max(420, 220 + 45 * n_models)
+}
+
+# Every plot from Test model performance > 2. Results, for one dataset, as
+# pages of the comparison's plots PDF: accuracy by target group and by
+# forecast week, then the past forecasts of the combined forecast and of each
+# model, with at most MAX_GROUPS_PER_PLOT target groups on a page.
+comparison_plot_pages <- function(forecasts, actual_data, by_target_group, by_forecast_date,
+                                  reference_model = "Regular Baseline", data_type = "count",
+                                  dataset = NULL) {
+  heading <- function(title) if (is.null(dataset)) title else paste0(dataset, ": ", title)
+  pages <- list()
+  if (!is.null(by_target_group) && nrow(by_target_group) > 0) {
+    pages <- c(pages, list(plot_retrospective_target_group_scores(by_target_group, reference_model, data_type) +
+                             ggplot2::ggtitle(heading("Accuracy by target group"))))
+  }
+  if (!is.null(by_forecast_date) && nrow(by_forecast_date) > 0) {
+    pages <- c(pages, list(plot_retrospective_forecast_date_scores(by_forecast_date, reference_model) +
+                             ggplot2::ggtitle(heading("Accuracy by forecast week"))))
+  }
+  if (is.null(forecasts) || nrow(forecasts) == 0) return(pages)
+  quantiles <- forecasts[forecasts$output_type == "quantile", , drop = FALSE]
+  models <- sort(unique(as.character(quantiles$model)))
+  models <- c(intersect("Ensemble", models), setdiff(models, "Ensemble"))
+  for (model in models) {
+    model_rows <- quantiles[as.character(quantiles$model) == model, , drop = FALSE]
+    chunks <- chunk_target_groups(sort(unique(as.character(model_rows$target_group))))
+    for (i in seq_along(chunks)) {
+      groups <- chunks[[i]]
+      plot <- tryCatch(plot_retrospective_ensemble_forecasts(
+        forecasts = model_rows[as.character(model_rows$target_group) %in% groups, , drop = FALSE],
+        actual_data = actual_data[as.character(actual_data$target_group) %in% groups, , drop = FALSE],
+        selected_model = model), error = function(e) NULL)
+      if (is.null(plot)) next
+      title <- paste0(display_model_name(model), ": past forecasts",
+                      if (length(chunks) > 1) paste0(" (page ", i, " of ", length(chunks), ")") else "")
+      pages <- c(pages, list(plot + ggplot2::ggtitle(heading(title)) +
+                               ggplot2::theme(plot.title = ggplot2::element_text(face = "bold", size = 15))))
+    }
+  }
+  pages
 }
 
 plot_retrospective_forecast_date_scores <- function(score_tbl,
@@ -2208,9 +2297,36 @@ retrospective_model_runners <- function(settings, data_type = "count", neighbor_
   }), model_ids)
 }
 
+# The model configurations a comparison ran, as a model settings file in the
+# Save settings format (R/model_configs.R), each ticked for comparison, so
+# Load settings can read it on either page. Written next to
+# retrospective_run_configs.csv; a comparison that can't be converted (for
+# example, one from an old version) simply has no settings file.
+COMPARISON_MODEL_SETTINGS_FILE <- "microhub-model-settings.json"
+
+write_comparison_model_settings <- function(output_dir) {
+  path <- file.path(output_dir, COMPARISON_MODEL_SETTINGS_FILE)
+  tryCatch({
+    metadata <- readr::read_csv(file.path(output_dir, "retrospective_run_configs.csv"),
+                                col_types = readr::cols(.default = readr::col_character()), progress = FALSE)
+    source_cols <- names(readr::read_csv(file.path(output_dir, "retrospective_source_data.csv"),
+                                         n_max = 0, show_col_types = FALSE, progress = FALSE))
+    configs <- model_configs_from_run_configs(retrospective_run_configs_from_metadata(metadata),
+                                              forecast = FALSE, compare = TRUE,
+                                              has_population = "population" %in% source_cols)
+    if (nrow(configs) == 0) stop("no configurations")
+    writeLines(model_configs_to_json(configs), path)
+    path
+  }, error = function(e) {
+    if (file.exists(path)) unlink(path)
+    NULL
+  })
+}
+
 write_retrospective_zip <- function(output_dir) {
   output_dir <- normalizePath(output_dir, mustWork = TRUE)
   zip_path <- paste0(output_dir, ".zip")
+  write_comparison_model_settings(output_dir)
 
   dir.create(dirname(zip_path), recursive = TRUE, showWarnings = FALSE)
   if (file.exists(zip_path)) {

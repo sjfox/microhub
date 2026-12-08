@@ -66,7 +66,6 @@ freshness_notice <- function() {
   NULL
 }
 output$forecast_freshness_ui <- renderUI(freshness_notice())
-output$research_freshness_ui <- renderUI(freshness_notice())
 
 output$forecast_setup_summary_ui <- renderUI({
   if (!isTRUE(rv$valid_data)) return(helpText("Upload a CSV or try example data to get started."))
@@ -110,9 +109,11 @@ observeEvent(input$load_example_data, {
 output$comparison_has_results <- reactive(!is.null(retrospective$result))
 outputOptions(output, "comparison_has_results", suspendWhenHidden = FALSE)
 output$comparison_empty_ui <- renderUI({
-  if (is.null(retrospective$result)) div(class = "empty-state", h3("How did the models perform?"),
-    p("Choose data and a range of past forecast weeks, then select Compare models. Scores and forecasts will appear here."))
+  if (is.null(retrospective$result) && !isTRUE(comparison_job$busy)) div(class = "empty-state", h3("Your comparison will appear here"),
+    p("Start with 1. Data & setup: choose data, past forecast weeks and models, then select Compare models. Or open a saved comparison there."))
 })
+# A one-time copy: the Real-time forecast's data and settings are copied, and
+# later changes on either page do not affect the other.
 use_weekly_comparison_data <- function() {
   req(isTRUE(rv$valid_data), rv$active_upload_datapath)
   process_retrospective_upload(list(datapath = rv$active_upload_datapath, name = rv$active_upload_name))
@@ -121,25 +122,20 @@ use_weekly_comparison_data <- function() {
   # Same reporting delay as the weekly forecast, so the comparison neither
   # trains on nor scores against weeks that are still being reported.
   updateSelectInput(session, "retrospective_data_to_drop", selected = input_or_default(input$data_to_drop, "0 weeks"))
+  set_comparison_training_settings(input$excluded_seasons, isTRUE(input_or_default(input$limit_growth, TRUE)))
 }
-observeEvent(rv$active_upload_datapath, {
-  if (is.null(retrospective$raw_data) && isTRUE(rv$valid_data)) use_weekly_comparison_data()
-})
 observeEvent(input$use_forecast_data, {
   if (!isTRUE(rv$valid_data)) {
-    showNotification("Upload data in Forecast first, or choose another dataset below.", type = "message")
+    showNotification("Upload data in Real-time forecast first, or upload a dataset here.", type = "message")
     return()
   }
   if (!is.null(retrospective$result)) {
-    retrospective$pending_upload <- list(datapath = rv$active_upload_datapath, name = rv$active_upload_name)
+    retrospective$pending_upload <- list(datapath = rv$active_upload_datapath, name = rv$active_upload_name, from_forecast = TRUE)
     showModal(modalDialog(title = "Use the forecast dataset?",
       "This replaces the comparison shown here. Save it first if you need to keep it.",
       footer = tagList(modalButton("Keep comparison"), actionButton("confirm_retrospective_file_upload", "Use dataset"))))
   } else use_weekly_comparison_data()
 })
-observeEvent(input$retrospective_research, {
-  if (!isTRUE(input$retrospective_research)) mark_retrospective_result_stale(time_period_changed = TRUE)
-}, ignoreInit = TRUE)
 
 observe({
   req(forecasts_current())
@@ -149,13 +145,25 @@ observe({
   if (!is.null(current) && current %in% models && !"Ensemble" %in% models) selected <- current
   updateSelectInput(session, "forecast_result_model", choices = model_display_choices(c(intersect("Ensemble", models), setdiff(models, "Ensemble"))), selected = selected)
 })
-forecast_result_plot_obj <- reactive({
+forecast_result_forecasts <- reactive({
   req(forecasts_current(), input$forecast_result_model)
   forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
   req(nrow(forecasts) > 0)
-  build_model_plot(forecasts, paste("Forecast:", display_model_name(input$forecast_result_model)))
+  forecasts
 })
-output$forecast_result_plot <- renderPlot(forecast_result_plot_obj())
+# One target group at a time, or all of them together when there are at most
+# MAX_GROUPS_PER_PLOT (R/plot.R).
+forecast_result_groups <- target_group_picker("forecast_result_group", reactive({
+  if (!isTRUE(forecasts_current())) return(character())
+  sort(unique(as.character(combined_results()$target_group)))
+}))
+forecast_result_plot_obj <- reactive({
+  groups <- forecast_result_groups()
+  build_model_plot(forecast_result_forecasts(), paste("Forecast:", display_model_name(input$forecast_result_model)),
+                   groups = if (length(groups) > 0) groups else NULL)
+})
+output$forecast_result_plot <- renderPlot(forecast_result_plot_obj(),
+  height = function() forecast_plot_height(max(1L, length(forecast_result_groups()))))
 # The PNG download follows whichever model is on screen (Ensemble by default).
 observe({
   toggleState("ensemble_plot_download",
@@ -165,8 +173,11 @@ observe({
 output$ensemble_plot_download <- downloadHandler(
   filename = function() {
     forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
+    groups <- forecast_result_groups()
     model_slug <- gsub("[^a-z0-9]+", "_", tolower(input$forecast_result_model))
-    paste0("plot-", model_slug, "_", get_reference_date_label(forecasts), ".png")
+    group_slug <- if (length(groups) == 1 && length(unique(forecasts$target_group)) > 1)
+      paste0("_", gsub("[^a-z0-9]+", "_", tolower(groups))) else ""
+    paste0("plot-", model_slug, group_slug, "_", get_reference_date_label(forecasts), ".png")
   },
   content = function(file) save_model_plot_png(file, forecast_result_plot_obj())
 )
@@ -181,59 +192,57 @@ removable_training_seasons <- reactive({
   seasons[!seasons$current, , drop = FALSE]
 })
 
-observe({
-  seasons <- removable_training_seasons()
-  labels <- paste0(seasons$label, " (", format(seasons$first_date, "%b %Y"), " \u2013 ",
-                   format(seasons$last_date, "%b %Y"),
-                   ifelse(seasons$partial, ", partial data)", ")"))
-  current <- isolate(input$excluded_seasons)
-  updateCheckboxGroupInput(session, "excluded_seasons",
-    choiceNames = as.list(labels), choiceValues = as.list(as.character(seasons$season)),
-    selected = intersect(current, as.character(seasons$season)))
-})
-
-output$excluded_seasons_help_ui <- renderUI({
-  n_out <- length(input$excluded_seasons)
+# Season choices for "Seasons to leave out of training" (Real-time forecast
+# and Test model performance each have their own).
+season_choice_names <- function(seasons) {
+  as.list(paste0(seasons$label, " (", format(seasons$first_date, "%b %Y"), " \u2013 ",
+                 format(seasons$last_date, "%b %Y"), ifelse(seasons$partial, ", partial data)", ")")))
+}
+update_season_choices <- function(input_id, seasons, selected) {
+  updateCheckboxGroupInput(session, input_id,
+    choiceNames = season_choice_names(seasons), choiceValues = as.list(as.character(seasons$season)),
+    selected = intersect(selected, as.character(seasons$season)))
+}
+excluded_seasons_help <- function(n_out, comparison = FALSE) {
   tags$p(class = "plot-helper-text",
     "Leave out whole seasons whose data do not reflect normal patterns, such as the COVID-19 pandemic years. ",
     "Earlier seasons are moved up so the models still see one continuous weekly series; the latest weeks keep their real dates. ",
-    "The season being forecast is always used.",
+    if (comparison) "Past forecast weeks inside a left-out season are skipped." else "The season being forecast is always used.",
     if (n_out > 0) tags$strong(sprintf(" %d season%s left out.", n_out, if (n_out == 1) "" else "s")))
-})
-
-observeEvent(input$exclude_pandemic_seasons, {
-  seasons <- removable_training_seasons()
+}
+pick_pandemic_seasons <- function(input_id, seasons, current) {
   pick <- as.character(intersect(seasons$season, pandemic_season_years()))
   if (length(pick) == 0) {
-    showNotification("Your data contain no complete pandemic seasons (2020 or 2021) before the current season.", type = "message")
+    showNotification("Your data contain no complete pandemic seasons (2020 or 2021) that can be left out.", type = "message")
   }
-  updateCheckboxGroupInput(session, "excluded_seasons", selected = union(input$excluded_seasons, pick))
-})
+  updateCheckboxGroupInput(session, input_id, selected = union(current, pick))
+}
+
+observe(update_season_choices("excluded_seasons", removable_training_seasons(), isolate(input$excluded_seasons)))
+output$excluded_seasons_help_ui <- renderUI(excluded_seasons_help(length(input$excluded_seasons)))
+observeEvent(input$exclude_pandemic_seasons,
+  pick_pandemic_seasons("excluded_seasons", removable_training_seasons(), input$excluded_seasons))
 observeEvent(input$exclude_no_seasons, {
   updateCheckboxGroupInput(session, "excluded_seasons", selected = character(0))
 })
 
-# The series as the models will see it, shown only when seasons are left out.
-output$training_series_ui <- renderUI({
-  req(length(input$excluded_seasons) > 0)
+# The series as the models will see it, shown only when seasons are left out
+# (also used by Test model performance, server/comparison_data.R).
+training_series_card <- function(warning_id, plot_id) {
   card(
     card_header("Training series after leaving out seasons"),
     tags$p(class = "plot-helper-text",
       "Earlier seasons are moved up to close the gap. Dashed lines mark where seasons were joined; a large jump there can distort forecasts."),
-    uiOutput("season_join_warning_ui"),
-    plotOutput("training_series_plot", height = "300px")
+    uiOutput(warning_id),
+    plotOutput(plot_id, height = "300px")
   )
-})
-output$season_join_warning_ui <- renderUI({
-  req(length(input$excluded_seasons) > 0)
-  messages <- describe_large_season_joins(attr(fcast_data(), "season_joins"), data_type())
+}
+season_join_warning <- function(joins, type) {
+  messages <- describe_large_season_joins(joins, type)
   if (length(messages) == 0) return(NULL)
   div(class = "alert alert-warning", role = "status", tags$ul(class = "mb-0", lapply(messages, tags$li)))
-})
-output$training_series_plot <- renderPlot({
-  req(length(input$excluded_seasons) > 0)
-  df <- fcast_data()
-  group <- selected_data_target_group()
+}
+plot_training_series <- function(df, group) {
   req(group)
   joins <- attr(df, "season_joins")
   df <- df[as.character(df$target_group) == group, , drop = FALSE]
@@ -246,6 +255,18 @@ output$training_series_plot <- renderPlot({
                                  linetype = "dashed", colour = "#B85C00")
   }
   p
+}
+output$training_series_ui <- renderUI({
+  req(length(input$excluded_seasons) > 0)
+  training_series_card("season_join_warning_ui", "training_series_plot")
+})
+output$season_join_warning_ui <- renderUI({
+  req(length(input$excluded_seasons) > 0)
+  season_join_warning(attr(fcast_data(), "season_joins"), data_type())
+})
+output$training_series_plot <- renderPlot({
+  req(length(input$excluded_seasons) > 0)
+  plot_training_series(fcast_data(), selected_data_target_group())
 })
 
 # Recent incomplete weeks ------------------------------------------------------
@@ -268,30 +289,6 @@ output$incomplete_week_hint_ui <- renderUI({
       est$text,
       if (differs) tags$div(class = "mt-1", tags$em(sprintf("Currently excluding %d week%s.", now, if (now == 1) "" else "s"))))
 })
-
-# Same for the country (seasonal pattern): an upload or the example data can
-# set it after the comparison has already taken the forecast dataset.
-observeEvent(input$country_select, {
-  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
-      identical(retrospective$upload_name, rv$active_upload_name)) {
-    updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
-  }
-}, ignoreInit = TRUE)
-observeEvent(input$data_type, {
-  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
-      identical(retrospective$upload_name, rv$active_upload_name)) {
-    updateRadioButtons(session, "retrospective_data_type", selected = input$data_type)
-  }
-}, ignoreInit = TRUE)
-
-observeEvent(input$data_to_drop, {
-  # While the comparison uses the forecast dataset and hasn't been run, keep
-  # its reporting delay the same as the forecast's.
-  if (is.null(retrospective$result) && !is.null(retrospective$upload_name) &&
-      identical(retrospective$upload_name, rv$active_upload_name)) {
-    updateSelectInput(session, "retrospective_data_to_drop", selected = input$data_to_drop)
-  }
-}, ignoreInit = TRUE)
 
 # What the forecast will use and cover, under the forecast date.
 output$forecast_weeks_ui <- renderUI({

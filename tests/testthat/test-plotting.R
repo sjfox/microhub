@@ -185,6 +185,28 @@ test_that("uploaded data plots can show one selected target group", {
   expect_s3_class(season_plot$facet, "FacetNull")
 })
 
+test_that("the comparison's time-series plot shades the past forecast weeks", {
+  raw_data <- tibble(date = seq.Date(as.Date("2024-01-06"), by = "1 week", length.out = 60),
+                     target_group = "Overall", value = seq_len(60))
+  window <- as.Date(c("2024-10-05", "2024-12-28"))
+  plot_obj <- plot_uploaded_time_series(raw_data, forecast_date = max(raw_data$date), data_to_drop = "2 week",
+                                        target_group = "Overall", evaluation_window = window)
+  built <- ggplot_build(plot_obj)
+  layers <- vapply(plot_obj$layers, function(l) class(l$geom)[1], character(1))
+  rect <- built$data[[which(layers == "GeomRect")]]
+  expect_equal(as.Date(rect$xmin, origin = "1970-01-01"), window[[1]] - 3.5)
+  expect_equal(as.Date(rect$xmax, origin = "1970-01-01"), window[[2]] + 3.5)
+  # the window is in the second half of the data, so its label ends at its right edge
+  label <- built$data[[which(layers == "GeomText")]]
+  expect_equal(label$hjust, 1)
+  # no forecast-date line, and the excluded weeks are still marked
+  expect_false("GeomVline" %in% layers)
+  expect_true("Dropped from fit" %in% plot_obj$data$point_status)
+  # without a window, the forecast-date line is drawn as before
+  plain <- plot_uploaded_time_series(raw_data, max(raw_data$date), "0 weeks", "Overall")
+  expect_true("GeomVline" %in% vapply(plain$layers, function(l) class(l$geom)[1], character(1)))
+})
+
 test_that("write_model_plots_pdf writes available plots to a PDF", {
   pdf_path <- withr::local_tempfile(fileext = ".pdf")
   plot_specs <- list(
@@ -209,4 +231,54 @@ test_that("write_model_plots_pdf requires at least one plot", {
     write_model_plots_pdf(list(), withr::local_tempfile(fileext = ".pdf")),
     "No model plots are available"
   )
+})
+
+test_that("the target-group picker offers All groups only for a few groups", {
+  few <- paste("Group", 1:6)
+  many <- paste("Group", 1:7)
+  expect_equal(unname(target_group_choices(few)[[1]]), ALL_GROUPS_CHOICE)
+  expect_false(ALL_GROUPS_CHOICE %in% target_group_choices(many))
+  expect_false(ALL_GROUPS_CHOICE %in% target_group_choices("Overall"))
+  expect_equal(resolve_target_group_choice(ALL_GROUPS_CHOICE, few), few)
+  expect_equal(resolve_target_group_choice("Group 3", few), "Group 3")
+  expect_equal(resolve_target_group_choice(NULL, few), few)
+  # Too many to draw together: one group, even if "All groups" was asked for.
+  expect_equal(resolve_target_group_choice(NULL, many), "Group 1")
+  expect_equal(resolve_target_group_choice(ALL_GROUPS_CHOICE, many), "Group 1")
+  expect_equal(resolve_target_group_choice("Gone", many), "Group 1")
+  expect_equal(lengths(chunk_target_groups(paste("G", 1:14))), c(6L, 6L, 2L))
+  expect_gt(forecast_plot_height(6), forecast_plot_height(1))
+})
+
+comparison_scores_fixture <- function(n_groups) {
+  tidyr::expand_grid(model = c("Regular Baseline", "Model A", "Model B"),
+                     target_group = sprintf("Region %02d", seq_len(n_groups))) |>
+    mutate(mean_wis = 1, mean_relative_wis = runif(dplyr::n(), .5, 1.5))
+}
+
+test_that("the accuracy heatmap turns sideways and grows with many target groups", {
+  narrow <- plot_retrospective_target_group_scores(comparison_scores_fixture(4))
+  wide <- plot_retrospective_target_group_scores(comparison_scores_fixture(20))
+  expect_equal(rlang::as_label(narrow$mapping$x), "target_group")
+  expect_equal(rlang::as_label(wide$mapping$y), "target_group")
+  expect_gt(retrospective_target_group_plot_height(20, 2), retrospective_target_group_plot_height(4, 2))
+})
+
+test_that("the comparison plots PDF has score pages and pages of six groups per model", {
+  groups <- sprintf("Region %02d", 1:8)
+  dates <- as.Date("2025-11-01") + 7 * 0:3
+  forecasts <- tidyr::expand_grid(model = c("Model A", "Ensemble"), reference_date = dates, target_group = groups,
+                                  output_type_id = c("0.025", "0.25", "0.5", "0.75", "0.975")) |>
+    mutate(target_end_date = reference_date + 7, horizon = 1L, output_type = "quantile", value = 10)
+  actual <- tidyr::expand_grid(date = dates + 7, target_group = groups) |> mutate(value = 10)
+  by_date <- tidyr::expand_grid(model = c("Regular Baseline", "Model A"), reference_date = dates) |>
+    mutate(mean_wis = 1, mean_relative_wis = 1)
+  pages <- comparison_plot_pages(forecasts, actual, comparison_scores_fixture(8), by_date, dataset = "Flu")
+  # 2 score pages + 2 models x 2 pages (6 + 2 groups); the combined forecast first.
+  expect_length(pages, 6)
+  expect_equal(pages[[1]]$labels$title, "Flu: Accuracy by target group")
+  expect_equal(pages[[3]]$labels$title, "Flu: Combined forecast (Ensemble): past forecasts (page 1 of 2)")
+  pdf_path <- withr::local_tempfile(fileext = ".pdf")
+  write_model_plots_pdf(lapply(pages, function(p) list(plot = p)), pdf_path, width = 11, height = 8.5)
+  expect_gt(file.info(pdf_path)$size, 0)
 })

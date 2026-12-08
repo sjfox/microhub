@@ -619,7 +619,7 @@ fit_process_inla <- function(
       warning(
         "INFLAenza: 'besagproper' was requested but no usable neighbor graph ",
         "covers the target groups being fit; falling back to 'exchangeable'. ",
-        "Upload a neighbor graph under Research > INFLAenza to use the spatial structure.",
+        "Upload a neighbor graph under Real-time forecast › Explore models › INFLAenza to use the spatial structure.",
         call. = FALSE
       )
       interaction <- "exchangeable"

@@ -114,7 +114,7 @@ nav_panel(
       tags$hr(),
       uiOutput("forecast_setup_summary_ui"),
       strong("Models"),
-      helpText("Tick the model configurations to forecast with. A combined forecast is built automatically when at least two non-baseline configurations succeed. Settings are shared with Compare past performance: use the pencil to change settings, or the copy button to add a variant to test."),
+      helpText("Tick the model configurations to forecast with. A combined forecast is built automatically when at least two non-baseline configurations succeed. Settings are shared with Test model performance: use the pencil to change settings, or the copy button to add a variant to test."),
       uiOutput("forecast_model_configs_ui"),
       tags$details(tags$summary("Save, load or reset model settings"),
         helpText("Saves the model configurations and their ticks only, to reuse later or share with colleagues. Data, dates and Advanced settings are not included."),
@@ -199,7 +199,7 @@ nav_panel(
       ),
       card(
         card_header("Data Preview"),
-        DTOutput("data_preview")
+        DTOutput("data_preview", fill = FALSE)
       )
     )
   ) # end layout_columns

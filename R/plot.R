@@ -182,11 +182,59 @@ choose_forecast_facet_cols <- function(n_target_groups) {
   ceiling(sqrt(n_target_groups))
 }
 
+# Many target groups ---------------------------------------------------------
+# Forecast plots facet every target group they are given, so with many
+# groups each panel gets too small to read. On screen the Results pages show
+# one target group at a time, with an "All groups" view only up to
+# MAX_GROUPS_PER_PLOT groups; the plot PDFs put at most that many on a page.
+
+MAX_GROUPS_PER_PLOT <- 6L
+ALL_GROUPS_CHOICE <- "__all_groups__"
+
+target_group_choices <- function(groups) {
+  groups <- as.character(groups)
+  choices <- stats::setNames(groups, groups)
+  if (length(groups) > 1 && length(groups) <= MAX_GROUPS_PER_PLOT) {
+    choices <- c(stats::setNames(ALL_GROUPS_CHOICE, "All groups"), choices)
+  }
+  choices
+}
+
+# The groups a picker value stands for: every group for "All groups", one
+# group otherwise, and the default view (all of them when there are few
+# enough, else the first) when the value is missing or no longer offered.
+resolve_target_group_choice <- function(choice, groups) {
+  groups <- as.character(groups)
+  if (length(groups) == 0) return(character())
+  if (length(choice) == 1 && !is.na(choice)) {
+    if (identical(choice, ALL_GROUPS_CHOICE) && length(groups) <= MAX_GROUPS_PER_PLOT) return(groups)
+    if (choice %in% groups) return(choice)
+  }
+  if (length(groups) <= MAX_GROUPS_PER_PLOT) groups else groups[[1]]
+}
+
+# Splits target groups into pages of at most `per_page`.
+chunk_target_groups <- function(groups, per_page = MAX_GROUPS_PER_PLOT) {
+  groups <- as.character(groups)
+  if (length(groups) == 0) return(list())
+  unname(split(groups, ceiling(seq_along(groups) / per_page)))
+}
+
+# Screen height for a faceted forecast plot of `n_groups` groups.
+forecast_plot_height <- function(n_groups) {
+  if (n_groups <= 1) return(460)
+  rows <- ceiling(n_groups / choose_forecast_facet_cols(n_groups))
+  max(460, 120 + 240 * rows)
+}
+
+# `evaluation_window` (Test model performance): c(first, last) forecast week.
+# The weeks are shaded and the forecast-date line is left out.
 plot_uploaded_time_series <- function(
   raw_data,
   forecast_date,
   data_to_drop,
-  target_group = NULL
+  target_group = NULL,
+  evaluation_window = NULL
 ) {
   shiny::req(raw_data, forecast_date, data_to_drop)
 
@@ -223,14 +271,28 @@ plot_uploaded_time_series <- function(
       filter(.data$target_group == !!target_group)
   }
 
-  base_plot <- ggplot(plot_df, aes(x = date, y = value)) +
+  base_plot <- ggplot(plot_df, aes(x = date, y = value))
+  if (!is.null(evaluation_window)) {
+    window <- sort(as.Date(evaluation_window))
+    base_plot <- base_plot +
+      annotate("rect", xmin = window[[1]] - 3.5, xmax = window[[2]] + 3.5, ymin = -Inf, ymax = Inf,
+               fill = "#DCE8F5", alpha = 0.8) +
+      # Label inside the plot: from the window's left edge when it starts in
+      # the first half of the data, otherwise ending at its right edge.
+      (if (window[[1]] < mean(range(plot_df$date)))
+        annotate("text", x = window[[1]] - 3.5, y = Inf, label = "Forecast weeks compared",
+                 hjust = 0, vjust = 1.4, size = 4.2, colour = "#002454")
+      else annotate("text", x = window[[2]] + 3.5, y = Inf, label = "Forecast weeks compared",
+                    hjust = 1, vjust = 1.4, size = 4.2, colour = "#002454"))
+  }
+  base_plot <- base_plot +
     geom_line(color = "#5D6D7E", linewidth = 0.45) +
-    geom_vline(
+    (if (is.null(evaluation_window)) geom_vline(
       xintercept = as.Date(forecast_date),
       color = "#002454",
       linetype = "dashed",
       linewidth = 0.5
-    ) +
+    )) +
     geom_point(aes(color = point_status), size = 2.2, alpha = 0.9) +
     scale_color_manual(
       values = c(

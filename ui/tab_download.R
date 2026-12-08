@@ -64,7 +64,13 @@ nav_panel(
           "Download plots (.pdf)",
           class = "w-100 mt-2"
         ),
-        helpText("The plots PDF has one page per model."),
+        downloadButton(
+          "download_model_settings_used",
+          "Model settings used (.json)",
+          class = "w-100 mt-2"
+        ),
+        helpText("The settings of every model version in these forecasts. Load it later with Load settings, on either page, to run the same versions again."),
+        helpText("The plots PDF has a page for each model, with up to 6 target groups on a page; more groups continue on the next pages."),
         tags$hr(),
         tags$p(
           class = "plot-helper-text",
@@ -90,7 +96,7 @@ nav_panel(
           class = "plot-helper-text",
           "Preview the combined output table before downloading."
         ),
-        DTOutput("results_preview")
+        DTOutput("results_preview", fill = FALSE)
       ))
     )
   )

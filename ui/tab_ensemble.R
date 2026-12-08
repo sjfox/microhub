@@ -5,8 +5,10 @@ nav_panel(
     card(
       card_header("Forecast"),
       selectInput("forecast_result_model", "View forecast", choices = NULL),
-      plotOutput("forecast_result_plot", height = "600px"),
-      downloadButton("ensemble_plot_download", "Download this plot (.png)")
+      uiOutput("forecast_result_group_ui"),
+      plotOutput("forecast_result_plot", height = "auto"),
+      downloadButton("ensemble_plot_download", "Download this plot (.png)"),
+      tags$p(class = "plot-helper-text mt-2", "For every model and target group in one file, use 3. Export \u203a Download plots (.pdf).")
     ),
     tags$details(tags$summary("Model run details"), uiOutput("forecast_run_status_ui"))
   ),

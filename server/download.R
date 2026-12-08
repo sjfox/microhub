@@ -212,13 +212,16 @@ available_model_plot_results <- reactive({
   keep(plot_results, ~ has_forecast_rows(.x$forecast_df))
 })
 
+# One page per model, with at most MAX_GROUPS_PER_PLOT target groups on a
+# page: a model with more groups continues over several pages.
 build_download_plot_specs <- function(plot_results) {
-  map(plot_results, function(plot_result) {
-    list(
-      name = plot_result$name,
-      plot = build_model_plot(plot_result$forecast_df, plot_result$caption)
-    )
-  })
+  unlist(lapply(plot_results, function(plot_result) {
+    pages <- chunk_target_groups(sort(unique(as.character(plot_result$forecast_df$target_group))))
+    lapply(seq_along(pages), function(i) {
+      caption <- if (length(pages) > 1) paste0(plot_result$caption, " Page ", i, " of ", length(pages), ".") else plot_result$caption
+      list(name = plot_result$name, plot = build_model_plot(plot_result$forecast_df, caption, groups = pages[[i]]))
+    })
+  }), recursive = FALSE)
 }
 
 # Enable download button when results are available
@@ -292,6 +295,25 @@ output$download_results <- downloadHandler(
     } else {
       write_forecast_export(results, filename, format)
     }
+  }
+)
+
+# The model configurations behind the current forecasts, as a settings file.
+observe({
+  toggleState("download_model_settings_used",
+              condition = isTRUE(forecasts_current()) && nrow(forecast_model_configs_used()) > 0)
+})
+
+output$download_model_settings_used <- downloadHandler(
+  filename = function() {
+    results <- model_results_in_order()
+    label <- if (length(results) > 0) get_reference_date_label(results[[1]]) else format(Sys.Date())
+    paste0("microhub-model-settings_", label, ".json")
+  },
+  content = function(file) {
+    configs <- forecast_model_configs_used()
+    req(nrow(configs) > 0)
+    writeLines(model_configs_to_json(configs), file)
   }
 )
 

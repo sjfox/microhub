@@ -204,7 +204,7 @@ test_that("Seasonal Baseline is a typical-year forecast by default and can follo
   expect_true(all(anchored$value < 3 * last_level))
 })
 
-test_that("Compare past performance passes the Seasonal Baseline's level setting through", {
+test_that("Test model performance passes the Seasonal Baseline's level setting through", {
   expect_false(retrospective_default_settings()$baseline_seasonal$follow_current_level)
   runner <- retrospective_model_runners(retrospective_default_settings())$baseline_seasonal$run
   dates <- weekly_dates(52 * 6)

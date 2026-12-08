@@ -15,9 +15,9 @@
     -   [6. Launch the application](#6-launch-the-application)
     -   [Docker quick start](#docker-quick-start)
 -   [Using the Tool](#using-the-tool)
-    -   [Produce a weekly forecast](#produce-a-weekly-forecast)
-    -   [Compare past performance](#compare-past-performance)
-    -   [Research and advanced settings](#research-and-advanced-settings)
+    -   [Real-time forecast](#real-time-forecast)
+    -   [Test model performance](#test-model-performance)
+    -   [Explore models](#explore-models)
 -   [For developers](#for-developers)
 -   [Model Descriptions](#model-descriptions)
 -   [Acknowledgements](#acknowledgements)
@@ -41,7 +41,7 @@ The dashboard currently includes:
 -   Four main individual models: **Copycat**, **INFLAenza**, **flexGBQR**, and **STArima**
 -   Development model in the **Development** tab: **FourCAT**
 -   A combined forecast (ensemble) of any combination of individual models
--   **Compare past performance**: score selected models on past forecast weeks
+-   **Test model performance**: score selected models on past forecast weeks
 
 The tool facilitates three primary tasks:
 
@@ -227,13 +227,13 @@ To stop the app, press `Ctrl+C` in the terminal running Docker Compose.
 
 ## Using the Tool
 
-The app has four main sections: **Forecast**, **Compare past performance**, **Research**, and **Help**.
+The app has two parallel workflows, **Test model performance** and **Real-time forecast**, plus **Help**. They are usually used in different sessions: compare models on past weeks of your data to choose which to trust, then make real-time forecasts each week. Each workflow has its own data and settings and the same steps (set up and run, results, export); the list of model configurations is shared.
 
-### Produce a weekly forecast
+### Real-time forecast
 
-1. Open **Forecast → Data & run**. Upload a CSV, or select **Try example data**. Templates are beside the upload control. The example uses a forecast date appropriate to its historical data.
+1. Open **Real-time forecast → Data & run**. Upload a CSV, or select **Try example data**. Templates are beside the upload control. The example uses a forecast date appropriate to its historical data.
 2. Review the detected data type, forecast date, country/seasonal pattern, weeks ahead, and how many recent incomplete weeks to exclude. Correct inferred settings when necessary.
-3. Review **Models** and select **Generate forecast**. Every ticked model configuration is run; the standard set with recommended settings is ticked to start with (see *Model configurations* below). Experimental models are available only in Research.
+3. Review **Models** and select **Generate forecast**. Every ticked model configuration is run; the standard set with recommended settings is ticked to start with (see *Model configurations* below). Experimental models such as FourCAT are marked "experimental" and are not ticked to start with; add them with **Add model or variant** or run them from **Explore models**.
 4. Review **Results**. A median combined forecast (ensemble) is built automatically when at least two non-baseline models succeed. Its actual members are listed, and the forecast selector lets you inspect individual models. **Customize combined forecast** provides alternative ensemble methods, membership, and outside-model uploads.
 5. Open **Export** for forecast data, a PDF of the plots, and the PDF report. Choose which models to include and how to package them (one file, one file per model, or forecast hub files). Reports support English, Spanish, and Portuguese.
 6. To submit to a forecast hub, choose **Forecast hub submission files (.zip)** under **Download as**, enter your team name and the hub's target name (for example `wk inc flu hosp`). The zip holds one file per model named `<reference_date>-<team>-<model>.csv`, with the hubverse columns (`reference_date`, `target`, `horizon`, `location`, `target_end_date`, `output_type`, `output_type_id`, `value`) and only horizons 0 and later. Each target group becomes the `location`, so name your target groups with the hub's location codes.
@@ -242,38 +242,36 @@ Before you generate a forecast, the Data & run tab gives a best guess of how man
 
 CSV input requires `date`, `target_group`, and numeric `value` columns; an optional `population` column supports population adjustment. Use the downloaded template for examples. Counts and proportions on a 0–1 scale are supported.
 
-**Advanced settings** on the Forecast page hold two training-data safeguards that also apply to **Compare past performance** and are saved with each comparison:
+**Advanced settings** on Data & run hold two training-data safeguards. **Test model performance** has its own copy of both, saved with each comparison:
 
 -   **Seasons to leave out of training** lists every season in your data before the current one. Leave out seasons whose data do not reflect normal patterns, such as the COVID-19 pandemic seasons (**Leave out the COVID-19 pandemic seasons** ticks the seasons starting in 2020 and 2021). Only whole seasons can be left out: earlier seasons are moved up to close the gap, so every model still sees one continuous weekly series, and the latest weeks keep their real dates. Seasons start at MMWR week 31 in northern zones (A–C) and week 5 in southern zones (D–E); the same definition is used by the Seasonal Baseline, flexGBQR and Copycat. When seasons are left out, the Data tab shows the joined training series, and warns about any large jump where seasons were joined. At least two seasons and 52 weeks must remain. In comparisons, forecast dates inside a left-out season are skipped.
 -   **Limit implausibly fast growth** (on by default) keeps each non-baseline model's forecast range below the fastest rises seen in your own data.
 
 #### Model configurations
 
-A *model configuration* is one model with its settings, under the name shown in results, exports and reports, for example "STArima" (recommended settings) or "STArima (K: 5)". There is one list of configurations for the whole app, shown under **Models** on the Data & run tab and under **3. Compare models** on the comparison page:
+A *model configuration* is one model with its settings, under the name shown in results, exports and reports, for example "STArima" (recommended settings) or "STArima (K: 5)". There is one list of configurations for the whole app, shown under **Models** on Data & run and under **4. Models** on Test model performance:
 
 -   The tick on the Data & run tab chooses what **Generate forecast** runs; the tick on the comparison page chooses what **Compare models** runs. The two are independent, so you can test variants in a comparison without changing your weekly forecast.
 -   The pencil edits a configuration's settings everywhere it is used. The copy button (or **Add model or variant**) adds another configuration of a model. **Test several values** adds one configuration per combination of the values you tick or type (up to 24 at a time); each one is fitted separately, so runs take longer.
 -   Names are generated from the settings that differ from the recommended values unless you type one. Baseline configurations keep "Baseline" in their name, and no other configuration may use it.
--   **Save, load or reset model settings** saves the list as a `.json` file to reuse or share, loads one, or goes back to the recommended settings.
+-   **Save, load or reset model settings** saves the list as a `.json` file to reuse or share, loads one, or goes back to the recommended settings. Test model performance has **Load or save model settings** too; configurations loaded there are ticked for Compare. Loading on either page can add the file's configurations to your list or replace it.
 -   The combined forecast includes every successful non-baseline configuration, so two variants of one model both count as members.
 
 Editing a configuration that produced a forecast marks the forecast out of date; rerun before exporting or combining. Ticking, unticking or adding configurations does not. Rerunning an individual model clears its previous ensemble so it can be rebuilt with the new result. A batch ensemble uses only successful members of that batch.
 
-### Compare past performance
+### Test model performance
 
-The comparison initially reuses the Forecast dataset. Use **Use forecast dataset** to copy a later upload, or expand the data section to upload a different CSV. Choose the first and last forecast weeks (each past forecast is made in its forecast week from data before it, as a weekly forecast would be), weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays), then select **Compare models**. The comparison runs every configuration ticked for it, always includes Regular Baseline as the reference, and automatically builds a median combined forecast of the non-baseline configurations when possible.
+**1. Data & setup.** Upload a CSV, select **Try example data** (finalized influenza hospital admissions for five US states, February 2022 to July 2026, with the forecast weeks set to November 2025 – March 2026), select **Use the real-time forecast's data and settings** (a one-time copy of the data, country, data type, recent weeks excluded, seasons left out and growth limit; later changes on either page do not affect the other), or **Open a saved comparison (.zip)**. The right-hand side shows the data being compared, with the same plots as Data & run: the time series with the past forecast weeks shaded, the respiratory season comparison, the training series when seasons are left out, and a data preview. Choose the first and last forecast weeks (each past forecast is made in its forecast week from data before it, as a weekly forecast would be), weeks ahead and how many recent incomplete weeks to exclude (use the same value as your weekly forecast so the comparison reflects real reporting delays). **3. Advanced settings** holds the comparison's own seasons to leave out and growth limit. Tick the configurations under **4. Models**, then select **Compare models**. The comparison always includes Regular Baseline as the reference, and automatically builds a median combined forecast of the non-baseline configurations when possible.
 
-Comparisons run in a separate R process so the app remains usable. **Stop after current fit** finishes the active model fit and keeps completed forecasts. A stopped run is incomplete; saving it preserves those partial results. Running it again starts a complete comparison. Configuration controls are locked while a comparison runs.
+Comparisons run in a separate R process so the app remains usable. The page switches to **2. Results**, which shows progress. **Stop after current fit** finishes the active model fit and keeps completed forecasts. A stopped run is incomplete; saving it preserves those partial results. Running it again starts a complete comparison. Configuration controls are locked while a comparison runs.
 
-The initial score table shows relative WIS, 95% interval coverage, and evaluated forecast counts. Lower relative WIS is better; 1 equals the named reference. Enable **Show all scoring metrics** for the full table or expand the forecast and score breakdowns for more detail. Results use finalized data, not archived real-time snapshots, and do not guarantee future performance.
+**2. Results.** The score table shows relative WIS, 95% interval coverage, and evaluated forecast counts. Lower relative WIS is better; 1 equals the named reference. Enable **Show all scoring metrics** for the full table or expand the forecast and score breakdowns for more detail: past forecasts for one target group at a time (or all of them together, up to 6), and accuracy by target group and by forecast week. Results use finalized data, not archived real-time snapshots, and do not guarantee future performance. When a model was compared in several versions, **Use these versions in my weekly forecast** ticks the version of each with the lowest relative WIS for **Generate forecast** and unticks its other versions. If two configurations of a model produced identical forecasts, the page says so: the setting probably does not apply to your data (for example, STArima uses no seasonal pattern with under two years of data).
 
-**Save comparison (.zip)** saves a reopenable project. **Open saved comparison (.zip)** loads it directly without manual extraction. Research options retain support for older extracted output folders. Reopening a project enables Research options and ticks exactly its configurations for comparison, adding any that are not in your list; your forecast ticks are unchanged.
+**3. Export.** **Save comparison (.zip)** saves everything needed to see the results again without rerunning: the data and settings, the model configurations, every past forecast, and the scores, as plain CSV files, plus `microhub-model-settings.json`, which **Load settings** reads on either page. **Download plots (.pdf)** saves every Results plot in one file, with at most 6 target groups on a page. Opening the saved zip under Data & setup shows the same summary, tables and plots, restores the comparison's settings, and ticks exactly its configurations for Compare (adding any that are not in your list; your forecast ticks are unchanged). After any complete comparison, ticking more configurations and selecting **Compare models** again fits only the new ones, and the automatic combined forecast is rebuilt to include them. Under Results, **Change reference or customize the combined forecast** changes the scoring reference, the combining method and the members. Comparisons saved by older versions that were unzipped into a folder open with **Open an older extracted comparison folder**. The data template can include a `retrospective_group` column to compare several datasets in one file. INFLAenza's neighbour-graph and seasonal-group files, and an optional comparison name, are under **3. Advanced settings**.
 
-Under the score table, **Forecast with these configurations** ticks the configuration of each compared model with the lowest relative WIS for **Generate forecast** and unticks that model's other configurations. If two configurations of a model produced identical forecasts, the page says so: the setting probably does not apply to your data (for example, STArima uses no seasonal pattern with under two years of data).
+### Explore models
 
-### Research and advanced settings
-
-**Research** contains individual model runs, INFLAenza spatial/seasonal uploads, benchmarks, and the experimental FourCAT model. Each model's tab runs one of its configurations and can edit it or add a variant; changes are shared with the rest of the app. After uploading a neighbor graph or seasonal groups file, a button switches the INFLAenza configurations used in the forecast to the spatial structure or one curve per seasonal group. The comparison page's **Research options** additionally offer experimental models, experiment names, grouped datasets, custom references and ensembles, and incremental extension of completed experiments (only new configurations are fitted).
+**Real-time forecast → Explore models** runs one model configuration at a time on your real-time data, with each model's methodology, the INFLAenza spatial/seasonal uploads, the baselines, and the experimental FourCAT model. Each forecast run here is added to Results and Export. Each model's tab can edit its configuration or add a variant; changes are shared with the rest of the app. After uploading a neighbor graph or seasonal groups file, a button switches the INFLAenza configurations used in the forecast to the spatial structure or one curve per seasonal group.
 
 FourCAT still requires its optional Python environment for source installations; see setup above. Docker and desktop builds install every package the app loads (including shinyFiles, hubEvals, hubEnsembles, arrow and fable/feasts for STArima). The desktop app saves comparison runs to a per-user folder (`tools::R_user_dir("MicroHub", "data")`) rather than inside the application; set `MICROHUB_DATA_DIR` to choose another location.
 
@@ -300,7 +298,7 @@ A variant of the regular baseline that uses an 8-week trailing window to estimat
 
 ### Seasonal Baseline
 
-A seasonally-adjusted baseline that incorporates historical seasonal patterns to project forward. Useful when strong seasonal structure is present in the data. By default it forecasts a typical year for this time of the season. The optional **Follow the current level** setting (in its advanced settings and in Compare past performance) moves that curve up or down to match the last 3 weeks of data, for when reporting levels have changed over the years. With it on, **Recalibrate uncertainty** can also be ticked to size the ranges for each week ahead from how much the data have drifted from the curve in the past.
+A seasonally-adjusted baseline that incorporates historical seasonal patterns to project forward. Useful when strong seasonal structure is present in the data. By default it forecasts a typical year for this time of the season. The optional **Follow the current level** setting (in its advanced settings and in Test model performance) moves that curve up or down to match the last 3 weeks of data, for when reporting levels have changed over the years. With it on, **Recalibrate uncertainty** can also be ticked to size the ranges for each week ahead from how much the data have drifted from the curve in the past.
 
 ### Copycat
 

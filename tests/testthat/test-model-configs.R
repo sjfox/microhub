@@ -190,7 +190,7 @@ test_that("a loaded settings file can replace the list or be added to it", {
   expect_false(added$configs$compare[added$configs$label == "STArima"])
   expect_identical(which(added$configs$id == k5$id), which(added$configs$label == "STArima") + 1L)
 
-  # from Compare past performance: every loaded configuration is ticked for Compare,
+  # from Test model performance: every loaded configuration is ticked for Compare,
   # including one already in the list, and nothing else changes
   from_compare <- apply_loaded_model_configs(current, loaded, "add", tick_compare = TRUE)
   starimas <- from_compare$configs[from_compare$configs$model_id == "starima", ]

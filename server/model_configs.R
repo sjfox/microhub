@@ -1,7 +1,7 @@
 # Shared model configurations: state and UI ===================================
 #
 # One table of configurations (R/model_configs.R) is shared by Generate
-# forecast (Forecast tick), Compare past performance (Compare tick) and the
+# forecast (Forecast tick), Test model performance (Compare tick) and the
 # Research tabs. Rows are rendered as plain HTML; ticks and row buttons report
 # back through Shiny.setInputValue() (www/model-configs.js) as
 # input$model_config_event, so no per-row input bindings are created.
@@ -42,11 +42,9 @@ model_config_table_summary <- function(cfg) {
 model_config_table_ui <- function(configs, context) {
   locked <- comparison_locked_ids()
   reference_id <- new_model_config("baseline_regular")$id
-  show_dev <- isTRUE(input$retrospective_research)
   rows <- lapply(seq_len(nrow(configs)), function(i) {
     cfg <- configs[i, ]
     kind <- model_catalog()[[cfg$model_id]]$kind
-    if (identical(context, "compare") && identical(kind, "development") && !show_dev) return(NULL)
     is_reference <- identical(context, "compare") && identical(cfg$id, reference_id)
     ticked <- if (identical(context, "compare")) isTRUE(cfg$compare) || is_reference else isTRUE(cfg$forecast)
     tick_locked <- is_reference || (identical(context, "compare") && isTRUE(comparison_job$busy))
@@ -98,10 +96,8 @@ output$compare_model_configs_ui <- renderUI(model_config_table_ui(model_configs(
 # Models with settings first; a model without settings is offered only when
 # it is missing (it can have just one configuration).
 model_config_editor_choices <- function() {
-  # Development models (FourCAT) can always be added to the weekly forecast;
-  # comparisons offer them only with Research options on.
-  with_dev <- !identical(model_config_editor$context, "compare") || isTRUE(input$retrospective_research)
-  ids <- model_catalog_ids(if (with_dev) c("baseline", "standard", "development") else c("baseline", "standard"))
+  # Development models (FourCAT) are offered everywhere, marked experimental.
+  ids <- model_catalog_ids(c("baseline", "standard", "development"))
   has_params <- vapply(ids, function(id) length(model_catalog()[[id]]$params) > 0, logical(1))
   present <- isolate(model_configs())$model_id
   ids <- c(ids[has_params], ids[!has_params & !ids %in% present])
@@ -149,8 +145,8 @@ show_model_config_editor <- function(mode, context, id = NULL, model_id = NULL) 
               placeholder = "Leave blank to name it after its settings"),
     uiOutput("mc_preview_ui"),
     if (!identical(mode, "edit")) tags$p(class = "plot-helper-text", switch(context,
-      forecast = "New configurations are ticked for Generate forecast and for Compare past performance.",
-      "New configurations are ticked for Compare past performance only. Tick them under Models on the Forecast page to use them in your weekly forecast.")),
+      forecast = "New configurations are ticked for Generate forecast and for Test model performance.",
+      "New configurations are ticked for Test model performance only. Tick them under Models in Real-time forecast to use them in your weekly forecast.")),
     footer = tagList(modalButton("Cancel"),
                      actionButton("mc_save", if (identical(mode, "edit")) "Save changes" else "Add", class = "btn-primary"))
   ))
@@ -351,9 +347,9 @@ confirm_replace_model_configs <- function(new_configs, what, can_add = FALSE, ti
       tags$ul(
         tags$li(tags$strong("Add to my list"), sprintf(" keeps your %d configurations and adds the file's, skipping any you already have.", n_now)),
         tags$li(tags$strong("Replace"), sprintf(" swaps your %d configurations for the file's.", n_now))),
-      tags$p("The list is shared by Generate forecast and Compare past performance. Forecasts already made stay on screen but may be marked out of date."))
+      tags$p("The list is shared by Generate forecast and Test model performance. Forecasts already made stay on screen but may be marked out of date."))
   } else {
-    sprintf("Your %d configurations will be replaced by %d, on Generate forecast and on Compare past performance. Forecasts already made stay on screen but may be marked out of date. To keep your current list, save it first.",
+    sprintf("Your %d configurations will be replaced by %d, on Generate forecast and on Test model performance. Forecasts already made stay on screen but may be marked out of date. To keep your current list, save it first.",
             n_now, n_new)
   }
   showModal(modalDialog(title = if (can_add) paste0("Load model settings from ", what, "?") else paste0("Replace model settings with ", what, "?"),
@@ -378,7 +374,6 @@ observeEvent(input$upload_model_settings, load_model_settings_file(input$upload_
 observeEvent(input$upload_model_settings_compare, load_model_settings_file(input$upload_model_settings_compare, tick_compare = TRUE))
 
 observeEvent(input$reset_model_configs, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
-observeEvent(input$reset_research_settings, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
 
 apply_pending_model_configs <- function(mode) {
   pending <- pending_model_configs()
@@ -443,7 +438,7 @@ lapply(c("baseline_seasonal", "inla", "calcopycat", "newgbqr", "starima"), funct
       selectInput(select_id, "Configuration", choices = stats::setNames(mine$id, mine$label), selected = selected),
       uiOutput(paste0("research_config_detail_", model_id)),
       tags$div(class = "d-flex gap-2 flex-wrap", uiOutput(paste0("research_config_edit_", model_id), inline = TRUE), add_button),
-      tags$p(class = "plot-helper-text mt-2", "Settings are shared: changes here apply to Generate forecast and Compare past performance.")
+      tags$p(class = "plot-helper-text mt-2", "Settings are shared: changes here apply to Generate forecast and Test model performance.")
     )
   })
   output[[paste0("research_config_detail_", model_id)]] <- renderUI({
@@ -614,6 +609,6 @@ output$comparison_notes_ui <- renderUI({
       if (length(repeated) > 0) paste0(" ", paste0(vapply(names(repeated), model_plain_label, ""), " is included ", repeated, " times",
                                                  collapse = "; "),
                                        ", once per version, so it weighs more than in a forecast with one version of each model."),
-      " Your weekly combined forecast uses the configurations ticked on the Forecast page, which may differ."))
+      " Your weekly combined forecast uses the configurations ticked in Real-time forecast, which may differ."))
   )
 })

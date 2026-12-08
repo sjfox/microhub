@@ -451,6 +451,8 @@ testServer(server, {
   # Results show one dataset at a time.
   session$setInputs(forecast_result_model = "Ensemble", forecast_result_dataset = "CountryB")
   expect_identical(forecast_result_dataset(), "CountryB")
+  session$flushReact()
+  expect_match(output$forecast_result_dataset_ui$html, "CountryD", fixed = TRUE)
   expect_s3_class(forecast_result_plot_obj(), "ggplot")
   # Hub files: a folder per dataset.
   hub_zip <- tempfile(fileext = ".zip")
@@ -476,5 +478,19 @@ testServer(server, {
   session$flushReact()
   expect_identical(comparison_datasets$values(), datasets)
   expect_match(output$retrospective_dataset_settings_ui$html, "<option value=\"Chile\" selected>Chile</option>", fixed = TRUE)
+
+  # A file with a single named dataset keeps the column in its forecasts, but
+  # Results shows no Dataset picker (as the data panel shows none).
+  one_csv <- tempfile(fileext = ".csv")
+  readr::write_csv(dplyr::filter(read_raw_data("data/microhub-template-datasets.csv"), dataset == "CountryA"), one_csv)
+  reset_forecast_state(rv, session)
+  process_uploaded_data(list(name = "one-dataset.csv", datapath = one_csv))
+  session$flushReact()
+  run_default_model_suite()
+  expect_true(all(rv$run_all_results$status == "Complete"))
+  expect_identical(dataset_values(combined_results()), "CountryA")
+  expect_identical(forecast_result_dataset(), "CountryA")
+  session$flushReact()
+  expect_null(output$forecast_result_dataset_ui)
 })
 cat("WORKFLOW SMOKE PASSED\n")

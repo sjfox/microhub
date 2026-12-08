@@ -148,9 +148,11 @@ forecast_result_datasets <- reactive({
   if (!isTRUE(forecasts_current())) return(character())
   dataset_values(combined_results())
 })
+# Shown only with two or more datasets, like the data panel's picker; a
+# single named dataset is still shown in the plot caption and exports.
 output$forecast_result_dataset_ui <- renderUI({
   ds <- forecast_result_datasets()
-  if (length(ds) == 0) return(NULL)
+  if (length(ds) < 2) return(NULL)
   current <- isolate(input$forecast_result_dataset)
   selectInput("forecast_result_dataset", "Dataset", choices = ds,
               selected = if (!is.null(current) && current %in% ds) current else ds[[1]], width = "100%")

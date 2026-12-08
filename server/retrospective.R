@@ -6,16 +6,11 @@ retrospective <- reactiveValues(
   upload_errors = NULL,
   upload_name = NULL,
   result = NULL,
-  result_stale = FALSE,
-  # TRUE only when a change actually invalidates the training windows behind
-  # the current result (reference date range, horizon, or seasonality) --
-  # see mark_retrospective_result_stale(). A model configuration being added
-  # or removed leaves this FALSE, since that can be applied to the existing
-  # result incrementally (see add_retrospective_run_configs() in
-  # R/retrospective.R and the input$run_retrospective handler below) rather
-  # than requiring a full fresh run.
-  time_period_stale = FALSE,
-  stale_modal_shown = FALSE,
+  # The settings snapshot the shown result was run with, and whether that
+  # run was stopped early (adopt_comparison_result()). Shown results are out
+  # of date when the snapshot differs from current_comparison_settings().
+  result_settings = NULL,
+  result_incomplete = FALSE,
   pending_upload = NULL,
   # Seasons to leave out, copied or restored, waiting for the season choices
   # of the new data (server/comparison_jobs.R).
@@ -68,15 +63,7 @@ retrospective <- reactiveValues(
   # Same idea as pending_group_seasonality above, but for each group's Data
   # Type radio buttons -- set by process_retrospective_load() so a loaded
   # grouped run's per-group Data Type is restored the same way.
-  pending_group_data_type = NULL,
-  # While TRUE, mark_retrospective_result_stale() is a no-op. Set around the
-  # batch of update*Input() calls process_retrospective_load() makes to
-  # restore a loaded run's settings -- those calls echo back as ordinary
-  # input changes a moment later, and without this guard the very same
-  # observers that watch for a *user* editing the setup (config add/remove,
-  # start/end week, horizon, seasonality) would immediately flag the just-
-  # loaded result as stale, defeating "loaded run starts a session".
-  suppress_stale_marking = FALSE
+  pending_group_data_type = NULL
 )
 
 disable("run_retrospective")
@@ -508,48 +495,49 @@ comparison_run_configs <- reactive({
   }
   model_configs_as_run_configs(configs, use = "compare")
 })
-# Only a real change to what the comparison would run (not, say, a Forecast
-# tick) makes shown results out of date.
-last_comparison_run_key <- NULL
-observe({
-  rc <- comparison_run_configs()
-  key <- paste(rc$run_id, rc$run_label, sep = "|")
-  if (!is.null(last_comparison_run_key) && !identical(key, last_comparison_run_key)) {
-    isolate(mark_retrospective_result_stale())
-  }
-  last_comparison_run_key <<- key
-})
 
 clear_retrospective_result <- function() {
   retrospective$result <- NULL
-  retrospective$result_stale <- FALSE
-  retrospective$time_period_stale <- FALSE
-  retrospective$stale_modal_shown <- FALSE
+  retrospective$result_settings <- NULL
+  retrospective$result_incomplete <- FALSE
   retrospective$ensemble_members <- character()
   retrospective$scoring_reference_choice <- character()
   disable("download_retrospective_zip")
 }
 
-#' Flag that the currently-shown retrospective result no longer matches the
-#' live setup. `time_period_changed` distinguishes *why*: TRUE for a change
-#' to the reference date range, horizon, or seasonality -- something that
-#' changes every model's training window, so the next "Run Retrospective"
-#' click must be a full fresh run. FALSE (the default) for a model
-#' configuration being added, removed, or reset -- the time period itself is
-#' unchanged, so the next click can instead add/drop just those models from
-#' the existing result in place (see add_retrospective_run_configs()).
-mark_retrospective_result_stale <- function(time_period_changed = FALSE) {
-  if (is.null(retrospective$result) || isTRUE(retrospective$suppress_stale_marking)) {
-    return(invisible(FALSE))
-  }
+# Out of date: see comparison_settings_snapshot() in R/retrospective.R.
+# The snapshot of the current setup, in the same form as the one kept with
+# the result.
+current_comparison_settings <- reactive({
+  grouped <- !is.null(retrospective_upload_group_col())
+  comparison_settings_snapshot(
+    start = input$retrospective_start_week, end = input$retrospective_end_week,
+    horizon = input$retrospective_horizon,
+    seasonality = if (grouped) current_retrospective_group_seasonality() else input$retrospective_seasonality,
+    data_type = if (grouped) current_retrospective_group_data_type() else input$retrospective_data_type,
+    safeguards = comparison_safeguards(),
+    neighbor_graph = retrospective$neighbor_graph, season_groups = retrospective$season_groups)
+})
+# Settings changed (or the run was stopped): comparing again starts fresh.
+comparison_settings_changed <- reactive({
+  !is.null(retrospective$result) &&
+    (isTRUE(retrospective$result_incomplete) || !identical(retrospective$result_settings, current_comparison_settings()))
+})
+# Only the configurations changed: comparing again fits just the new ones.
+comparison_selection_changed <- reactive({
+  !is.null(retrospective$result) && isTRUE(tryCatch(
+    comparison_models_changed(comparison_run_configs(), retrospective$result$run_configs,
+                              has_population = retrospective_has_population()),
+    error = function(e) FALSE))
+})
+comparison_result_stale <- reactive(isTRUE(comparison_settings_changed()) || isTRUE(comparison_selection_changed()))
 
-  retrospective$result_stale <- TRUE
-  if (isTRUE(time_period_changed)) {
-    retrospective$time_period_stale <- TRUE
-  }
-
-
-  invisible(TRUE)
+# The one place a comparison result is shown: from a finished run or a saved
+# comparison, with the settings snapshot it was run with.
+adopt_comparison_result <- function(result, settings, incomplete = FALSE) {
+  retrospective$result <- result
+  retrospective$result_settings <- settings
+  retrospective$result_incomplete <- isTRUE(incomplete)
 }
 
 observeEvent(input$retrospective_country_select, {
@@ -641,9 +629,8 @@ process_retrospective_upload <- function(upload_info) {
   retrospective$upload_errors <- NULL
   retrospective$upload_name <- NULL
   retrospective$result <- NULL
-  retrospective$result_stale <- FALSE
-  retrospective$time_period_stale <- FALSE
-  retrospective$stale_modal_shown <- FALSE
+  retrospective$result_settings <- NULL
+  retrospective$result_incomplete <- FALSE
   retrospective$ensemble_members <- character()
   retrospective$scoring_reference_choice <- character()
   retrospective$run_name <- NULL
@@ -730,8 +717,6 @@ observeEvent(input$retrospective_neighbor_graph_file, {
     retrospective$neighbor_graph <- NULL
     retrospective$neighbor_graph_name <- NULL
   }
-
-  mark_retrospective_result_stale()
 })
 
 output$retrospective_neighbor_graph_status_ui <- renderUI({
@@ -797,8 +782,6 @@ observeEvent(input$retrospective_season_groups_file, {
     retrospective$season_groups <- NULL
     retrospective$season_groups_name <- NULL
   }
-
-  mark_retrospective_result_stale()
 })
 
 output$retrospective_season_groups_status_ui <- renderUI({
@@ -841,15 +824,31 @@ output$retrospective_season_groups_status_ui <- renderUI({
 # (freshness_notice() in server/workflow.R): the comparison shown no longer
 # matches the setup.
 output$comparison_freshness_ui <- renderUI({
-  if (is.null(retrospective$result) || !isTRUE(retrospective$result_stale)) return(NULL)
-  if (isTRUE(retrospective$time_period_stale)) {
-    div(class = "alert alert-warning", role = "status", strong("Settings changed. "),
+  if (is.null(retrospective$result) || !isTRUE(comparison_result_stale())) return(NULL)
+  if (isTRUE(comparison_settings_changed())) {
+    results_freshness_banner("settings",
       "The comparison shown was run with the previous setup. Compare models again to start a fresh comparison; save this one first if you need it.")
   } else {
-    div(class = "alert alert-info", role = "status", strong("Model selection changed. "),
+    results_freshness_banner("models",
       "The comparison shown is still valid for the configurations it contains. Compare models again to fit the newly ticked configurations (only those are fitted) and drop any you unticked.")
   }
 })
+
+# The training settings opening a saved comparison restores. The country is
+# the one it was run for; failing that, the first in its zone. Comparisons of
+# several datasets choose one per dataset, so record none.
+restored_safeguards <- function(loaded) {
+  sg <- retrospective_null_coalesce(loaded$result$safeguards, list())
+  if (!is.null(loaded$group_col)) {
+    sg["country"] <- list(NULL)
+    return(sg)
+  }
+  zone <- retrospective_null_coalesce(loaded$seasonality, "E")
+  in_zone <- epizone_data$COUNTRY[epizone_data$epi_zone == zone]
+  country <- if (!is.null(sg$country) && sg$country %in% in_zone) sg$country else utils::head(in_zone, 1)
+  sg["country"] <- list(if (length(country)) country else NULL)
+  sg
+}
 
 process_retrospective_load <- function(source_dir) {
   retrospective$upload_errors <- NULL
@@ -897,18 +896,6 @@ process_retrospective_load <- function(source_dir) {
     return(invisible(NULL))
   }
 
-  # Suppressed for the duration of this load (and briefly after, via the
-  # shinyjs::delay() below) -- see the field's own comment in the
-  # `retrospective` reactiveValues block up top for why this is needed.
-  retrospective$suppress_stale_marking <- TRUE
-
-  # If ANY of the setup below throws, the guard above must still come back
-  # down -- otherwise it stays stuck TRUE for the rest of the session,
-  # silently disabling mark_retrospective_result_stale() (and therefore
-  # fresh-vs-incremental run detection) app-wide, with no visible symptom
-  # beyond "the stale-results warning stopped showing up." Wrapping this in
-  # tryCatch means a failure here clears the guard immediately and reports
-  # as an ordinary load error instead.
   load_setup_result <- tryCatch({
     # Match the saved configurations to the shared list.
     has_population <- "population" %in% names(data)
@@ -972,45 +959,37 @@ process_retrospective_load <- function(source_dir) {
     } else {
       zone <- retrospective_null_coalesce(loaded$seasonality, "E")
       updateRadioButtons(session, "retrospective_seasonality", selected = zone)
-      # The country the comparison was run for; failing that, one in its zone.
-      saved_country <- loaded$result$safeguards$country
-      country_for_zone <- epizone_data$COUNTRY[epizone_data$epi_zone == zone]
-      if (!is.null(saved_country) && saved_country %in% country_for_zone) country_for_zone <- saved_country
-      if (length(country_for_zone) > 0) {
-        updateSelectizeInput(session, "retrospective_country_select", selected = country_for_zone[[1]])
-      }
+      country <- restored_safeguards(loaded)$country
+      if (length(country) > 0) updateSelectizeInput(session, "retrospective_country_select", selected = country)
     }
 
     # The saved comparison's configurations become the ones ticked for
     # Compare (added to the shared list when missing), so the comparison can
     # be extended. Forecast ticks are left alone.
     model_configs(merged_configs)
-    retrospective$result <- loaded$result
+    # The snapshot of the settings restored above (comparison_settings_
+    # snapshot()), so the result counts as current once they arrive.
+    adopt_comparison_result(loaded$result, comparison_settings_snapshot(
+      start = if (length(saved_dates)) min(saved_dates) else reference_dates[[1]],
+      end = if (length(saved_dates)) max(saved_dates) else reference_dates[[length(reference_dates)]],
+      horizon = loaded$horizon,
+      seasonality = if (!is.null(loaded$group_col)) loaded$group_seasonality else retrospective_null_coalesce(loaded$seasonality, "E"),
+      data_type = if (!is.null(loaded$group_col)) loaded$group_data_type else retrospective_null_coalesce(loaded$data_type, "count"),
+      safeguards = restored_safeguards(loaded),
+      neighbor_graph = loaded$neighbor_graph, season_groups = loaded$season_groups),
+      incomplete = was_stopped)
     # Compare's training settings are set to the saved comparison's, so it can
     # be extended.
     saved_sg <- loaded$result$safeguards
     if (!is.null(saved_sg)) set_comparison_training_settings(saved_sg$excluded_seasons, saved_sg$growth_cap)
-    retrospective$result_stale <- FALSE
-    retrospective$time_period_stale <- was_stopped
     comparison_job$cancelled <- was_stopped
     comparison_job$message <- if (was_stopped) "Opened an incomplete comparison. Completed forecasts are shown; run again for a full comparison." else "Saved comparison opened."
-    retrospective$stale_modal_shown <- FALSE
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(loaded$result)
-
-    # Local app, not a hosted multi-user server -- a few hundred ms is ample
-    # for the update*Input() calls above to round-trip through the browser
-    # and for every observer they wake (config-sync, start/end/horizon/
-    # seasonality staleness) to run, after which it's safe to stop
-    # suppressing.
-    shinyjs::delay(500, {
-      retrospective$suppress_stale_marking <- FALSE
-    })
 
     TRUE
   }, error = function(e) e)
 
   if (inherits(load_setup_result, "error")) {
-    retrospective$suppress_stale_marking <- FALSE
     retrospective$upload_errors <- paste("Error loading this run:", conditionMessage(load_setup_result))
     return(invisible(NULL))
   }
@@ -1133,22 +1112,6 @@ output$retrospective_data_preview <- renderDT({
   )
 })
 
-observeEvent(
-  list(
-    input$retrospective_start_week,
-    input$retrospective_end_week,
-    input$retrospective_horizon,
-    input$retrospective_seasonality,
-    current_retrospective_group_seasonality()
-  ),
-  {
-    # These specifically change every model's training window, so the next
-    # run cannot be applied incrementally -- see mark_retrospective_result_
-    # stale()'s time_period_changed argument.
-    mark_retrospective_result_stale(time_period_changed = TRUE)
-  },
-  ignoreInit = TRUE
-)
 
 output$retrospective_run_size_ui <- renderUI({
   req(retrospective$raw_data)
@@ -1165,7 +1128,7 @@ output$retrospective_run_size_ui <- renderUI({
   # Comparing again after a complete comparison fits only new configurations
   # (server/comparison_jobs.R).
   result <- retrospective$result
-  extending <- !is.null(result) && !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
+  extending <- !is.null(result) && !isTRUE(comparison_settings_changed()) && !isTRUE(comparison_job$cancelled)
   n_reused <- 0L
   if (extending) {
     aligned <- align_run_ids_with_result(comparison_run_configs(), result$run_configs, has_population = retrospective_has_population())

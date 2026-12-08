@@ -45,11 +45,8 @@ drop_excluded_season_dates <- function(dates) {
   if (length(excluded) == 0 || length(dates) == 0) return(dates)
   dates[!retrospective_reference_season(dates, input$retrospective_seasonality) %in% excluded]
 }
-# A comparison is never extended under different safeguards: changing them
-# means the next run starts fresh.
-observeEvent(comparison_safeguards(), {
-  mark_retrospective_result_stale(time_period_changed = TRUE)
-}, ignoreInit = TRUE)
+# A comparison is never extended under different safeguards: they are part of
+# current_comparison_settings() (server/retrospective.R).
 
 # Seasons that can be left out of the comparison's training: every season in
 # its dataset, under the comparison's seasonal pattern.
@@ -95,7 +92,7 @@ start_comparison_job <- function() {
   # After a complete comparison under the same period and settings, only new
   # configurations are fitted.
   incremental <- !is.null(retrospective$result) &&
-    !isTRUE(retrospective$time_period_stale) && !isTRUE(comparison_job$cancelled)
+    !isTRUE(comparison_settings_changed()) && !isTRUE(comparison_job$cancelled)
   run_name <- trimws(input_or_default(input$retrospective_run_name, ""))
   if (!nzchar(run_name)) run_name <- tools::file_path_sans_ext(retrospective$upload_name)
   # The latest excluded weeks are still being reported: never score against
@@ -132,6 +129,8 @@ start_comparison_job <- function() {
   comparison_job$dir <- job_dir
   comparison_job$incremental <- incremental
   comparison_job$run_name <- run_name
+  # What the result will count as current against (adopt_comparison_result()).
+  comparison_job$settings <- current_comparison_settings()
   comparison_job$cancelled <- FALSE
   comparison_job$busy <- TRUE
   comparison_job$message <- "Starting comparison. You can keep using the app while models run."
@@ -202,10 +201,7 @@ observe({
     members <- retrospective_null_coalesce(previous$ensemble_models, character())
     length(members) == 0 || setequal(members, auto_members(previous))
   }
-  retrospective$result <- finished$result
-  retrospective$result_stale <- FALSE
-  retrospective$time_period_stale <- isTRUE(finished$cancelled)
-  retrospective$stale_modal_shown <- FALSE
+  adopt_comparison_result(finished$result, comparison_job$settings, incomplete = finished$cancelled)
   retrospective$run_name <- comparison_job$run_name
   if (!comparison_job$incremental) {
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(finished$result)

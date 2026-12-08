@@ -202,3 +202,12 @@ setup_run_area <- function(summary_id, run_id, run_label, view_id, ...) {
     ...
   )
 }
+
+# The banner above a workflow's steps when the results shown no longer match
+# the setup: "settings" (run again from scratch) or "models" (only the model
+# selection changed; the results are still valid for what they contain).
+results_freshness_banner <- function(level = c("settings", "models"), text) {
+  level <- match.arg(level)
+  div(class = if (level == "settings") "alert alert-warning" else "alert alert-info", role = "status",
+      strong(if (level == "settings") "Settings changed. " else "Model selection changed. "), text)
+}

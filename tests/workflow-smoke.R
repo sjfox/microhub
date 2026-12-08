@@ -177,18 +177,18 @@ testServer(server, {
     run_configs = comparison_run_configs(), horizon = 2L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
     output_dir = tempfile("best-comparison-"), auto_ensemble = TRUE, reference_model = "Regular Baseline")
   expect_setequal(unique(as.character(comparison$forecasts$model)), c("Regular Baseline", "STArima", "STArima (K: 1)", "Ensemble"))
-  retrospective$result <- comparison
-  retrospective$suppress_stale_marking <- FALSE
-  retrospective$result_stale <- FALSE
+  adopt_comparison_result(comparison, current_comparison_settings())
   session$flushReact()
+  expect_false(comparison_result_stale())
   # A Forecast tick does not touch the comparison; a Compare tick does.
   reg_cfg <- model_configs()$id[model_configs()$model_id == "baseline_seasonal"]
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "forecast", FALSE))
   session$flushReact()
-  expect_false(retrospective$result_stale)
+  expect_false(comparison_result_stale())
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", TRUE))
   session$flushReact()
-  expect_true(retrospective$result_stale)
+  expect_true(comparison_selection_changed())
+  expect_false(comparison_settings_changed())
   # The out-of-date notice sits above the steps, as on Real-time forecast.
   expect_match(output$comparison_freshness_ui$html, "Model selection changed", fixed = TRUE)
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", FALSE))
@@ -260,7 +260,9 @@ testServer(server, {
   expect_identical(model_configs()$label[model_configs()$compare], "Regular Baseline")
   expect_true(all(model_configs()$forecast))
   expect_true(comparison_job$cancelled)
-  expect_true(retrospective$time_period_stale)
+  # A stopped comparison is never extended: the next run starts fresh.
+  expect_true(retrospective$result_incomplete)
+  expect_true(comparison_settings_changed())
   expect_match(comparison_job$message, "incomplete")
   expect_gt(nrow(retrospective$result$forecasts), 0)
 
@@ -281,12 +283,27 @@ testServer(server, {
   summary_html <- output$retrospective_run_summary_ui$html
   for (shown in c("Paraguay", "Recent incomplete weeks excluded", "Weeks ahead", "Data type"))
     expect_match(summary_html, shown, fixed = TRUE)
-  expect_false(retrospective$time_period_stale)
+  expect_false(retrospective$result_incomplete)
+  # Once the browser applies the restored settings (update*Input() does not
+  # change inputs here, so set them as the browser would), the comparison is
+  # current; changing one makes it out of date, so the next run starts fresh.
+  snap <- retrospective$result_settings
+  expect_identical(snap$country, "Paraguay")
+  session$setInputs(retrospective_start_week = snap$start, retrospective_end_week = snap$end,
+    retrospective_horizon = snap$horizon, retrospective_seasonality = snap$seasonality,
+    retrospective_data_type = snap$data_type, retrospective_data_to_drop = weeks_to_drop_choice(snap$data_to_drop),
+    retrospective_country_select = snap$country, retrospective_limit_growth = snap$growth_cap,
+    retrospective_excluded_seasons = as.character(snap$excluded_seasons))
+  expect_false(comparison_settings_changed())
+  session$setInputs(retrospective_horizon = snap$horizon + 1L)
+  expect_true(comparison_settings_changed())
+  session$flushReact()
+  expect_match(output$comparison_freshness_ui$html, "Settings changed", fixed = TRUE)
   write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = 2022L))
   process_retrospective_load(same$output_dir)
   expect_equal(retrospective$result$safeguards$excluded_seasons, 2022L)
   expect_identical(isolate(retrospective$pending_excluded_seasons), "2022")
-  expect_false(retrospective$time_period_stale)
+  expect_false(retrospective$result_incomplete)
   session$setInputs(retrospective_excluded_seasons = "2022")
   expect_match(output$comparison_safeguards_ui$html, "seasons left out of training: 2022")
   # The Real-time forecast's settings do not change the comparison's...

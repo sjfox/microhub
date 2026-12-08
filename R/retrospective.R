@@ -3409,8 +3409,8 @@ rewrite_retrospective_output_files <- function(result) {
 #' it's run on the same time period". The caller (server/retrospective.R) is
 #' responsible for deciding *when* this applies: it's only valid when the
 #' reference dates / horizon / seasonality haven't changed since
-#' `existing_result` was produced (tracked today via the existing
-#' `retrospective$result_stale` flag) -- if anything about the run itself
+#' `existing_result` was produced (comparison_settings_changed() in
+#' server/retrospective.R) -- if anything about the run itself
 #' changed, a fresh, full [run_retrospective_forecasts()] call is required
 #' instead, since every reference date's training window would differ.
 #'
@@ -3790,4 +3790,54 @@ retrospective_split_member_labels <- function(raw, known = character()) {
   padded <- paste0(";", raw, ";")
   at <- vapply(known, function(k) regexpr(paste0(";", k, ";"), padded, fixed = TRUE)[[1]], integer(1))
   known[at > 0][order(at[at > 0])]
+}
+
+# Out-of-date detection ------------------------------------------------------
+# Both workflows decide that shown results are out of date the same way:
+# a snapshot of the settings is kept with the results and compared with the
+# current settings (Real-time forecast: current_forecast_signature() in
+# server/workflow.R; Test model performance: current_comparison_settings()
+# in server/retrospective.R). This builds the comparison's snapshot in one
+# normalised form, from the inputs or from a saved comparison, so the two
+# compare equal whenever the settings are the same.
+#
+# `seasonality` and `data_type` are a single value, or for a comparison of
+# several datasets a named list with one value per dataset.
+comparison_settings_snapshot <- function(start, end, horizon, seasonality, data_type,
+                                         safeguards, neighbor_graph = NULL, season_groups = NULL) {
+  date_key <- function(x) {
+    if (length(x) == 0 || is.na(x[[1]]) || !nzchar(as.character(x[[1]]))) return(NA_character_)
+    format(as.Date(x[[1]]))
+  }
+  value_key <- function(x) {
+    if (is.list(x)) {
+      x <- lapply(x, function(v) as.character(v)[1])
+      return(x[order(names(x))])
+    }
+    if (length(x) == 0) NA_character_ else as.character(x[[1]])
+  }
+  country <- safeguards$country
+  list(
+    start = date_key(start),
+    end = date_key(end),
+    horizon = suppressWarnings(as.integer(horizon %||% NA)[1]),
+    seasonality = value_key(seasonality),
+    data_type = value_key(data_type),
+    growth_cap = isTRUE(safeguards$growth_cap),
+    excluded_seasons = sort(as.integer(safeguards$excluded_seasons %||% integer())),
+    data_to_drop = as.integer(safeguards$data_to_drop %||% 0L)[1],
+    country = if (length(country) == 0 || is.na(country[[1]]) || !nzchar(country[[1]])) NA_character_ else as.character(country[[1]]),
+    neighbor_graph = if (is.null(neighbor_graph)) NULL else as.data.frame(neighbor_graph),
+    season_groups = if (is.null(season_groups)) NULL else as.data.frame(season_groups)
+  )
+}
+
+# TRUE when the configurations Compare would run differ from those in
+# `result` (configurations added, removed or renamed). Matching uses the
+# result's run ids, as an extension does (align_run_ids_with_result()).
+comparison_models_changed <- function(run_configs, result_run_configs, has_population = TRUE) {
+  if (is.null(result_run_configs) || NROW(result_run_configs) == 0) return(FALSE)
+  aligned <- align_run_ids_with_result(run_configs, result_run_configs, has_population = has_population)
+  !setequal(paste(aligned$run_id, aligned$run_label, sep = "|"),
+            paste(result_run_configs$run_id, result_run_configs$run_label, sep = "|"))
 }

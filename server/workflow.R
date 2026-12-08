@@ -44,8 +44,8 @@ prepare_forecast_run <- function(config_id) {
 
 freshness_notice <- function() {
   if (has_forecasts_in_memory(rv) && !forecasts_current()) {
-    return(div(class = "alert alert-warning", role = "status",
-      strong("Settings changed. "), "The displayed forecasts belong to the previous setup. Generate forecasts again before downloading or combining them."))
+    return(results_freshness_banner("settings",
+      "The displayed forecasts belong to the previous setup. Generate forecasts again before downloading or combining them."))
   }
   # Still valid, but no longer what Generate forecast would run.
   ran <- rv$last_generate_ids
@@ -55,8 +55,7 @@ freshness_notice <- function() {
     added <- configs$label[configs$id %in% setdiff(ticked, ran)]
     removed <- configs$label[configs$id %in% setdiff(ran, ticked)]
     if (length(added) + length(removed) > 0) {
-      return(div(class = "alert alert-info", role = "status",
-        strong("Model selection changed."),
+      return(results_freshness_banner("models",
         paste0("The forecast shown was made before you ",
           paste(c(if (length(added)) paste0("ticked ", paste(added, collapse = ", ")),
                   if (length(removed)) paste0("unticked ", paste(removed, collapse = ", "))), collapse = " and "),

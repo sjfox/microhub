@@ -2468,3 +2468,36 @@ test_that("the comparison's automatic combined forecast uses Real-time forecast'
   # Only one standard configuration: none, so no combined forecast is built.
   expect_equal(comparison_auto_members(c("STARIMA", "Regular Baseline"), run_configs), "STARIMA")
 })
+
+test_that("a comparison's settings snapshot is the same from inputs and from a saved comparison", {
+  from_inputs <- comparison_settings_snapshot(
+    start = "2025-11-01", end = "2026-03-28", horizon = 3, seasonality = "B", data_type = "count",
+    safeguards = list(growth_cap = TRUE, excluded_seasons = c(2021, 2020), data_to_drop = 1, country = "United States"))
+  from_saved <- comparison_settings_snapshot(
+    start = as.Date("2025-11-01"), end = as.Date("2026-03-28"), horizon = 3L, seasonality = "B", data_type = "count",
+    safeguards = list(growth_cap = TRUE, excluded_seasons = c(2020L, 2021L), data_to_drop = 1L, country = "United States"))
+  expect_identical(from_inputs, from_saved)
+  # Any run setting changing makes them differ.
+  changed <- comparison_settings_snapshot(
+    start = "2025-11-01", end = "2026-03-28", horizon = 3, seasonality = "B", data_type = "proportion",
+    safeguards = list(growth_cap = TRUE, excluded_seasons = c(2021, 2020), data_to_drop = 1, country = "United States"))
+  expect_false(identical(from_inputs, changed))
+  # Per-dataset settings compare regardless of order; a blank country is none.
+  grouped_a <- comparison_settings_snapshot("2025-11-01", "2026-03-28", 2, list(b = "E", a = "B"), list(b = "count", a = "count"),
+                                            list(growth_cap = FALSE, country = NULL))
+  grouped_b <- comparison_settings_snapshot("2025-11-01", "2026-03-28", 2, list(a = "B", b = "E"), list(a = "count", b = "count"),
+                                            list(growth_cap = FALSE, country = ""))
+  expect_identical(grouped_a, grouped_b)
+})
+
+test_that("comparison_models_changed spots added, removed and renamed configurations", {
+  configs <- default_model_configs()
+  configs$compare <- configs$model_id %in% c("baseline_regular", "starima")
+  rc <- model_configs_as_run_configs(configs, use = "compare")
+  expect_false(comparison_models_changed(rc, rc))
+  expect_true(comparison_models_changed(rc[1, , drop = FALSE], rc))
+  renamed <- rc
+  renamed$run_label[2] <- "My STArima"
+  expect_true(comparison_models_changed(renamed, rc))
+  expect_false(comparison_models_changed(rc, NULL))
+})

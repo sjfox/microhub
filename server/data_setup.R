@@ -49,7 +49,7 @@ data_upload_status_ui <- function(state, example_name = NULL, example_ui = NULL)
     } else {
       div(class = "alert alert-success", style = "padding:8px 12px; margin-bottom:8px;",
         icon("circle-check", style = "margin-right:2px"),
-        "Using ", tags$strong(state$upload_name), ". ", state$upload_note %||% "")
+        "Using ", tags$strong(state$upload_name, .noWS = "outside"), ". ", state$upload_note %||% "")
     }
   }
   if (is.null(errors) && is.null(loaded)) return(NULL)

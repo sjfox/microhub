@@ -89,11 +89,11 @@ weeks_ahead_message <- "Weeks ahead must be a whole number from 1 to 6."
 # Seasonality help, www/content/modal-seasonality.md).
 zone_season_description <- function(zone) {
   descriptions <- c(
-    A = "Northern winter season, usually October–April",
-    B = "Northern season, usually September–May",
+    A = "Northern winter season, usually October\u2013April",
+    B = "Northern season, usually September\u2013May",
     C = "Tropical, with activity year-round",
     D = "Southern or tropical summer season",
-    E = "Southern winter season, usually May–November"
+    E = "Southern winter season, usually May\u2013November"
   )
   zone <- toupper(as.character(zone))
   if (length(zone) != 1 || !zone %in% names(descriptions)) return(NULL)

@@ -638,7 +638,8 @@ process_retrospective_load <- function(source_dir) {
     merged_configs <- merge_comparison_configs(model_configs(), loaded$result$run_configs, has_population = has_population)
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
-    retrospective$run_name <- retrospective_null_coalesce(loaded$run_name, "")
+    run_name <- retrospective_null_coalesce(loaded$run_name, "")
+    retrospective$run_name <- if (length(run_name) == 1 && !is.na(run_name)) run_name else ""
     retrospective$upload_name <- if (nzchar(retrospective$run_name)) {
       paste0(retrospective$run_name, " (", basename(source_dir), ")")
     } else {

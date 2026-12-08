@@ -18,7 +18,8 @@ local({
   wanted <- c(
     "beta_censor_value",
     "warn_if_beta_censor_touches_upper_tail",
-    "beta_precision_mean"
+    "beta_precision_mean",
+    "fit_inla_model"
   )
   for (e in as.list(parse(test_path("../../R/inla.R")))) {
     if (is.call(e) && length(e) >= 3 &&
@@ -149,4 +150,37 @@ test_that("the Beta precision lookup falls back to the first row", {
   ))
 
   expect_equal(beta_precision_mean(fit), 99)
+})
+
+# ── Refitting when the censored fit fails ──────────────────────────────────
+
+# fit_inla_model() with a stand-in for inla() that records each call's
+# arguments and fails the first `fail_times` calls.
+fit_inla_model_with_fake <- function(fail_times) {
+  calls <- list()
+  fake_inla <- function(...) {
+    calls[[length(calls) + 1]] <<- list(...)
+    if (length(calls) <= fail_times) stop("INLA crashed")
+    "fit"
+  }
+  f <- fit_inla_model
+  environment(f) <- list2env(list(inla = fake_inla), parent = environment(fit_inla_model))
+  list(run = f, calls = function() calls)
+}
+
+test_that("a failed censored Beta fit is refitted with zeros clamped inside (0, 1)", {
+  fake <- fit_inla_model_with_fake(fail_times = 1)
+  args <- list(data = data.frame(value = c(0, 0.5, 1)), control.family = list(beta.censor.value = 0.01))
+
+  expect_warning(fit <- fake$run(args, "beta", 0.01), "censored Beta fit failed.*clamped to 0.005")
+  expect_identical(fit, "fit")
+  refit <- fake$calls()[[2]]
+  expect_null(refit$control.family)
+  expect_equal(refit$data$value, c(0.005, 0.5, 0.995))
+})
+
+test_that("a failed Poisson fit is not retried", {
+  fake <- fit_inla_model_with_fake(fail_times = 1)
+  expect_error(fake$run(list(data = data.frame(value = 1)), "poisson", NULL), "INLA crashed")
+  expect_length(fake$calls(), 1)
 })

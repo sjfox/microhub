@@ -488,13 +488,118 @@ summarize_quantiles_inla <- function(pred_samples, agg_samps=NULL, q=c(0.025, 0.
     select(horizon, target_group, output_type, output_type_id, value)
 }
 
+# Steps of fit_process_inla() =================================================
+
+# Prior on the AR(1) precision, from the forecast uncertainty setting. INLA
+# reads it only under the name `prec` (or `theta1`); any other name is
+# silently ignored.
+inla_ar_hyper <- function(forecast_uncertainty) {
+  switch(
+    forecast_uncertainty,
+    "default" = list(prec = list(prior = "pc.prec", param = c(1, 0.01))),
+    "small" = list(prec = list(prior = "pc.prec", param = c(0.2, 0.01))),
+    "tiny" = list(prec = list(prior = "pc.prec", param = c(0.05, 0.01))),
+    stop("Invalid selection for forecast_uncertainty_parameter")
+  )
+}
+
+# The seasonal structure that can actually be fit. "season_group" needs an
+# uploaded grouping that distinguishes the groups being fit; without one this
+# falls back to one shared curve, loudly, since a comparison row labelled
+# "season_group" that was in fact fit with one shared curve is worse than an
+# error.
+resolve_inla_seasonal <- function(seasonal, season_groups, group_levels) {
+  if (identical(seasonal, "season_group") &&
+      !season_groups_are_usable(season_groups, group_levels)) {
+    warning(
+      "INFLAenza: per-season-group seasonality was requested but the uploaded ",
+      "grouping does not distinguish the target groups being fit (or none was ",
+      "uploaded); falling back to a single shared seasonal curve.",
+      call. = FALSE
+    )
+    return("shared")
+  }
+  seasonal
+}
+
+# The group interaction that can actually be fit, with the adjacency matrix
+# for "besagproper". Returns list(interaction, graph, coverage); graph and
+# coverage are NULL unless a spatial fit will run.
+#
+# The matrix is built against the SAME level vector that produced group_idx,
+# so the row order of `graph` and the integer INLA indexes by cannot disagree.
+# Edges naming groups not being fit (the aggregate group, typically) are
+# dropped by build_neighbor_matrix().
+resolve_inla_interaction <- function(interaction, single_group, neighbor_graph, group_levels) {
+  resolved <- list(interaction = interaction, graph = NULL, coverage = NULL)
+  if (!identical(interaction, "besagproper")) {
+    return(resolved)
+  }
+  if (single_group) {
+    # No group structure to place on a single series.
+    resolved$interaction <- "none"
+    return(resolved)
+  }
+  if (!neighbor_graph_is_usable(neighbor_graph, group_levels)) {
+    # Fall back loudly rather than silently fitting a different model than the
+    # one that was asked for -- a silent downgrade in a comparison would
+    # produce a row labelled besagproper that wasn't one.
+    warning(
+      "INFLAenza: 'besagproper' was requested but no usable neighbor graph ",
+      "covers the target groups being fit; falling back to 'exchangeable'. ",
+      "Upload a neighbor graph under Real-time forecast › Explore models › INFLAenza to use the spatial structure.",
+      call. = FALSE
+    )
+    resolved$interaction <- "exchangeable"
+    return(resolved)
+  }
+
+  resolved$graph <- build_neighbor_matrix(neighbor_graph, group_levels)
+  # The graph was validated when uploaded, against whatever target groups were
+  # loaded then. The groups being fit here can differ (a different dataset, or
+  # a comparison group's own slice), so re-check coverage now. Total
+  # non-coverage is caught above; this catches the partial case, which would
+  # otherwise fit a half-populated adjacency without comment.
+  coverage <- neighbor_graph_coverage(neighbor_graph, group_levels)
+  if (length(coverage$missing) > 0) {
+    warning(
+      "INFLAenza: ", length(coverage$missing), " of ", length(group_levels),
+      " target group(s) have no neighbors in the uploaded graph and will be ",
+      "modelled as isolated: ",
+      paste(utils::head(coverage$missing, 10), collapse = ", "),
+      if (length(coverage$missing) > 10) ", ..." else "",
+      call. = FALSE
+    )
+  }
+  resolved$coverage <- coverage
+  resolved
+}
+
+# Run inla() with the prepared arguments. Censored Beta fits have crashed on
+# macOS with long, many-group histories; rather than fail the run, refit with
+# zeros (and ones) clamped just inside (0, 1), as foxforecastingops'
+# operational RSV model does.
+fit_inla_model <- function(inla_args, family, beta_cens) {
+  fit <- tryCatch(do.call(inla, inla_args), error = function(e) e)
+  if (!inherits(fit, "error")) {
+    return(fit)
+  }
+  if (!identical(family, "beta") || is.null(beta_cens)) {
+    stop(fit)
+  }
+  warning("INFLAenza: the censored Beta fit failed (", conditionMessage(fit),
+          "); refitting with zero values clamped to ", signif(beta_cens / 2, 3), ".", call. = FALSE)
+  inla_args$control.family <- NULL
+  inla_args$data$value <- pmin(pmax(inla_args$data$value, beta_cens / 2), 1 - beta_cens / 2)
+  do.call(inla, inla_args)
+}
+
 fit_process_inla <- function(
     df,
     weeks_ahead,
     quantiles_needed,
     agg_group="Overall",
     data_type="count",
-    # seasonal_smoothness,
     forecast_uncertainty="default",
     use_offset=FALSE,
     interaction="exchangeable",
@@ -514,22 +619,15 @@ fit_process_inla <- function(
   }
   interaction <- match.arg(interaction, INLA_INTERACTION_CHOICES)
   seasonal <- match.arg(seasonal, INLA_SEASONAL_CHOICES)
+  # The model formula (inla_model_formula()) refers to hyper_epwk, hyper_wk and
+  # graph by name, and INLA looks them up in this function's environment, so
+  # they must be defined here.
   hyper_epwk <- list(prec=list(prior="pc.prec", param=c(1, 0.01)))
-
-  # The AR(1) precision must be named `prec` (or `theta1`). The former name
-  # `theta` is silently ignored by INLA, which fell back to its loggamma
-  # default, so the uncertainty setting previously had no effect at all.
-  hyper_wk <- switch(
-    forecast_uncertainty,
-    "default" = list(prec = list(prior = "pc.prec", param = c(1, 0.01))),
-    "small" = list(prec = list(prior = "pc.prec", param = c(0.2, 0.01))),
-    "tiny" = list(prec = list(prior = "pc.prec", param = c(0.05, 0.01))),
-    stop("Invalid selection for forecast_uncertainty_parameter")
-  )
+  hyper_wk <- inla_ar_hyper(forecast_uncertainty)
 
   # Proportion data is fit with a Beta likelihood (response strictly inside
   # (0, 1)) instead of Poisson; a population offset/exposure term has no
-  # meaning for Beta, so it's forced off below regardless of `use_offset`.
+  # meaning for Beta, so it's forced off regardless of `use_offset`.
   family <- if (identical(data_type, "proportion")) "beta" else "poisson"
   use_offset <- use_offset & identical(family, "poisson")
 
@@ -550,84 +648,28 @@ fit_process_inla <- function(
   })
 
   # Zeros in a Beta response are handled by CENSORING rather than by clamping
-  # them to a small constant -- see beta_censor_value(). The observed values are
-  # deliberately left untouched here; the threshold is passed to INLA via
-  # control.family below, and INLA integrates the likelihood over (0, cens) for
-  # any observation at or below it.
+  # them to a small constant -- see beta_censor_value(). The observed values
+  # are left untouched; the threshold goes to INLA via control.family below.
   beta_cens <- NULL
   if (identical(family, "beta")) {
     beta_cens <- beta_censor_value(df_no_agg$value)
     warn_if_beta_censor_touches_upper_tail(df_no_agg$value, beta_cens)
   }
 
-  # Resolve the seasonal structure before building fit_df, since "season_group"
-  # is only meaningful when an uploaded grouping actually distinguishes the
-  # groups being fit. Falling back loudly rather than silently, for the same
-  # reason as the besagproper fallback below: a retrospective row labelled
-  # "season_group" that was in fact fit with one shared curve is worse than an
-  # error.
-  season_levels <- levels(fct_inorder(as.character(df_no_agg$target_group)))
-  if (identical(seasonal, "season_group") &&
-      !season_groups_are_usable(season_groups, season_levels)) {
-    warning(
-      "INFLAenza: per-season-group seasonality was requested but the uploaded ",
-      "grouping does not distinguish the target groups being fit (or none was ",
-      "uploaded); falling back to a single shared seasonal curve.",
-      call. = FALSE
-    )
-    seasonal <- "shared"
-  }
+  # Resolved before fit_df is built, since "season_group" only means something
+  # when the uploaded grouping distinguishes the groups being fit.
+  seasonal <- resolve_inla_seasonal(
+    seasonal, season_groups, levels(fct_inorder(as.character(df_no_agg$target_group)))
+  )
 
   fit_df <- prep_data_inla(df_no_agg, weeks_ahead, season_groups = season_groups)
   group_levels <- attr(fit_df, "group_levels")
 
-  # Build the adjacency matrix against the SAME level vector that produced
-  # group_idx, so the row order of `graph` and the integer INLA indexes by
-  # cannot disagree. Edges naming groups not being fit (the aggregate group,
-  # typically) are dropped by build_neighbor_matrix().
-  graph <- NULL
-  graph_coverage <- NULL
-  if (identical(interaction, "besagproper")) {
-    if (single_group) {
-      # No group structure to place on a single series.
-      interaction <- "none"
-    } else if (neighbor_graph_is_usable(neighbor_graph, group_levels)) {
-      graph <- build_neighbor_matrix(neighbor_graph, group_levels)
+  resolved <- resolve_inla_interaction(interaction, single_group, neighbor_graph, group_levels)
+  interaction <- resolved$interaction
+  graph <- resolved$graph
 
-      # The graph was validated when uploaded, against whatever target groups
-      # were loaded THEN. The groups actually being fit here can differ (a
-      # different dataset, or a retrospective group's own slice), so re-check
-      # coverage now. Total non-coverage is caught by the branch above; this
-      # catches the partial case, which would otherwise fit a half-populated
-      # adjacency without comment.
-      coverage <- neighbor_graph_coverage(neighbor_graph, group_levels)
-      if (length(coverage$missing) > 0) {
-        warning(
-          "INFLAenza: ", length(coverage$missing), " of ", length(group_levels),
-          " target group(s) have no neighbors in the uploaded graph and will be ",
-          "modelled as isolated: ",
-          paste(utils::head(coverage$missing, 10), collapse = ", "),
-          if (length(coverage$missing) > 10) ", ..." else "",
-          call. = FALSE
-        )
-      }
-      graph_coverage <- coverage
-    } else {
-      # Fall back loudly rather than silently fitting a different model than
-      # the one that was asked for -- a silent downgrade in a retrospective run
-      # would produce a row labelled besagproper that wasn't one.
-      warning(
-        "INFLAenza: 'besagproper' was requested but no usable neighbor graph ",
-        "covers the target groups being fit; falling back to 'exchangeable'. ",
-        "Upload a neighbor graph under Real-time forecast › Explore models › INFLAenza to use the spatial structure.",
-        call. = FALSE
-      )
-      interaction <- "exchangeable"
-    }
-  }
-
-  model <- inla_model_formula(single_group, interaction, seasonal)
-  mod <- as.formula(model)
+  mod <- as.formula(inla_model_formula(single_group, interaction, seasonal))
 
   # TODO: currently assumes value has no NAs in the input df
   pred_idx <- which(is.na(fit_df$value))
@@ -645,7 +687,6 @@ fit_process_inla <- function(
   if (identical(family, "poisson")) {
     inla_args$E <- fit_df$offset
   }
-
   # Left-censor zeros (and right-censor anything at 1) instead of relocating
   # them, so a below-detection observation contributes an integral over
   # (0, cens) rather than a point density at an invented value.
@@ -653,611 +694,27 @@ fit_process_inla <- function(
     inla_args$control.family <- list(beta.censor.value = beta_cens)
   }
 
-  fit <- tryCatch(do.call(inla, inla_args), error = function(e) e)
-  # foxforecastingops saw censored Beta fits crash on macOS with long, many-group
-  # histories. Rather than fail the run, refit with zeros (and ones) clamped
-  # just inside (0, 1), which is what its operational RSV model does.
-  if (inherits(fit, "error") && identical(family, "beta") && !is.null(beta_cens)) {
-    warning("INFLAenza: the censored Beta fit failed (", conditionMessage(fit),
-            "); refitting with zero values clamped to ", signif(beta_cens / 2, 3), ".", call. = FALSE)
-    inla_args$control.family <- NULL
-    inla_args$data$value <- pmin(pmax(inla_args$data$value, beta_cens / 2), 1 - beta_cens / 2)
-    fit <- do.call(inla, inla_args)
-  } else if (inherits(fit, "error")) {
-    stop(fit)
-  }
+  fit <- fit_inla_model(inla_args, family, beta_cens)
 
   pred_samp <- forecast_samples_inla(
     fit_df, fit,
     nsamp=5000, response=value, family=family
   )
-
   pred_samp_agg <- if (pred_agg_group)
     aggregate_forecast_inla(pred_samp, tags=tibble_row(target_group={{agg_group}}))
   else NULL
 
-
   out <- summarize_quantiles_inla(pred_samp, pred_samp_agg, q=quantiles_needed)
 
   # Report the structure ACTUALLY fit, which differs from the one requested
-  # whenever the besagproper fallback above fired. Callers compare this against
-  # what they asked for; notify_inla_fallbacks() (server/model_runs.R) turns a
-  # mismatch into a user-visible notification, since the warning() raised above
-  # only reaches the console when this runs inside a Shiny reactive.
+  # whenever a fallback above fired. notify_inla_fallbacks()
+  # (server/model_runs.R) turns a mismatch into a user-visible notification,
+  # since a warning() only reaches the console inside a Shiny reactive.
   attr(out, "interaction_used") <- interaction
   attr(out, "seasonal_used") <- seasonal
   attr(out, "n_season_groups") <- length(unique(attr(fit_df, "season_by_level")))
   # Names the groups fit as isolated, so a caller can surface it. NULL unless a
   # spatial fit actually ran with partial coverage.
-  attr(out, "neighbor_graph_missing") <- graph_coverage$missing
+  attr(out, "neighbor_graph_missing") <- resolved$coverage$missing
   out
 }
-
-# fit_process_inla_offset_aggregate <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   forecast_date <- as.Date(forecast_date)
-#
-#   fit_df <- fit_df |>
-#     filter(target_group != "Overall")
-#
-#   # Fit the current model
-#   fit <- fit_current_model1(
-#     fit_df,
-#     forecast_date,
-#     ar_order,
-#     rw_order,
-#     seasonal_smoothness,
-#     forecast_uncertainty_parameter,
-#     q,
-#     joint
-#   )
-#
-#   # Sample national-level predictions
-#   nat_samps <- sample_national(fit_df, fit, forecast_date)
-#
-#   # Sample count predictions
-#   pred_samples <- sample_count_predictions(fit_df, fit)
-#
-#   # Summarize quantiles
-#   forecast_quantiles <- summarize_quantiles_aggregate(
-#     pred_samples,
-#     nat_samps,
-#     forecast_date,
-#     q = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99)
-#   )
-#
-#   return(forecast_quantiles)
-# }
-#
-# fit_process_inla_no_offset_aggregate <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   forecast_date <- as.Date(forecast_date)
-#
-#   fit_df <- fit_df |>
-#     filter(target_group != "Overall")
-#
-#   # Fit the current model
-#   fit <- fit_current_model1_no_offset(
-#     fit_df,
-#     forecast_date,
-#     ar_order,
-#     rw_order,
-#     seasonal_smoothness,
-#     forecast_uncertainty_parameter,
-#     q,
-#     joint
-#   )
-#
-#   # Sample national-level predictions
-#   nat_samps <- sample_national_no_offset(fit_df, fit, forecast_date)
-#
-#   # Sample count predictions
-#   pred_samples <- sample_count_predictions_no_offset(fit_df, fit)
-#
-#   # Summarize quantiles
-#   forecast_quantiles <- summarize_quantiles_aggregate(
-#     pred_samples,
-#     nat_samps,
-#     forecast_date,
-#     q = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99)
-#   )
-#
-#   return(forecast_quantiles)
-# }
-#
-# fit_process_inla_offset_single_target <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   forecast_date <- as.Date(forecast_date)
-#
-#   # Fit the current model
-#   fit <- fit_current_model1(
-#     fit_df,
-#     forecast_date,
-#     ar_order,
-#     rw_order,
-#     seasonal_smoothness,
-#     forecast_uncertainty_parameter,
-#     q,
-#     joint
-#   )
-#
-#   # Sample count predictions
-#   pred_samples <- sample_count_predictions(fit_df, fit)
-#
-#   # Summarize quantiles
-#   forecast_quantiles <- summarize_quantiles_single_target(
-#     pred_samples,
-#     nat_samps,
-#     forecast_date,
-#     q = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99)
-#   )
-#
-#   return(forecast_quantiles)
-# }
-#
-# fit_process_inla_no_offset_single_target <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   forecast_date <- as.Date(forecast_date)
-#
-#   # Fit the current model
-#   fit <- fit_current_model1_no_offset(
-#     fit_df,
-#     forecast_date,
-#     ar_order,
-#     rw_order,
-#     seasonal_smoothness,
-#     forecast_uncertainty_parameter,
-#     q,
-#     joint
-#   )
-#
-#   # Sample count predictions
-#   pred_samples <- sample_count_predictions_no_offset(fit_df, fit)
-#
-#   # Summarize quantiles
-#   forecast_quantiles <- summarize_quantiles_single_target(
-#     pred_samples,
-#     nat_samps,
-#     forecast_date,
-#     q = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99)
-#   )
-#
-#   return(forecast_quantiles)
-# }
-#
-#
-# # INLA helper functions ========================================================
-#
-# add_population_column <- function(pop_table, data_frame) {
-#   # Add a year column based on date
-#   data_frame <- data_frame |>
-#     mutate(year = year(date))
-#
-#   # If `year` is in population table, do year-based join
-#   if ("year" %in% colnames(pop_table)) {
-#     min_year <- min(pop_table$year, na.rm = TRUE)
-#     max_year <- max(pop_table$year, na.rm = TRUE)
-#
-#     data_frame <- data_frame |>
-#       mutate(year_capped = case_when(
-#         year < min_year ~ min_year,
-#         year > max_year ~ max_year,
-#         TRUE ~ year
-#       )) |>
-#       left_join(
-#         pop_table,
-#         by = c("year_capped" = "year", "target_group")
-#       ) |>
-#       select(-year_capped)
-#   } else {
-#     # No year in population table → join by age group only
-#     data_frame <- data_frame |>
-#       left_join(
-#         pop_table,
-#         by = "target_group"
-#       )
-#   }
-#
-#   return(data_frame)
-# }
-#
-# ########################## this is the version for population data
-# prep_fit_data_population <- function(input_data, weeks_ahead = weeks_ahead) {
-#   input_data$date <- as.Date(input_data$date)
-#
-#   ret <- input_data |>
-#     group_by(date) |>
-#     mutate(t = cur_group_id(), .after = date) |> # add a time counter starting from 1 for earliest week
-#     ungroup() |>
-#     mutate(
-#       snum = as.numeric(fct_inorder(target_group)), # INLA needs groups as ints starting from 1, so add numeric state code
-#       ex_lam = population
-#     )
-#
-#   # make a dataframe to hold group info for forecasting
-#   pred_df <- expand_grid(
-#     tibble(
-#       date = duration(1:weeks_ahead, "week") + max(ret$date),
-#       t = 1:weeks_ahead + max(ret$t),
-#       epiweek = epiweek(date)
-#     ),
-#     distinct(ret, target_group, snum, population) # makes pairs of new times X each state
-#   ) |>
-#     left_join(
-#       distinct(ret, target_group, epiweek, ex_lam),
-#       by = join_by(epiweek, target_group)
-#     ) # go and find `ex_lam` values for each state and epiweek
-#
-#   bind_rows(ret, pred_df) |> # add to data for counts to be NAs
-#     arrange(t)
-# }
-#
-# ################################## this is the version without population data
-# prep_fit_data_no_population <- function(input_data, weeks_ahead = weeks_ahead) {
-#   input_data$date <- as.Date(input_data$date)
-#
-#   ret <- input_data |>
-#     group_by(date) |>
-#     mutate(t = cur_group_id(), .after = date) |> # add a time counter starting from 1 for earliest week
-#     ungroup() |>
-#     mutate(
-#       snum = as.numeric(fct_inorder(target_group)) # INLA needs groups as ints starting from 1, so add numeric state code
-#     )
-#
-#   # make a dataframe to hold group info for forecasting
-#   pred_df <- expand_grid(
-#     tibble(
-#       date = duration(1:weeks_ahead, "week") + max(ret$date),
-#       t = 1:weeks_ahead + max(ret$t),
-#       epiweek = epiweek(date)
-#     ),
-#     distinct(ret, target_group, snum) # makes pairs of new times X each state
-#   ) |>
-#     left_join(
-#       distinct(ret, target_group, epiweek),
-#       by = join_by(epiweek, target_group)
-#     ) # go and find `ex_lam` values for each state and epiweek
-#
-#   bind_rows(ret, pred_df) |> # add to data for counts to be NAs
-#     arrange(t)
-# }
-# ######################## this is the version with the offset
-# fit_current_model1 <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   # Set hyperparameters for seasonal effect
-#   hyper_epwk <- switch(
-#     seasonal_smoothness,
-#     "default" = list(theta = list(prior = "pc.prec", param = c(0.5, 0.01))),
-#     "less" = list(theta = list(prior = "pc.prec", param = c(0.25, 0.01))),
-#     "more" = list(theta = list(prior = "pc.prec", param = c(1, 0.01))),
-#     stop("Invalid selection for seasonal_smoothness")
-#   )
-#
-#   # Set hyperparameters for weekly effect
-#   # hyper_wk <- switch(weekly_effect,
-#   # "default" = list(theta=list(prior="pc.prec", param=c(1, 0.01))),
-#   # "less" = list(theta=list(prior="pc.prec", param=c(0.5, 0.01))),
-#   # "more" = list(theta=list(prior="pc.prec", param=c(2, 0.01))),
-#   # stop("Invalid selection for weekly effect"))
-#
-#   hyper_wk <- switch(
-#     forecast_uncertainty_parameter,
-#     "default" = list(theta = list(prior = "pc.prec", param = c(1, 0.01))),
-#     "small" = list(theta = list(prior = "pc.prec", param = c(0.2, 0.01))),
-#     "tiny" = list(theta = list(prior = "pc.prec", param = c(0.05, 0.01))),
-#     stop("Invalid selection for forecast_uncertainty_parameter")
-#   )
-#
-#   # Create the rw_mod part of the formula dynamically
-#   rw_mod <- switch(
-#     rw_order,
-#     "1" = "f(epiweek, model='rw1', cyclic=TRUE, hyper=hyper_epwk)",
-#     "2" = "f(epiweek, model='rw2', cyclic=TRUE, hyper=hyper_epwk)", ### this is default
-#     stop("Invalid selection for RW order")
-#   )
-#
-#   # Create the complete formula as a string
-#   formula_string <- paste(
-#     "count ~ 1 +",
-#     rw_mod,
-#     "+ f(t, model='ar', order=",
-#     ar_order,
-#     ", group=snum, hyper=hyper_wk, control.group=list(model='exchangeable'))"
-#   )
-#
-#   # Convert the formula string to a formula object
-#   mod <- as.formula(formula_string)
-#
-#   pred_idx <- which(fit_df$date >= forecast_date)
-#
-#   fit <- inla(
-#     mod,
-#     family = "poisson",
-#     data = fit_df,
-#     E = fit_df$ex_lam,
-#     quantiles = q,
-#     selection = if (!joint) NULL else list(Predictor = pred_idx),
-#     control.compute = list(
-#       dic = FALSE,
-#       mlik = FALSE,
-#       return.marginals.predictor = TRUE
-#     ),
-#     control.predictor = list(link = 1, compute = TRUE)
-#   )
-#   return(fit)
-# }
-#
-# sample_count_predictions <- function(
-#   fit_df,
-#   fit,
-#   nsamp = 10000
-# ) {
-#   samp_counts <- map2_dfr(
-#     fit$marginals.fitted.values,
-#     fit_df$ex_lam,
-#     \(m, ex) {
-#       msamp <- pmax(0, inla.rmarginal(nsamp, m)) # sampling sometimes produces very small neg. numbers
-#       ct_samp <- rpois(nsamp, msamp * ex)
-#       tibble_row(count_samp = list(ct_samp))
-#     }
-#   )
-#
-#   return(bind_cols(fit_df, samp_counts))
-# }
-#
-#
-# sample_national <- function(fit_df, fit, forecast_date, nsamp = 10000) {
-#   state_info <- distinct(fit_df, target_group, ex_lam)
-#   nstate <- nrow(state_info)
-#
-#   ret_df <- fit_df |>
-#     filter(date >= forecast_date) |>
-#     # filter(date >= temp_date) |>
-#     group_by(date, t, epiweek) |>
-#     summarise(population = sum(population), .groups = "drop")
-#
-#   jsamp_fvals <- exp(inla.rjmarginal(nsamp, fit$selection)$samples)
-#   # ex_lam <- filter(fit_df, date >= forecast_date)$ex_lam
-#   ex_lam <- filter(fit_df, date >= forecast_date)$ex_lam
-#
-#
-#   tslice <- map(1:nrow(ret_df), ~ nstate * (.x - 1) + 1:nstate) # produce sequence [1:nstate, nstate+1:2nstate, ...]
-#
-#   imap_dfr(tslice, \(idx, t) {
-#     nat_sum_per_t <- map_dbl(1:nsamp, \(samp) {
-#       lambda <- jsamp_fvals[idx, samp] * ex_lam
-#       samp <- rpois(nstate, lambda)
-#       sum(samp)
-#     })
-#     # qs <- quantile(nat_sum_per_t, q)
-#     # names(qs) <- str_c("q", names(qs))
-#     tibble_row(target_group = "Overall", count_samp = list(nat_sum_per_t))
-#   }) |>
-#     bind_cols(ret_df) |>
-#     select(date:epiweek, target_group, population, count_samp)
-# }
-#
-# ################################### this is the no offset version
-# fit_current_model1_no_offset <- function(
-#   fit_df,
-#   forecast_date,
-#   ar_order,
-#   rw_order,
-#   seasonal_smoothness,
-#   forecast_uncertainty_parameter,
-#   q = c(0.025, 0.25, 0.5, 0.75, 0.975),
-#   joint = TRUE
-# ) {
-#   hyper_epwk <- switch(
-#     seasonal_smoothness,
-#     "default" = list(theta = list(prior = "pc.prec", param = c(0.5, 0.01))),
-#     "less"    = list(theta = list(prior = "pc.prec", param = c(0.25, 0.01))),
-#     "more"    = list(theta = list(prior = "pc.prec", param = c(1, 0.01))),
-#     stop("Invalid seasonal_smoothness")
-#   )
-#
-#   hyper_wk <- switch(
-#     forecast_uncertainty_parameter,
-#     "default" = list(theta = list(prior = "pc.prec", param = c(1, 0.01))),
-#     "small"   = list(theta = list(prior = "pc.prec", param = c(0.2, 0.01))),
-#     "tiny"    = list(theta = list(prior = "pc.prec", param = c(0.05, 0.01))),
-#     stop("Invalid forecast_uncertainty_parameter")
-#   )
-#
-#   rw_mod <- switch(
-#     rw_order,
-#     "1" = "f(epiweek, model='rw1', cyclic=TRUE, hyper=hyper_epwk)",
-#     "2" = "f(epiweek, model='rw2', cyclic=TRUE, hyper=hyper_epwk)",
-#     stop("Invalid RW order")
-#   )
-#
-#   formula_string <- paste(
-#     "count ~ 1 +",
-#     rw_mod,
-#     "+ f(t, model='ar', order=",
-#     ar_order,
-#     ", group=snum, hyper=hyper_wk, control.group=list(model='exchangeable'))"
-#   )
-#
-#   mod <- as.formula(formula_string)
-#   pred_idx <- which(fit_df$date >= forecast_date)
-#
-#   fit <- inla(
-#     mod,
-#     family = "poisson",
-#     data = fit_df,
-#     quantiles = q,
-#     selection = if (!joint) NULL else list(Predictor = pred_idx),
-#     control.compute = list(
-#       dic = FALSE,
-#       mlik = FALSE,
-#       return.marginals.predictor = TRUE
-#     ),
-#     control.predictor = list(link = 1, compute = TRUE)
-#   )
-#
-#   return(fit)
-# }
-#
-# sample_count_predictions_no_offset <- function(fit_df, fit, nsamp = 10000) {
-#   samp_counts <- map(fit$marginals.fitted.values, \(m) {
-#     msamp <- pmax(0, inla.rmarginal(nsamp, m))
-#     rpois(nsamp, msamp)
-#   })
-#
-#   count_df <- tibble(count_samp = samp_counts)
-#   return(bind_cols(fit_df, count_df))
-# }
-#
-# sample_national_no_offset <- function(fit_df, fit, forecast_date, nsamp = 10000) {
-#   state_info <- distinct(fit_df, target_group)
-#   nstate <- nrow(state_info)
-#
-#   ret_df <- fit_df |>
-#     filter(date >= forecast_date) |>
-#     group_by(date, t, epiweek) |>
-#     summarise(.groups = "drop")
-#
-#   jsamp_fvals <- exp(inla.rjmarginal(nsamp, fit$selection)$samples)
-#
-#   tslice <- map(1:nrow(ret_df), ~ nstate * (.x - 1) + 1:nstate)
-#
-#   imap_dfr(tslice, \(idx, t) {
-#     nat_sum_per_t <- map_dbl(1:nsamp, \(samp) {
-#       lambda <- jsamp_fvals[idx, samp]
-#       sum(rpois(nstate, lambda))
-#     })
-#     tibble_row(target_group = "Overall", count_samp = list(nat_sum_per_t))
-#   }) |>
-#     bind_cols(ret_df) |>
-#     select(date, t, epiweek, target_group, count_samp)
-# }
-#
-# ######################################### works for aggregate
-#
-# summarize_quantiles_aggregate <- function(
-#   pred_samples,
-#   nat_samps,
-#   forecast_date,
-#   q
-# ) {
-#   pred_samples |>
-#     filter(date >= forecast_date) |>
-#     bind_rows(nat_samps) |>
-#     unnest(count_samp) |>
-#     group_by(date, target_group) |>
-#     summarize(
-#       qs = list(
-#         value = quantile(count_samp, probs = q)
-#       ),
-#       .groups = "drop"
-#     ) |>
-#     unnest_wider(qs) |>
-#     pivot_longer(contains("%"), names_to = "quantile") |>
-#     mutate(quantile = as.numeric(gsub("[\\%,]", "", quantile)) / 100) |>
-#     mutate(
-#       horizon = as.numeric(as.factor(date)) - 1,
-#       reference_date = as.Date(forecast_date) + 3,
-#       # Use lubridate syntax to add horizon to forecast_date
-#       target_end_date = (as.Date(forecast_date) %m+% weeks(horizon)) + 3,
-#       # Below gave error (non-numeric argument to binary operator)
-#       # target_end_date = forecast_date + horizon * 7,
-#       output_type_id = as.numeric(quantile),
-#       output_type = "quantile",
-#       value = round(value)
-#     ) |>
-#     arrange(target_group, horizon, quantile) |>
-#     dplyr::select(
-#       reference_date,
-#       horizon,
-#       target_end_date,
-#       target_group,
-#       output_type,
-#       output_type_id,
-#       value
-#     )
-# }
-#
-# ####################### works for single target
-# summarize_quantiles_single_target <- function(
-#   pred_samples,
-#   nat_samps,
-#   forecast_date,
-#   q
-# ) {
-#   pred_samples |>
-#     filter(date >= forecast_date) |>
-#     # bind_rows(nat_samps) |>
-#     unnest(count_samp) |>
-#     group_by(date, target_group) |>
-#     summarize(
-#       qs = list(
-#         value = quantile(count_samp, probs = q)
-#       ),
-#       .groups = "drop"
-#     ) |>
-#     unnest_wider(qs) |>
-#     pivot_longer(contains("%"), names_to = "quantile") |>
-#     mutate(quantile = as.numeric(gsub("[\\%,]", "", quantile)) / 100) |>
-#     mutate(
-#       horizon = as.numeric(as.factor(date)) - 1,
-#       reference_date = as.Date(forecast_date) + 3,
-#       # Use lubridate syntax to add horizon to forecast_date
-#       target_end_date = (as.Date(forecast_date) %m+% weeks(horizon)) + 3,
-#       # Below gave error (non-numeric argument to binary operator)
-#       # target_end_date = forecast_date + horizon * 7,
-#       output_type_id = as.numeric(quantile),
-#       output_type = "quantile",
-#       value = round(value)
-#     ) |>
-#     arrange(target_group, horizon, quantile) |>
-#     dplyr::select(
-#       reference_date,
-#       horizon,
-#       target_end_date,
-#       target_group,
-#       output_type,
-#       output_type_id,
-#       value
-#     )
-# }

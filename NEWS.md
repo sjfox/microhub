@@ -13,6 +13,10 @@
 
 ## For developers
 - Shared server code: `server/data_setup.R` (upload, status message, data-type checks, replace dialog, country and zone, data panel), `server/inla_files.R` (INFLAenza files), `R/workflow_state.R` (`new_workflow_state()`, the fields both pages' state shares), and `comparison_settings_snapshot()` in `R/retrospective.R`.
+- Model lists everywhere (run buttons, comparison choices, plot downloads) come from `model_catalog()`; the old GBQR entry points `fit_process_newgbqr()` and `fit_process_pargbqr()` are gone (use `fit_process_flexgbqr()`), and `%||%` is the one null-default helper.
+- The comparison server code is split by job: `server/retrospective.R` (state, data, running), `server/comparison_ensemble.R` (scoring reference, combined forecast) and `server/comparison_results.R` (summary, plots, tables, download).
+- `fit_process_inla()` is broken into named steps (`inla_ar_hyper()`, `resolve_inla_seasonal()`, `resolve_inla_interaction()`, `fit_inla_model()`) with identical forecasts, and ~570 lines of commented-out INLA code are removed.
+- `.dockerignore` now excludes `old INLA/` and `Claude outputs/` (the quoted patterns matched nothing). Finished planning notes are in `dev-notes/archive/`.
 
 # MicroHub 2.1.0
 

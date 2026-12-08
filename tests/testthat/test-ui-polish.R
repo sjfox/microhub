@@ -125,3 +125,16 @@ test_that("the ensemble is shown as the combined forecast, keeping its stored na
                            n_forecast_targets = 10)
   expect_identical(format_retrospective_score_summary(scores)$Model, c("Combined forecast (Ensemble)", "STArima"))
 })
+
+test_that("both workflows describe INFLAenza files the same way", {
+  graph <- data.frame(target_group = c("A", "B"), neighbor = c("B", "C"))
+  ok <- as.character(inla_file_status_ui("neighbor_graph", list(errors = list(), warnings = list()), graph, "g.csv", "Use it."))
+  expect_match(ok, "Neighbor graph loaded (g.csv): 2 neighbor pair(s). Use it.", fixed = TRUE)
+  groups <- data.frame(target_group = c("A", "B", "C"), season_group = c("x", "x", "y"))
+  ok <- as.character(inla_file_status_ui("season_groups", list(errors = list(), warnings = list("odd")), groups, NULL))
+  expect_match(ok, "Seasonal groups loaded: 3 target group(s) assigned across 2 named group(s).", fixed = TRUE)
+  expect_match(ok, "odd", fixed = TRUE)
+  bad <- as.character(inla_file_status_ui("season_groups", list(errors = list("Missing column")), NULL, NULL))
+  expect_match(bad, "1 error(s): the seasonal groups were not added", fixed = TRUE)
+  expect_null(inla_file_status_ui("neighbor_graph", NULL, NULL, NULL))
+})

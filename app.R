@@ -149,6 +149,7 @@ server <- function(input, output, session) {
   source("server/workflow.R", local = TRUE)
   source("server/comparison_jobs.R", local = TRUE)
   source("server/comparison_data.R", local = TRUE)
+  source("server/inla_files.R", local = TRUE)
 }
 
 shinyApp(ui, server)

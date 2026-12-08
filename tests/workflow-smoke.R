@@ -326,6 +326,21 @@ testServer(server, {
   expect_gte(sum(example_dates > as.Date(COMPARISON_EXAMPLE_WEEKS[[2]])), 6)
   session$flushReact()
   expect_match(output$retrospective_upload_status_ui$html, "Example data")
+  # INFLAenza files (server/inla_files.R): checked against this page's own
+  # groups, kept apart from Real-time forecast's, and cleared by new data.
+  graph_csv <- tempfile(fileext = ".csv")
+  utils::write.csv(data.frame(target_group = c("Delaware", "Maryland"), neighbor = c("Maryland", "North Carolina")),
+                   graph_csv, row.names = FALSE)
+  rt_graph <- rv$neighbor_graph
+  session$setInputs(retrospective_neighbor_graph_file = data.frame(name = "graph.csv", size = file.size(graph_csv),
+    type = "text/csv", datapath = graph_csv, stringsAsFactors = FALSE))
+  expect_equal(nrow(retrospective$neighbor_graph), 2)
+  expect_identical(retrospective$neighbor_graph_name, "graph.csv")
+  expect_identical(rv$neighbor_graph, rt_graph)
+  session$flushReact()
+  expect_match(output$retrospective_neighbor_graph_status_ui$html, "Neighbor graph loaded (graph.csv): 2 neighbor pair(s)", fixed = TRUE)
+  use_comparison_example()
+  expect_null(retrospective$neighbor_graph)
   # A saved comparison unzipped into a folder opens from Choose folder: the
   # browser sends each file with its path inside the chosen folder.
   folder_files <- list.files(same$output_dir, recursive = TRUE)

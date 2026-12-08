@@ -193,73 +193,6 @@ output$download_neighbor_graph_template <- downloadHandler(
 # Loading a neighbor graph or seasonal groups file offers to switch the
 # INFLAenza configurations to use it (server/model_configs.R).
 
-observeEvent(input$neighbor_graph_file, {
-  req(input$neighbor_graph_file)
-
-  if (is.null(rv$raw_data)) {
-    rv$neighbor_graph_validation <- list(
-      errors = list(no_data = "Upload your time series data before the neighbor graph, so group names can be checked against it."),
-      warnings = list(),
-      data = NULL
-    )
-    return(invisible(NULL))
-  }
-
-  result <- validate_neighbor_graph(
-    file = input$neighbor_graph_file$datapath,
-    target_groups = target_groups()
-  )
-
-  rv$neighbor_graph_validation <- result
-
-  if (!is.null(result$data)) {
-    rv$neighbor_graph <- result$data
-    rv$neighbor_graph_name <- input$neighbor_graph_file$name
-  } else {
-    rv$neighbor_graph <- NULL
-    rv$neighbor_graph_name <- NULL
-  }
-})
-
-output$neighbor_graph_status_ui <- renderUI({
-  result <- rv$neighbor_graph_validation
-  if (is.null(result)) {
-    return(NULL)
-  }
-
-  errors   <- result$errors
-  warnings <- result$warnings
-
-  if (length(errors) > 0) {
-    return(div(
-      class = "alert alert-danger",
-      icon("circle-exclamation", style = "margin-right:2px"),
-      tags$strong(paste0(length(errors), " error(s) — neighbor graph was not added")),
-      tags$ul(lapply(unlist(errors, recursive = TRUE), tags$li))
-    ))
-  }
-
-  tagList(
-    div(
-      class = "alert alert-success",
-      icon("circle-check", style = "margin-right:2px"),
-      paste0(
-        "Neighbor graph loaded",
-        if (!is.null(rv$neighbor_graph_name)) paste0(" (", rv$neighbor_graph_name, ")") else "",
-        ": ", nrow(rv$neighbor_graph), " neighbor pair(s). ",
-        "INFLAenza's Group structure has been set to \"Spatial (neighbor graph)\"."
-      )
-    ),
-    if (length(warnings) > 0) {
-      div(
-        class = "alert alert-warning",
-        icon("triangle-exclamation", style = "margin-right:2px"),
-        tags$ul(lapply(unlist(warnings, recursive = TRUE), tags$li))
-      )
-    }
-  )
-})
-
 # Seasonal groups upload ======================================================
 # Deliberately a separate declaration from the neighbor graph: spatial adjacency
 # and seasonal regime are different things that merely correlate. Alaska is
@@ -300,69 +233,7 @@ output$download_season_groups_template <- downloadHandler(
   }
 )
 
-observeEvent(input$season_groups_file, {
-  req(input$season_groups_file)
-
-  if (is.null(rv$raw_data)) {
-    rv$season_groups_validation <- list(
-      errors = list(no_data = "Upload your time series data before the seasonal groups, so group names can be checked against it."),
-      warnings = list(),
-      data = NULL
-    )
-    return(invisible(NULL))
-  }
-
-  result <- validate_season_groups(
-    file = input$season_groups_file$datapath,
-    target_groups = target_groups()
-  )
-
-  rv$season_groups_validation <- result
-
-  if (!is.null(result$data)) {
-    rv$season_groups <- result$data
-    rv$season_groups_name <- input$season_groups_file$name
-  } else {
-    rv$season_groups <- NULL
-    rv$season_groups_name <- NULL
-  }
-})
-
-output$season_groups_status_ui <- renderUI({
-  result <- rv$season_groups_validation
-  if (is.null(result)) return(NULL)
-
-  if (length(result$errors) > 0) {
-    return(div(
-      class = "alert alert-danger",
-      icon("circle-exclamation", style = "margin-right:2px"),
-      tags$strong(paste0(length(result$errors), " error(s) — seasonal groups were not added")),
-      tags$ul(lapply(unlist(result$errors, recursive = TRUE), tags$li))
-    ))
-  }
-
-  n_curves <- length(unique(rv$season_groups$season_group))
-  tagList(
-    div(
-      class = "alert alert-success",
-      icon("circle-check", style = "margin-right:2px"),
-      paste0(
-        "Seasonal groups loaded",
-        if (!is.null(rv$season_groups_name)) paste0(" (", rv$season_groups_name, ")") else "",
-        ": ", nrow(rv$season_groups), " target group(s) assigned across ",
-        n_curves, " named group(s). ",
-        "INFLAenza's Seasonality has been set to \"One curve per seasonal group\"."
-      )
-    ),
-    if (length(result$warnings) > 0) {
-      div(
-        class = "alert alert-warning",
-        icon("triangle-exclamation", style = "margin-right:2px"),
-        tags$ul(lapply(unlist(result$warnings, recursive = TRUE), tags$li))
-      )
-    }
-  )
-})
+# The neighbor graph and seasonal groups uploads themselves: server/inla_files.R.
 
 process_uploaded_data <- function(file_info) {
   clear_data_upload_messages()

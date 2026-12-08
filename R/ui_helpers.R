@@ -211,3 +211,38 @@ results_freshness_banner <- function(level = c("settings", "models"), text) {
   div(class = if (level == "settings") "alert alert-warning" else "alert alert-info", role = "status",
       strong(if (level == "settings") "Settings changed. " else "Model selection changed. "), text)
 }
+
+# INFLAenza neighbour-graph and seasonal-group files -------------------------
+# Both workflows take the same two optional files (server/inla_files.R).
+INLA_FILE_KINDS <- list(
+  neighbor_graph = list(noun = "neighbor graph", title = "Neighbor graph",
+                        describe = function(data) paste0(nrow(data), " neighbor pair(s)")),
+  season_groups = list(noun = "seasonal groups", title = "Seasonal groups",
+                       describe = function(data) paste0(nrow(data), " target group(s) assigned across ",
+                                                        length(unique(data$season_group)), " named group(s)"))
+)
+
+# The message under a file input: its errors, or what was loaded plus how to
+# use it (`use_hint`, which differs by page) and any warnings.
+inla_file_status_ui <- function(kind, validation, data, name, use_hint = NULL) {
+  if (is.null(validation)) return(NULL)
+  spec <- INLA_FILE_KINDS[[kind]]
+  if (length(validation$errors) > 0) {
+    return(div(class = "alert alert-danger",
+      icon("circle-exclamation", style = "margin-right:2px"),
+      tags$strong(paste0(length(validation$errors), " error(s): the ", spec$noun, " ",
+                         if (kind == "season_groups") "were" else "was", " not added")),
+      tags$ul(lapply(unlist(validation$errors, recursive = TRUE), tags$li))))
+  }
+  tagList(
+    div(class = "alert alert-success",
+      icon("circle-check", style = "margin-right:2px"),
+      paste0(spec$title, " loaded", if (!is.null(name)) paste0(" (", name, ")") else "",
+             ": ", spec$describe(data), ". ", use_hint %||% "")),
+    if (length(validation$warnings) > 0) {
+      div(class = "alert alert-warning",
+        icon("triangle-exclamation", style = "margin-right:2px"),
+        tags$ul(lapply(unlist(validation$warnings, recursive = TRUE), tags$li)))
+    }
+  )
+}

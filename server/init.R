@@ -100,16 +100,9 @@ reset_forecast_state <- function(rv, session) {
   rv$outside_models <- list()
   rv$outside_model_validations <- list()
   rv$last_outside_model_validation <- NULL
-  # A new dataset can change the target group set entirely, so a graph
-  # validated against the old groups is no longer trustworthy.
-  rv$neighbor_graph <- NULL
-  rv$neighbor_graph_validation <- NULL
-  rv$neighbor_graph_name <- NULL
-  # Same reasoning as the neighbor graph: a new dataset can change the target
-  # group set, so an assignment validated against the old one is stale.
-  rv$season_groups <- NULL
-  rv$season_groups_validation <- NULL
-  rv$season_groups_name <- NULL
+  # A new dataset can change the target groups, so files checked against the
+  # old ones no longer apply (server/inla_files.R).
+  clear_inla_files(rv)
   rv$run_all_results <- NULL
 
   for (model_id in c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla", "calcopycat",

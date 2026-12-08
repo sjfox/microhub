@@ -634,6 +634,8 @@ process_retrospective_upload <- function(upload_info) {
   retrospective$ensemble_members <- character()
   retrospective$scoring_reference_choice <- character()
   retrospective$run_name <- NULL
+  # Files checked against the previous data's target groups no longer apply.
+  clear_inla_files(retrospective)
   disable("download_retrospective_zip")
   updateSelectInput(session, "retrospective_start_week", choices = NULL)
   updateSelectInput(session, "retrospective_end_week", choices = NULL)
@@ -691,134 +693,7 @@ retrospective_target_groups <- reactive({
   unique(as.character(retrospective$raw_data$target_group))
 })
 
-observeEvent(input$retrospective_neighbor_graph_file, {
-  req(input$retrospective_neighbor_graph_file)
-
-  if (is.null(retrospective$raw_data)) {
-    retrospective$neighbor_graph_validation <- list(
-      errors = list(no_data = "Upload your retrospective data before the neighbor graph, so group names can be checked against it."),
-      warnings = list(),
-      data = NULL
-    )
-    return(invisible(NULL))
-  }
-
-  result <- validate_neighbor_graph(
-    file = input$retrospective_neighbor_graph_file$datapath,
-    target_groups = retrospective_target_groups()
-  )
-
-  retrospective$neighbor_graph_validation <- result
-
-  if (!is.null(result$data)) {
-    retrospective$neighbor_graph <- result$data
-    retrospective$neighbor_graph_name <- input$retrospective_neighbor_graph_file$name
-  } else {
-    retrospective$neighbor_graph <- NULL
-    retrospective$neighbor_graph_name <- NULL
-  }
-})
-
-output$retrospective_neighbor_graph_status_ui <- renderUI({
-  result <- retrospective$neighbor_graph_validation
-  if (is.null(result)) {
-    return(NULL)
-  }
-
-  if (length(result$errors) > 0) {
-    return(div(
-      class = "alert alert-danger",
-      icon("circle-exclamation", style = "margin-right:2px"),
-      tags$strong(paste0(length(result$errors), " error(s) \u2014 neighbor graph was not added")),
-      tags$ul(lapply(unlist(result$errors, recursive = TRUE), tags$li))
-    ))
-  }
-
-  tagList(
-    div(
-      class = "alert alert-success",
-      icon("circle-check", style = "margin-right:2px"),
-      paste0(
-        "Neighbor graph loaded",
-        if (!is.null(retrospective$neighbor_graph_name)) paste0(" (", retrospective$neighbor_graph_name, ")") else "",
-        ": ", nrow(retrospective$neighbor_graph), " neighbor pair(s). ",
-        "Add an INFLAenza configuration with Group structure = \"besagproper\" ",
-        "under Advanced Setup to use it."
-      )
-    ),
-    if (length(result$warnings) > 0) {
-      div(
-        class = "alert alert-warning",
-        icon("triangle-exclamation", style = "margin-right:2px"),
-        tags$ul(lapply(unlist(result$warnings, recursive = TRUE), tags$li))
-      )
-    }
-  )
-})
-
-observeEvent(input$retrospective_season_groups_file, {
-  req(input$retrospective_season_groups_file)
-
-  if (is.null(retrospective$raw_data)) {
-    retrospective$season_groups_validation <- list(
-      errors = list(no_data = "Upload your retrospective data before the seasonal groups, so group names can be checked against it."),
-      warnings = list(),
-      data = NULL
-    )
-    return(invisible(NULL))
-  }
-
-  result <- validate_season_groups(
-    file = input$retrospective_season_groups_file$datapath,
-    target_groups = retrospective_target_groups()
-  )
-
-  retrospective$season_groups_validation <- result
-
-  if (!is.null(result$data)) {
-    retrospective$season_groups <- result$data
-    retrospective$season_groups_name <- input$retrospective_season_groups_file$name
-  } else {
-    retrospective$season_groups <- NULL
-    retrospective$season_groups_name <- NULL
-  }
-})
-
-output$retrospective_season_groups_status_ui <- renderUI({
-  result <- retrospective$season_groups_validation
-  if (is.null(result)) return(NULL)
-
-  if (length(result$errors) > 0) {
-    return(div(
-      class = "alert alert-danger",
-      icon("circle-exclamation", style = "margin-right:2px"),
-      tags$strong(paste0(length(result$errors), " error(s) \u2014 seasonal groups were not added")),
-      tags$ul(lapply(unlist(result$errors, recursive = TRUE), tags$li))
-    ))
-  }
-
-  tagList(
-    div(
-      class = "alert alert-success",
-      icon("circle-check", style = "margin-right:2px"),
-      paste0(
-        "Seasonal groups loaded",
-        if (!is.null(retrospective$season_groups_name)) paste0(" (", retrospective$season_groups_name, ")") else "",
-        ": ", nrow(retrospective$season_groups), " target group(s) assigned across ",
-        length(unique(retrospective$season_groups$season_group)), " named group(s). ",
-        "Add an INFLAenza configuration with Seasonality = \"season_group\" ",
-        "under Advanced Setup to use it."
-      )
-    ),
-    if (length(result$warnings) > 0) {
-      div(
-        class = "alert alert-warning",
-        icon("triangle-exclamation", style = "margin-right:2px"),
-        tags$ul(lapply(unlist(result$warnings, recursive = TRUE), tags$li))
-      )
-    }
-  )
-})
+# Neighbor graph and seasonal groups uploads: server/inla_files.R.
 
 # Above Test model performance's steps, like Real-time forecast's notice
 # (freshness_notice() in server/workflow.R): the comparison shown no longer
@@ -911,28 +786,8 @@ process_retrospective_load <- function(source_dir) {
     retrospective$ensemble_members <- retrospective_null_coalesce(loaded$result$ensemble_models, character())
     # Restored so a loaded run can be re-run or extended with spatial configs
     # without the user having to find and re-upload the same graph file.
-    retrospective$season_groups <- loaded$season_groups
-    retrospective$season_groups_name <- if (!is.null(loaded$season_groups)) {
-      paste0("saved with run (", nrow(loaded$season_groups), " assignments)")
-    } else {
-      NULL
-    }
-    retrospective$season_groups_validation <- if (!is.null(loaded$season_groups)) {
-      list(errors = list(), warnings = list(), data = loaded$season_groups)
-    } else {
-      NULL
-    }
-    retrospective$neighbor_graph <- loaded$neighbor_graph
-    retrospective$neighbor_graph_name <- if (!is.null(loaded$neighbor_graph)) {
-      paste0("saved with run (", nrow(loaded$neighbor_graph), " pairs)")
-    } else {
-      NULL
-    }
-    retrospective$neighbor_graph_validation <- if (!is.null(loaded$neighbor_graph)) {
-      list(errors = list(), warnings = list(), data = loaded$neighbor_graph)
-    } else {
-      NULL
-    }
+    restore_inla_file(retrospective, "season_groups", loaded$season_groups)
+    restore_inla_file(retrospective, "neighbor_graph", loaded$neighbor_graph)
 
     date_choices <- setNames(format(reference_dates, "%Y-%m-%d"), paste("Week ending", format(reference_dates, "%d %b %Y")))
     updateSelectInput(session, "retrospective_start_week", choices = date_choices, selected = if (length(saved_dates)) format(min(saved_dates), "%Y-%m-%d") else date_choices[[1]])

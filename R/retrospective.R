@@ -393,11 +393,9 @@ retrospective_resolve_reference_model <- function(forecasts,
   # Neither the requested reference, the literal "Regular Baseline" label,
   # nor a configured Regular Baseline run is actually among this group's
   # completed forecasts (e.g. it was removed via an incremental "remove
-  # model" run). Returning the "Regular Baseline" literal here regardless
-  # (the old behavior) silently hands every relative-WIS computation
-  # downstream a reference model that doesn't exist -- add_direct_baseline_
-  # relative_skill() then finds no match and quietly fills the whole column
-  # with NA, with nothing anywhere telling the user why. Fall back to any
+  # model" run). Returning the literal anyway would leave
+  # add_direct_baseline_relative_skill() with no match and a column of NA,
+  # with nothing telling the user why. Fall back to any
   # other baseline-labeled model that IS actually available, then to any
   # available model at all (alphabetically first, for determinism), and
   # only return NA (explicitly "no usable reference for this group") when
@@ -457,12 +455,11 @@ write_retrospective_source_data <- function(output_dir, data) {
   invisible(data)
 }
 
-#' Persist the neighbor graph a run was fit with, so "Load Previous Run" can
-#' reproduce a spatial configuration. Written in the same edge-list format the
-#' user uploaded, so the saved file is itself a valid upload. Nothing is written
+#' Persist the neighbor graph a run was fit with, so opening the saved
+#' comparison restores it. Written in the same edge-list format the user
+#' uploaded, so the saved file is itself a valid upload. Nothing is written
 #' when the run used no graph, and load_retrospective_neighbor_graph() treats a
-#' missing file as "no graph" -- which is also what a run saved before this
-#' feature existed looks like.
+#' missing file as "no graph".
 write_retrospective_neighbor_graph <- function(output_dir, neighbor_graph) {
   if (is.null(neighbor_graph) || nrow(neighbor_graph) == 0) {
     return(invisible(NULL))
@@ -474,8 +471,8 @@ write_retrospective_neighbor_graph <- function(output_dir, neighbor_graph) {
   invisible(neighbor_graph)
 }
 
-#' Persist the seasonal grouping a run was fit with, so "Load Previous Run" can
-#' reproduce a per-season-group configuration. Same contract as
+#' Persist the seasonal grouping a run was fit with, so opening the saved
+#' comparison restores it. Same contract as
 #' write_retrospective_neighbor_graph(): written in the uploaded format, absent
 #' when unused.
 write_retrospective_season_groups <- function(output_dir, season_groups) {
@@ -526,7 +523,7 @@ load_retrospective_neighbor_graph <- function(source_dir) {
   as.data.frame(graph[, c("target_group", "neighbor")], stringsAsFactors = FALSE)
 }
 
-#' Persist the run-level settings that a "Load Previous Run" feature can't
+#' Persist the run-level settings that opening a saved comparison can't
 #' recover from anywhere else on disk: the forecast horizon, and (only for
 #' an ungrouped run) the single seasonality zone used. `seasonality` and
 #' `group_col` are recorded as NA when not applicable (grouped runs keep
@@ -626,8 +623,8 @@ read_retrospective_metadata_file <- function(path) {
   stats::setNames(as.list(tbl$value), tbl$field)
 }
 
-#' Persist the group -> folder / seasonality mapping for a grouped run, so a
-#' "Load Previous Run" feature can find each group's per-date CSVs and
+#' Persist the group -> folder / seasonality mapping for a grouped run, so
+#' opening the saved comparison can find each group's per-date CSVs and
 #' restore each group's local-seasonality selector without needing to
 #' recompute either (folder names are de-duplicated/sanitized, and a zone
 #' can't always be uniquely re-derived from a country search box). Written
@@ -970,13 +967,11 @@ load_retrospective_run <- function(source_dir) {
   )
 }
 
-#' Which data_type a "Load Previous Run" reload should validate its saved
-#' source CSV against: the run's OWN persisted data_type (or "count" for a
-#' grouped run, mirroring the has_group_col-forces-"count" convention a fresh
-#' upload already uses) -- never whatever data_type the app's Data Type radio
-#' button currently happens to show, which reflects leftover UI state from
-#' before "Load Previous Run" was clicked and has nothing to do with the file
-#' being reloaded. Take `loaded` exactly as [load_retrospective_run()]
+#' Which data_type an opened saved comparison should validate its saved
+#' source CSV against: the run's own persisted data_type (or "count" for a
+#' grouped run, the same rule a fresh upload uses) -- never whatever the Data
+#' type radio button currently shows, which belongs to the page's previous
+#' state, not to the file being opened. Take `loaded` exactly as [load_retrospective_run()]
 #' returns it.
 retrospective_load_validation_data_type <- function(loaded) {
   if (!is.null(loaded$group_col)) {
@@ -2782,8 +2777,8 @@ run_retrospective_forecasts <- function(data,
     }
   }
 
-  # Persisted once, up front, for a later "Load Previous Run" to read back --
-  # see load_retrospective_run(). Must happen here (rather than inside
+  # Persisted once, up front, for opening the saved comparison later -- see
+  # load_retrospective_run(). Must happen here (rather than inside
   # run_retrospective_forecasts_single()) because this is the only place
   # that ever sees BOTH the full, not-yet-group-split `data` and the
   # top-level `output_dir` -- run_retrospective_forecasts_single() is called
@@ -3001,8 +2996,8 @@ sanitize_retrospective_group_name <- function(group_value) {
 #' unlike sanitize_retrospective_group_name() (which always returns SOME
 #' name, falling back to "group"), an empty/NA/whitespace-only run_name is
 #' meaningful here -- "the user didn't name this run" -- and returns "",
-#' letting retrospective_run_folder_stamp() fall back to a bare timestamp
-#' exactly like before this feature existed. Spaces become "-" (folder names
+#' letting retrospective_run_folder_stamp() fall back to a bare timestamp.
+#' Spaces become "-" (folder names
 #' with literal spaces are easy to mistype/misquote on the command line);
 #' capped at 40 characters so one long name can't make the folder name
 #' unwieldy.
@@ -3399,8 +3394,8 @@ rewrite_retrospective_output_files <- function(result) {
 #' [score_retrospective_forecasts()] itself only ever looks at one location's
 #' forecasts against that location's own data (see
 #' `run_retrospective_forecasts_single()`), even though the merge above is
-#' global (a single "Run Retrospective" click always re-runs every group at
-#' once, so there's no notion of a per-group added/removed model to track).
+#' global (one "Compare models" click always re-runs every group at once, so
+#' there's no notion of a per-group added/removed model to track).
 #'
 #' Newly-run models are fit into a scratch directory (never directly into
 #' `existing_result$output_dir`) because `run_retrospective_forecasts_single()`
@@ -3409,10 +3404,9 @@ rewrite_retrospective_output_files <- function(result) {
 #' would silently wipe the previously-run models' on-disk rows for every
 #' date until [rewrite_retrospective_output_files()] ran again. The merged
 #' result is persisted back to `existing_result$output_dir` (never a new
-#' run/timestamp directory), which is what gives "start a session" its
-#' meaning: the zip and folder a user already downloaded keep accumulating
-#' in place across multiple "Run Retrospective" clicks instead of each click
-#' producing a brand-new, disconnected output.
+#' run/timestamp directory), so one comparison keeps accumulating in place
+#' across several "Compare models" clicks instead of each click producing a
+#' new, disconnected output.
 add_retrospective_run_configs <- function(existing_result,
                                           data,
                                           reference_dates,

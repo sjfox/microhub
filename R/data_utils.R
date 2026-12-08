@@ -853,7 +853,7 @@ season_join_jumps <- function(shifted, real_dates, join_real_dates) {
   if (nrow(out) == 0) empty else out
 }
 
-# What a forecast will use and cover, in words, for the Data tab: the latest
+# What a forecast will use and cover, in words, for the Real-time forecast page: the latest
 # week of data the models see, any recent weeks left out as incomplete, and
 # the weeks being forecast (week 0 is the week of the forecast date, ending on
 # get_reference_date()).

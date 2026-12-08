@@ -598,16 +598,11 @@ process_retrospective_load <- function(source_dir) {
     return(invisible(NULL))
   }
 
-  # Validate against the data type THIS RUN WAS SAVED WITH (see
+  # Validate against the data type this comparison was saved with (see
   # retrospective_load_validation_data_type() in R/retrospective.R), never
-  # whatever input$retrospective_data_type currently happens to show -- that
-  # radio button reflects leftover UI state from before "Load Previous Run"
-  # was clicked and has nothing to do with the file being reloaded here.
-  # Using it caused validate_data()'s data-type range check (check3b) to
-  # reject perfectly valid saved data whenever the two didn't happen to
-  # match, aborting the load before retrospective$raw_data was ever set --
-  # which looks exactly like "the loaded run has no data to run new models
-  # against."
+  # whatever input$retrospective_data_type currently shows: a mismatch would
+  # make validate_data()'s range check reject valid saved data and abort the
+  # load before retrospective$raw_data is set.
   validation_results <- tryCatch(
     validate_data(loaded$source_data_path, data_type = retrospective_load_validation_data_type(loaded)),
     error = function(e) list(error = paste("Error:", e$message))
@@ -853,7 +848,7 @@ selected_retrospective_reference_dates <- reactive({
   drop_excluded_season_dates(dates)
 })
 
-#' Every reason "Run Retrospective" is currently unavailable, as user-facing
+#' Every reason "Compare models" is currently unavailable, as user-facing
 #' phrases. Empty means the run can go ahead.
 #'
 #' Deliberately free of req(): this is the single source of truth for the
@@ -1179,14 +1174,11 @@ observeEvent(input$retrospective_scoring_reference, {
 
 # Whether the currently globally-selected ensemble members actually
 # co-occur (>= 2 of them completed) within at least one single group's
-# results. The button used to enable purely on the GLOBAL member count
-# (>= 2 selected anywhere across all groups), which lets a user pick two
-# models that each only completed in DIFFERENT groups -- every group's
-# rebuild would then silently produce zero ensemble rows (build_
-# retrospective_ensemble() requires 2+ members present in that group's own
-# forecasts), while ensemble_members/ensemble_models/ensemble_method are
-# still recorded as though the ensemble succeeded, with nothing in the UI
-# to say otherwise. Ungrouped runs have no group_col to split by, so the
+# results. A count across all groups isn't enough: two models that each
+# completed only in different groups would give every group's rebuild zero
+# ensemble rows (build_retrospective_ensemble() needs 2+ members in that
+# group's own forecasts), while the ensemble settings were still recorded as
+# though it succeeded. Ungrouped runs have no group_col to split by, so the
 # global count is already the right check there.
 retrospective_ensemble_members_co_occur_in_any_group <- function(members, result) {
   members <- members %||% character()
@@ -1934,7 +1926,7 @@ output$retrospective_overall_pooled_card_ui <- renderUI({
   )
 })
 
-# Item 4: one row per model, pooled across every retrospective group -- see
+# One row per model, pooled across every retrospective group -- see
 # summarize_retrospective_scores_pooled_across_groups() for why this pools
 # already-scored rows rather than re-running hubEvals across groups. Uses
 # the SAME literal global Scoring Reference choice for every group's

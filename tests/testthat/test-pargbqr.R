@@ -305,7 +305,7 @@ test_that("parGBQR global runner falls back to in-bag residuals when a bag holds
   }
 })
 
-test_that("parGBQR forecast preserves newGBQR schema and quantile order in global and individual modes", {
+test_that("flexGBQR's Quick speed keeps the forecast schema and quantile order in global and individual modes", {
   clean_data <- tibble(
     date = rep(seq.Date(as.Date("2022-01-01"), by = "1 week", length.out = 120), 2),
     target_group = rep(c("Adults", "Pediatrics"), each = 120),
@@ -313,8 +313,9 @@ test_that("parGBQR forecast preserves newGBQR schema and quantile order in globa
   )
 
   for (model_type in c("global", "individual")) {
-    result <- fit_process_pargbqr(
+    result <- fit_process_flexgbqr(
       clean_data = clean_data,
+      fit_method = "fast",
       fcast_horizon = 2,
       quantiles_needed = c(0.75, 0.25, 0.5),
       seasonality = "E",
@@ -337,7 +338,7 @@ test_that("parGBQR forecast preserves newGBQR schema and quantile order in globa
   }
 })
 
-test_that("parGBQR median forecast matches newGBQR when only the median is requested", {
+test_that("flexGBQR's Quick and Thorough speeds give the same median when only the median is requested", {
   clean_data <- tibble(
     date = rep(seq.Date(as.Date("2022-01-01"), by = "1 week", length.out = 120), 2),
     target_group = rep(c("Adults", "Pediatrics"), each = 120),
@@ -354,8 +355,8 @@ test_that("parGBQR median forecast matches newGBQR when only the median is reque
     nrounds = 1
   )
 
-  newgbqr_result <- do.call(fit_process_newgbqr, common_args)
-  pargbqr_result <- do.call(fit_process_pargbqr, common_args)
+  thorough <- do.call(fit_process_flexgbqr, c(common_args, fit_method = "full"))
+  quick <- do.call(fit_process_flexgbqr, c(common_args, fit_method = "fast"))
 
-  expect_equal(pargbqr_result, newgbqr_result, tolerance = 1e-8)
+  expect_equal(quick, thorough, tolerance = 1e-8)
 })

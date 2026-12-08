@@ -198,7 +198,7 @@ observe({
   }
   previous <- retrospective$result
   was_automatic <- !is.null(previous) && {
-    members <- retrospective_null_coalesce(previous$ensemble_models, character())
+    members <- previous$ensemble_models %||% character()
     length(members) == 0 || setequal(members, auto_members(previous))
   }
   adopt_comparison_result(finished$result, comparison_job$settings, incomplete = finished$cancelled)
@@ -206,13 +206,13 @@ observe({
   if (!comparison_job$incremental) {
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(finished$result)
   }
-  retrospective$ensemble_members <- retrospective_null_coalesce(finished$result$ensemble_models, character())
+  retrospective$ensemble_members <- finished$result$ensemble_models %||% character()
   # An extension fits only the new configurations and keeps the old combined
   # forecast: rebuild it so the new non-baseline configurations join it.
   if (isTRUE(comparison_job$incremental) && was_automatic && !isTRUE(finished$cancelled)) {
     members <- auto_members(finished$result)
     if (length(members) >= 2 && !setequal(members, retrospective$ensemble_members)) {
-      tryCatch(rebuild_comparison_ensemble(members, retrospective_null_coalesce(finished$result$ensemble_method, "median")),
+      tryCatch(rebuild_comparison_ensemble(members, finished$result$ensemble_method %||% "median"),
         error = function(e) showNotification(paste("The combined forecast could not be rebuilt:", conditionMessage(e)), type = "warning"))
     }
   }

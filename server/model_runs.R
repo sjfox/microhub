@@ -100,9 +100,8 @@ clear_model_run_output <- function(rv_key, plot_output_id, download_button_id) {
   disable(download_button_id)
 }
 
-# Every model with a Research tab plot (FourCAT's lives under Development).
-research_plot_model_ids <- c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla",
-                             "calcopycat", "newgbqr", "starima", "fourcat")
+# Every model has an Explore models plot (FourCAT's lives under Development).
+research_plot_model_ids <- names(model_catalog())
 
 clear_research_plots <- function() {
   rv$research_plot_label <- list()

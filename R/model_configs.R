@@ -13,8 +13,6 @@
 # place any configuration is fitted -- weekly forecasts and comparisons both
 # call it, so the same settings always mean the same fit.
 
-`%||%` <- function(x, y) if (is.null(x)) y else x
-
 model_catalog <- function() {
   list(
     baseline_regular = list(
@@ -661,7 +659,6 @@ identical_config_forecasts <- function(forecasts, run_configs) {
   }
   sets
 }
-
 
 # Non-baseline models with more than one configuration ticked for `use`
 # ("forecast" or "compare"): each configuration is a separate member of the

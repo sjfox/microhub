@@ -20,17 +20,12 @@ test_that("retrospective reference range uses observed weeks and excludes earlie
   )
 })
 
-test_that("retrospective model choices exclude removed GBQR", {
-  expect_false("gbqr" %in% unname(retrospective_model_choices))
-  expect_false("GBQR" %in% names(retrospective_model_choices))
-})
-
-test_that("parGBQR is offered only through flexGBQR's fitting speed", {
-  expect_false("pargbqr" %in% unname(retrospective_model_choices))
-  expect_equal(unname(retrospective_model_choices["flexGBQR"]), "newgbqr")
-  expect_equal(unname(retrospective_model_choices["Copycat"]), "calcopycat")
-  expect_true("calcopycat" %in% unname(retrospective_default_model_choices))
-  expect_false("copycat" %in% unname(retrospective_model_choices))
+test_that("the model catalog offers the current models only", {
+  catalog <- model_catalog()
+  expect_false(any(c("gbqr", "pargbqr", "copycat") %in% names(catalog)))
+  expect_identical(catalog$newgbqr$label, "flexGBQR")
+  expect_identical(catalog$calcopycat$label, "Copycat")
+  expect_identical(catalog$calcopycat$kind, "standard")
 })
 
 test_that("retrospective formatter converts model horizons to hub horizons", {
@@ -1972,17 +1967,17 @@ test_that("retrospective_params_label joins formatted name=value pairs, or falls
 test_that("retrospective_make_run_label combines model and param labels, honoring compact_default", {
   expect_equal(
     retrospective_make_run_label("calcopycat", list(recent_weeks_touse = 12L)),
-    paste0(retrospective_model_label("calcopycat"), " (recent_weeks_touse=12)")
+    paste0(model_plain_label("calcopycat"), " (recent_weeks_touse=12)")
   )
   # With no params, compact_default = FALSE still appends "(default)" ...
   expect_equal(
     retrospective_make_run_label("calcopycat", list()),
-    paste0(retrospective_model_label("calcopycat"), " (default)")
+    paste0(model_plain_label("calcopycat"), " (default)")
   )
   # ... but compact_default = TRUE collapses that down to just the model label.
   expect_equal(
     retrospective_make_run_label("calcopycat", list(), compact_default = TRUE),
-    retrospective_model_label("calcopycat")
+    model_plain_label("calcopycat")
   )
 })
 
@@ -2017,7 +2012,7 @@ test_that("retrospective_build_run_configs builds one labeled row per model, or 
   expect_true(all(nzchar(configs$run_id)))
   expect_true(anyDuplicated(configs$run_id) == 0)
   expect_true(anyDuplicated(configs$run_label) == 0)
-  expect_equal(configs$model_label[configs$model_id == "baseline_regular"], retrospective_model_label("baseline_regular"))
+  expect_equal(configs$model_label[configs$model_id == "baseline_regular"], model_plain_label("baseline_regular"))
 
   base_labeled <- retrospective_build_run_configs(
     c("calcopycat", "baseline_regular"),

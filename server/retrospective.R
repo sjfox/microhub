@@ -574,12 +574,12 @@ output$comparison_freshness_ui <- renderUI({
 # the one it was run for; failing that, the first in its zone. Comparisons of
 # several datasets choose one per dataset, so record none.
 restored_safeguards <- function(loaded) {
-  sg <- retrospective_null_coalesce(loaded$result$safeguards, list())
+  sg <- loaded$result$safeguards %||% list()
   if (!is.null(loaded$group_col)) {
     sg["country"] <- list(NULL)
     return(sg)
   }
-  zone <- retrospective_null_coalesce(loaded$seasonality, "E")
+  zone <- loaded$seasonality %||% "E"
   in_zone <- epizone_data$COUNTRY[epizone_data$epi_zone == zone]
   country <- if (!is.null(sg$country) && sg$country %in% in_zone) sg$country else utils::head(in_zone, 1)
   sg["country"] <- list(if (length(country)) country else NULL)
@@ -638,7 +638,7 @@ process_retrospective_load <- function(source_dir) {
     merged_configs <- merge_comparison_configs(model_configs(), loaded$result$run_configs, has_population = has_population)
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
-    run_name <- retrospective_null_coalesce(loaded$run_name, "")
+    run_name <- loaded$run_name %||% ""
     retrospective$run_name <- if (length(run_name) == 1 && !is.na(run_name)) run_name else ""
     retrospective$upload_name <- if (nzchar(retrospective$run_name)) {
       paste0(retrospective$run_name, " (", basename(source_dir), ")")
@@ -648,7 +648,7 @@ process_retrospective_load <- function(source_dir) {
     retrospective$upload_datapath <- loaded$source_data_path
     retrospective$upload_note <- "The data saved with this comparison."
     retrospective$upload_errors <- NULL
-    retrospective$ensemble_members <- retrospective_null_coalesce(loaded$result$ensemble_models, character())
+    retrospective$ensemble_members <- loaded$result$ensemble_models %||% character()
     # Restored so a loaded run can be re-run or extended with spatial configs
     # without the user having to find and re-upload the same graph file.
     restore_inla_file(retrospective, "season_groups", loaded$season_groups)
@@ -658,7 +658,7 @@ process_retrospective_load <- function(source_dir) {
     updateSelectInput(session, "retrospective_start_week", choices = date_choices, selected = if (length(saved_dates)) format(min(saved_dates), "%Y-%m-%d") else date_choices[[1]])
     updateSelectInput(session, "retrospective_end_week", choices = date_choices, selected = if (length(saved_dates)) format(max(saved_dates), "%Y-%m-%d") else date_choices[[length(date_choices)]])
     updateNumericInput(session, "retrospective_horizon", value = loaded$horizon)
-    updateRadioButtons(session, "retrospective_data_type", selected = retrospective_null_coalesce(loaded$data_type, "count"))
+    updateRadioButtons(session, "retrospective_data_type", selected = loaded$data_type %||% "count")
     updateSelectInput(session, "retrospective_data_to_drop",
                       selected = weeks_to_drop_choice(loaded$result$safeguards$data_to_drop))
     # Restore the name into the input box too, so it carries forward if the
@@ -677,7 +677,7 @@ process_retrospective_load <- function(source_dir) {
       retrospective$pending_group_seasonality <- loaded$group_seasonality
       retrospective$pending_group_data_type <- loaded$group_data_type
     } else {
-      zone <- retrospective_null_coalesce(loaded$seasonality, "E")
+      zone <- loaded$seasonality %||% "E"
       updateRadioButtons(session, "retrospective_seasonality", selected = zone)
       country <- restored_safeguards(loaded)$country
       if (length(country) > 0) updateSelectizeInput(session, "retrospective_country_select", selected = country)
@@ -693,8 +693,8 @@ process_retrospective_load <- function(source_dir) {
       start = if (length(saved_dates)) min(saved_dates) else reference_dates[[1]],
       end = if (length(saved_dates)) max(saved_dates) else reference_dates[[length(reference_dates)]],
       horizon = loaded$horizon,
-      seasonality = if (!is.null(loaded$group_col)) loaded$group_seasonality else retrospective_null_coalesce(loaded$seasonality, "E"),
-      data_type = if (!is.null(loaded$group_col)) loaded$group_data_type else retrospective_null_coalesce(loaded$data_type, "count"),
+      seasonality = if (!is.null(loaded$group_col)) loaded$group_seasonality else loaded$seasonality %||% "E",
+      data_type = if (!is.null(loaded$group_col)) loaded$group_data_type else loaded$data_type %||% "count",
       safeguards = restored_safeguards(loaded),
       neighbor_graph = loaded$neighbor_graph, season_groups = loaded$season_groups),
       incomplete = was_stopped)
@@ -953,7 +953,7 @@ current_group_scoring_reference <- function(result, group_value = selected_retro
   if (is.null(group_value) || is.null(names(result$scoring_reference))) {
     return(result$scoring_reference)
   }
-  retrospective_null_coalesce(result$scoring_reference[[group_value]], NULL)
+  result$scoring_reference[[group_value]] %||% NULL
 }
 
 # What to seed retrospective$scoring_reference_choice with right after a
@@ -970,7 +970,7 @@ retrospective_initial_scoring_reference <- function(result) {
   if (!is.null(names(ref)) && length(ref) > 0) {
     return(unname(ref[[1]]))
   }
-  retrospective_null_coalesce(ref, character())
+  ref %||% character()
 }
 
 # The single global Scoring Reference (baseline model) choice, applied to
@@ -978,7 +978,7 @@ retrospective_initial_scoring_reference <- function(result) {
 # character() if nothing has ever been resolved yet (no result at all);
 # callers display "Regular Baseline" as the fallback label in that case.
 global_scoring_reference_choice <- function() {
-  retrospective_null_coalesce(retrospective$scoring_reference_choice, character())
+  retrospective$scoring_reference_choice %||% character()
 }
 
 # Groups whose ACTUAL resolved scoring reference differs from the single
@@ -1079,12 +1079,12 @@ output$retrospective_ensemble_controls_ui <- renderUI({
   # single global selection -- "Run Ensemble" applies it to every group at
   # once, so the ensemble always means the same set of models regardless of
   # which group is currently being viewed.
-  current_members <- retrospective_null_coalesce(retrospective$ensemble_members, character())
+  current_members <- retrospective$ensemble_members %||% character()
   selected <- intersect(current_members, completed_labels)
   if (length(selected) == 0) {
     selected <- if (length(non_baseline_labels) > 0) non_baseline_labels else completed_labels
   }
-  selected_method <- retrospective_null_coalesce(retrospective$result$ensemble_method, "median")
+  selected_method <- retrospective$result$ensemble_method %||% "median"
 
   tagList(
     tags$hr(style = "margin:10px 0;"),
@@ -1164,7 +1164,7 @@ observeEvent(input$retrospective_scoring_reference, {
     )
 
     if (!is.null(group_col) && !is.null(group_value)) {
-      updated_reference <- retrospective_null_coalesce(result$scoring_reference, character())
+      updated_reference <- result$scoring_reference %||% character()
       updated_reference[[group_value]] <- group_scoring_reference
       result$scoring_reference <- updated_reference
     } else {
@@ -1189,7 +1189,7 @@ observeEvent(input$retrospective_scoring_reference, {
 # to say otherwise. Ungrouped runs have no group_col to split by, so the
 # global count is already the right check there.
 retrospective_ensemble_members_co_occur_in_any_group <- function(members, result) {
-  members <- retrospective_null_coalesce(members, character())
+  members <- members %||% character()
   if (length(members) < 2 || is.null(result) || is.null(result$successes) || nrow(result$successes) == 0) {
     return(FALSE)
   }
@@ -1298,7 +1298,7 @@ rebuild_comparison_ensemble <- function(members, method) {
     )
 
     if (!is.null(group_col) && !is.null(group_value)) {
-      updated_reference <- retrospective_null_coalesce(result$scoring_reference, character())
+      updated_reference <- result$scoring_reference %||% character()
       updated_reference[[group_value]] <- group_scoring_reference
       result$scoring_reference <- updated_reference
     } else {
@@ -1489,7 +1489,7 @@ output$retrospective_run_summary_ui <- renderUI({
   # global_scoring_reference_choice()), but a specific group can still
   # legitimately resolve to something else if it never completed the
   # requested model -- surface that instead of hiding it.
-  scoring_reference_choice <- retrospective_null_coalesce(global_scoring_reference_choice(), "Regular Baseline")
+  scoring_reference_choice <- global_scoring_reference_choice() %||% "Regular Baseline"
   scoring_reference_exceptions <- retrospective_scoring_reference_exceptions(result, scoring_reference_choice)
 
   tagList(
@@ -1499,7 +1499,7 @@ output$retrospective_run_summary_ui <- renderUI({
       tags$strong("Retrospective run complete"),
       tags$dl(
         style = "display:grid; grid-template-columns:max-content 1fr; column-gap:12px; row-gap:4px; margin:8px 0 0 0;",
-        if (nzchar(retrospective_null_coalesce(retrospective$run_name, ""))) tagList(
+        if (nzchar(retrospective$run_name %||% "")) tagList(
           tags$dt("Session name"),
           tags$dd(style = "margin:0;", tags$strong(retrospective$run_name))
         ),
@@ -1508,7 +1508,7 @@ output$retrospective_run_summary_ui <- renderUI({
           tags$dd(style = "margin:0;", length(all_groups))
         ) else tagList(
           tags$dt("Country"),
-          tags$dd(style = "margin:0;", paste0(retrospective_null_coalesce(result$safeguards$country, "Not recorded"),
+          tags$dd(style = "margin:0;", paste0(result$safeguards$country %||% "Not recorded",
             " (Zone ", input_or_default(input$retrospective_seasonality, "E"), ")"))
         ),
         tags$dt("Data type"),
@@ -1516,7 +1516,7 @@ output$retrospective_run_summary_ui <- renderUI({
         tags$dt("Weeks ahead"),
         tags$dd(style = "margin:0;", input_or_default(input$retrospective_horizon, "")),
         tags$dt("Recent incomplete weeks excluded"),
-        tags$dd(style = "margin:0;", retrospective_null_coalesce(result$safeguards$data_to_drop, 0L)),
+        tags$dd(style = "margin:0;", result$safeguards$data_to_drop %||% 0L),
         tags$dt("Growth limit"),
         tags$dd(style = "margin:0;", {
           sg <- result$safeguards
@@ -1562,14 +1562,14 @@ output$retrospective_run_summary_ui <- renderUI({
         tags$dd(
           style = "margin:0;",
           {
-            ensemble_members <- retrospective_null_coalesce(retrospective$ensemble_members, character())
+            ensemble_members <- retrospective$ensemble_members %||% character()
             if (length(ensemble_members) > 0) paste(ensemble_members, collapse = ", ") else "No combined forecast"
           }
         ),
         tags$dt("Combining method"),
         tags$dd(
           style = "margin:0;",
-          if (length(result$ensemble_models) > 0) ensemble_method_label(retrospective_null_coalesce(result$ensemble_method, "median")) else "—"
+          if (length(result$ensemble_models) > 0) ensemble_method_label(result$ensemble_method %||% "median") else "—"
         ),
         tags$dt("Failures"),
         tags$dd(style = "margin:0;", if (n_failures > 0) paste0(n_failures, " failed model-date-group run(s)") else "None")
@@ -1685,7 +1685,7 @@ comparison_plot_pdf_pages <- function() {
       actual_data = group_scoped_raw_data(dataset),
       by_target_group = scoped(result$scores$by_target_group),
       by_forecast_date = scoped(result$scores$by_forecast_date),
-      reference_model = retrospective_null_coalesce(current_group_scoring_reference(result, dataset), "Regular Baseline"),
+      reference_model = current_group_scoring_reference(result, dataset) %||% "Regular Baseline",
       data_type = retrospective_data_type(),
       dataset = dataset)
   }), recursive = FALSE)
@@ -1906,7 +1906,7 @@ output$retrospective_overall_pooled_card_ui <- renderUI({
   req(result, retrospective_result_group_col())
   req(length(retrospective_result_groups()) > 1)
 
-  scoring_reference_choice <- retrospective_null_coalesce(global_scoring_reference_choice(), "Regular Baseline")
+  scoring_reference_choice <- global_scoring_reference_choice() %||% "Regular Baseline"
   scoring_reference_exceptions <- retrospective_scoring_reference_exceptions(result, scoring_reference_choice)
 
   card(
@@ -1953,7 +1953,7 @@ output$retrospective_score_overall_pooled_table <- renderDT({
   result <- retrospective$result
   req(result, retrospective_result_group_col())
   req(length(retrospective_result_groups()) > 1)
-  reference_model <- retrospective_null_coalesce(global_scoring_reference_choice(), "Regular Baseline")
+  reference_model <- global_scoring_reference_choice() %||% "Regular Baseline"
   score_tbl <- summarize_retrospective_scores_pooled_across_groups(result$scores$rows, reference_model)
   req(nrow(score_tbl) > 0)
 
@@ -1969,8 +1969,8 @@ output$retrospective_group_scoring_reference_note_ui <- renderUI({
   result <- retrospective$result
   req(result)
 
-  chosen <- retrospective_null_coalesce(global_scoring_reference_choice(), "Regular Baseline")
-  resolved <- retrospective_null_coalesce(current_group_scoring_reference(result), chosen)
+  chosen <- global_scoring_reference_choice() %||% "Regular Baseline"
+  resolved <- current_group_scoring_reference(result) %||% chosen
 
   tags$p(
     class = "plot-helper-text",

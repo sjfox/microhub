@@ -2,7 +2,8 @@
 
 test_that("the catalog lists every comparison model and keeps the spec shape", {
   catalog <- model_catalog()
-  expect_setequal(names(catalog), unname(retrospective_model_choices))
+  expect_setequal(names(catalog), c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla",
+                                     "calcopycat", "newgbqr", "starima", "fourcat"))
   specs <- retrospective_parameter_specs()
   for (model_id in names(catalog)) {
     expect_identical(names(specs[[model_id]]), names(catalog[[model_id]]$params))
@@ -229,7 +230,7 @@ test_that("the best configuration of each model is picked by relative WIS, poole
 test_that("fit_model_config passes every setting through to the model's fitting function", {
   calls <- new.env()
   fitters <- c("fit_process_baseline_flat", "fit_process_baseline_seasonal", "fit_process_inla",
-               "fit_process_calcopycat", "fit_process_flexgbqr", "fit_process_pargbqr",
+               "fit_process_calcopycat", "fit_process_flexgbqr",
                "fit_process_starima", "fit_process_fourcat")
   saved <- lapply(fitters, function(f) if (exists(f, envir = globalenv(), inherits = FALSE)) get(f, envir = globalenv()) else NULL)
   names(saved) <- fitters

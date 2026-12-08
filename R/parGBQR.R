@@ -318,5 +318,5 @@ run_pargbqr_global <- function(split_data_list,
   all_preds
 }
 
-# fit_process_pargbqr() is now a thin wrapper around fit_process_flexgbqr(
-# fit_method = "fast") in R/newGBQR_main_fxns.R.
+# flexGBQR's Quick speed: fit_process_flexgbqr(fit_method = "fast") in
+# R/newGBQR_main_fxns.R uses these runners.

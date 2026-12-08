@@ -103,18 +103,6 @@ test_that("flexGBQR full and fast methods return hub-shaped monotone quantiles",
   expect_flex_forecast_shape(global)
 })
 
-test_that("newGBQR and parGBQR wrappers equal flexGBQR with the same seed", {
-  data <- flex_test_data()
-  expect_equal(
-    do.call(fit_process_newgbqr, flex_fast_args(data)),
-    do.call(fit_process_flexgbqr, flex_fast_args(data, fit_method = "full"))
-  )
-  expect_equal(
-    do.call(fit_process_pargbqr, flex_fast_args(data)),
-    do.call(fit_process_flexgbqr, flex_fast_args(data, fit_method = "fast"))
-  )
-})
-
 test_that("flexGBQR fits when training data covers a single season", {
   # Regression: sample(x, 1) on a length-1 numeric x samples from 1:x, which
   # used to produce empty bags whenever only one training season existed.

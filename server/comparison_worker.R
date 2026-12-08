@@ -31,7 +31,7 @@ tryCatch({
     write_retrospective_safeguards(result$output_dir, safeguards)
     result$safeguards <- list(growth_cap = isTRUE(safeguards$growth_cap),
       excluded_seasons = sort(as.integer(safeguards$excluded_seasons)),
-      data_to_drop = as.integer(retrospective_null_coalesce(safeguards$data_to_drop, 0L)),
+      data_to_drop = as.integer(safeguards$data_to_drop %||% 0L),
       country = safeguards$country)
   }
   result$zip_path <- write_retrospective_zip(result$output_dir)

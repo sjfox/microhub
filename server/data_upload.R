@@ -183,28 +183,8 @@ output$active_dataset_ui <- renderUI(data_upload_status_ui(rv, EXAMPLE_DATA_NAME
   "The US influenza season usually runs September\u2013May (Zone B), so the country below is set to the United States. ",
   "With your own data, choose your own country.")))
 
-# Enable/disable run model buttons based on whether data is loaded and valid
+# Each model's Run button, and Generate forecast, need valid data.
 observe({
-  if (!is.null(rv$raw_data) && isTRUE(rv$valid_data)) {
-    enable("run_baseline_regular")
-    enable("run_baseline_opt")
-    enable("run_baseline_seasonal")
-    enable("run_inla")
-    enable("run_calcopycat")
-    enable("run_fourcat")
-    enable("run_newgbqr")
-    enable("run_starima")
-    enable("run_all_default_models")
-
-  } else {
-    disable("run_baseline_regular")
-    disable("run_baseline_opt")
-    disable("run_baseline_seasonal")
-    disable("run_inla")
-    disable("run_calcopycat")
-    disable("run_fourcat")
-    disable("run_newgbqr")
-    disable("run_starima")
-    disable("run_all_default_models")
-  }
+  ready <- !is.null(rv$raw_data) && isTRUE(rv$valid_data)
+  for (id in c(paste0("run_", names(model_catalog())), "run_all_default_models")) toggleState(id, condition = ready)
 })

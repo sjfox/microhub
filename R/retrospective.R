@@ -1,33 +1,5 @@
 # Retrospective forecasting helpers ==========================================
 
-# Standard models first, then the development ones. The model pickers render
-# this vector as a plain ordered list, so the order here IS the grouping the
-# user sees -- keep the development entries (retrospective_development_model_
-# choices below) contiguous at the end.
-retrospective_model_choices <- c(
-  "Regular Baseline" = "baseline_regular",
-  "Seasonal Baseline" = "baseline_seasonal",
-  "Optimal Baseline" = "baseline_opt",
-  "INFLAenza" = "inla",
-  "Copycat" = "calcopycat",
-  "flexGBQR" = "newgbqr",
-  "STArima" = "starima",
-  "FourCAT" = "fourcat"
-)
-
-# CalCopycat is grouped with the other still-maturing models below (it was
-# recently rebuilt around a season-free date-indexed matching engine -- see
-# R/CalCopycat.R).
-retrospective_development_model_choices <- c("fourcat")
-
-retrospective_default_model_choices <- retrospective_model_choices[
-  !(retrospective_model_choices %in% retrospective_development_model_choices)
-]
-
-retrospective_null_coalesce <- function(x, y) {
-  if (is.null(x)) y else x
-}
-
 # A model error's message, plus the functions it was raised in. Errors from
 # purrr/dplyr arrive as "In index: N. Caused by error: ..." with no hint of
 # where they happened; the function names make such failures traceable.
@@ -64,11 +36,6 @@ retrospective_default_settings <- function(has_population = FALSE) {
   })
 }
 
-retrospective_model_label <- function(model_id) {
-  labels <- stats::setNames(names(retrospective_model_choices), retrospective_model_choices)
-  label <- if (model_id %in% names(labels)) unname(labels[[model_id]]) else NULL
-  if (is.null(label) || is.na(label)) model_id else label
-}
 
 retrospective_format_param_value <- function(value) {
   if (length(value) == 1 && is.na(value)) {
@@ -99,7 +66,7 @@ retrospective_params_label <- function(params) {
 }
 
 retrospective_make_run_label <- function(model_id, params, compact_default = FALSE) {
-  model_label <- retrospective_model_label(model_id)
+  model_label <- model_plain_label(model_id)
   param_label <- retrospective_params_label(params)
 
   if (isTRUE(compact_default) && identical(param_label, "default")) {
@@ -144,7 +111,7 @@ retrospective_validate_model_params <- function(model_id, params, has_population
   if (length(unknown_params) > 0) {
     stop(
       "Unknown parameter(s) for ",
-      retrospective_model_label(model_id),
+      model_plain_label(model_id),
       ": ",
       paste(unknown_params, collapse = ", "),
       call. = FALSE
@@ -251,9 +218,9 @@ retrospective_parameter_input_widget <- function(input_id, spec) {
       input_id,
       spec$label,
       value = spec$default,
-      min = retrospective_null_coalesce(spec$min, NA),
-      max = retrospective_null_coalesce(spec$max, NA),
-      step = retrospective_null_coalesce(spec$step, NA)
+      min = spec$min %||% NA,
+      max = spec$max %||% NA,
+      step = spec$step %||% NA
     )
   } else if (identical(spec$type, "choice")) {
     selectInput(
@@ -267,9 +234,9 @@ retrospective_parameter_input_widget <- function(input_id, spec) {
       input_id,
       spec$label,
       value = if (is.na(spec$default)) NA else spec$default,
-      min = retrospective_null_coalesce(spec$min, NA),
-      max = retrospective_null_coalesce(spec$max, NA),
-      step = retrospective_null_coalesce(spec$step, NA)
+      min = spec$min %||% NA,
+      max = spec$max %||% NA,
+      step = spec$step %||% NA
     )
   } else if (identical(spec$type, "logical")) {
     checkboxInput(
@@ -309,7 +276,7 @@ retrospective_build_run_configs <- function(models,
   configs <- purrr::imap(models, function(model_id, i) {
     params <- retrospective_validate_model_params(
       model_id = model_id,
-      params = retrospective_null_coalesce(settings[[model_id]], list()),
+      params = settings[[model_id]] %||% list(),
       has_population = has_population
     )
 
@@ -320,9 +287,9 @@ retrospective_build_run_configs <- function(models,
         retrospective_make_run_id(model_id, params, i)
       },
       model_id = model_id,
-      model_label = retrospective_model_label(model_id),
+      model_label = model_plain_label(model_id),
       run_label = if (isTRUE(labels_use_base_model)) {
-        retrospective_model_label(model_id)
+        model_plain_label(model_id)
       } else {
         retrospective_make_run_label(model_id, params)
       },
@@ -466,9 +433,9 @@ write_retrospective_analysis_metadata <- function(output_dir,
   metadata <- tibble::tibble(
     field = c("scoring_reference", "ensemble_models", "ensemble_method"),
     value = c(
-      retrospective_null_coalesce(scoring_reference, NA_character_),
-      paste(retrospective_null_coalesce(ensemble_models, character()), collapse = ";"),
-      retrospective_null_coalesce(ensemble_method, NA_character_)
+      scoring_reference %||% NA_character_,
+      paste(ensemble_models %||% character(), collapse = ";"),
+      ensemble_method %||% NA_character_
     )
   )
   readr::write_csv(metadata, file.path(output_dir, "retrospective_analysis_metadata.csv"))
@@ -581,10 +548,10 @@ write_retrospective_run_settings <- function(output_dir, horizon, seasonality, g
     value = c(
       as.character(COMPARISON_FORMAT),
       as.character(horizon),
-      retrospective_null_coalesce(seasonality, NA_character_),
-      retrospective_null_coalesce(group_col, NA_character_),
-      retrospective_null_coalesce(data_type, "count"),
-      retrospective_null_coalesce(run_name, ""),
+      seasonality %||% NA_character_,
+      group_col %||% NA_character_,
+      data_type %||% "count",
+      run_name %||% "",
       if (exists("MICROHUB_VERSION")) MICROHUB_VERSION else NA_character_
     )
   )
@@ -614,8 +581,8 @@ write_retrospective_safeguards <- function(output_dir, safeguards) {
   new_rows <- tibble::tibble(
     field = c("growth_cap", "excluded_seasons", "data_to_drop", "country"),
     value = c(as.character(isTRUE(safeguards$growth_cap)), paste(excluded, collapse = ";"),
-              as.character(as.integer(retrospective_null_coalesce(safeguards$data_to_drop, 0L))),
-              as.character(retrospective_null_coalesce(safeguards$country, "")))
+              as.character(as.integer(safeguards$data_to_drop %||% 0L)),
+              as.character(safeguards$country %||% ""))
   )
   out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% new_rows$field), new_rows)
   readr::write_csv(out, path, na = "")
@@ -625,13 +592,13 @@ write_retrospective_safeguards <- function(output_dir, safeguards) {
 #' Training settings recorded with a saved comparison (growth cap off, every
 #' season used, no weeks excluded and no country when saved without them).
 read_retrospective_safeguards <- function(run_settings) {
-  excluded <- as.character(retrospective_null_coalesce(run_settings$excluded_seasons, ""))
+  excluded <- as.character(run_settings$excluded_seasons %||% "")
   excluded <- if (is.na(excluded) || !nzchar(excluded)) integer() else
     sort(as.integer(strsplit(excluded, ";", fixed = TRUE)[[1]]))
-  drop <- suppressWarnings(as.integer(retrospective_null_coalesce(run_settings$data_to_drop, 0L)))
-  country <- as.character(retrospective_null_coalesce(run_settings$country, ""))
+  drop <- suppressWarnings(as.integer(run_settings$data_to_drop %||% 0L))
+  country <- as.character(run_settings$country %||% "")
   list(
-    growth_cap = identical(toupper(as.character(retrospective_null_coalesce(run_settings$growth_cap, "FALSE"))), "TRUE"),
+    growth_cap = identical(toupper(as.character(run_settings$growth_cap %||% "FALSE")), "TRUE"),
     excluded_seasons = excluded,
     data_to_drop = if (length(drop) == 1 && !is.na(drop)) drop else 0L,
     country = if (length(country) == 1 && !is.na(country) && nzchar(country)) country else NULL
@@ -649,7 +616,7 @@ weeks_to_drop_choice <- function(n) {
 #' [write_retrospective_analysis_metadata()] or
 #' [write_retrospective_run_settings()]) into a plain named list, so callers
 #' can access fields as `settings$horizon` etc. Missing file -> empty list,
-#' so callers can use retrospective_null_coalesce()-style fallbacks without
+#' so callers can use `%||%` fallbacks without
 #' every caller having to check file.exists() first.
 read_retrospective_metadata_file <- function(path) {
   if (!file.exists(path)) {
@@ -811,16 +778,16 @@ load_retrospective_run <- function(source_dir) {
     stop("This comparison was saved by an older version of MicroHub, which this version cannot open. ",
          "Run the comparison again here.", call. = FALSE)
   }
-  horizon <- suppressWarnings(as.integer(retrospective_null_coalesce(run_settings$horizon, NA)))
+  horizon <- suppressWarnings(as.integer(run_settings$horizon %||% NA))
   if (is.na(horizon)) {
     stop("This retrospective output folder is missing its run settings (horizon). Cannot load.", call. = FALSE)
   }
-  seasonality <- retrospective_null_coalesce(run_settings$seasonality, NA_character_)
-  group_col <- retrospective_null_coalesce(run_settings$group_col, NA_character_)
+  seasonality <- run_settings$seasonality %||% NA_character_
+  group_col <- run_settings$group_col %||% NA_character_
   if (is.na(group_col)) group_col <- NULL
   if (is.na(seasonality)) seasonality <- NULL
-  data_type <- retrospective_null_coalesce(run_settings$data_type, "count")
-  run_name <- retrospective_null_coalesce(run_settings$run_name, "")
+  data_type <- run_settings$data_type %||% "count"
+  run_name <- run_settings$run_name %||% ""
 
   # Every column here is an identifier or a stringified parameter value, never
   # something that should be read back as numeric/logical -- readr's
@@ -841,10 +808,10 @@ load_retrospective_run <- function(source_dir) {
     file.path(source_dir, "retrospective_analysis_metadata.csv")
   )
   ensemble_models <- retrospective_split_member_labels(
-    retrospective_null_coalesce(analysis_metadata$ensemble_models, NA_character_),
-    known = c(run_configs$run_label, retrospective_null_coalesce(analysis_metadata$scoring_reference, character()))
+    analysis_metadata$ensemble_models %||% NA_character_,
+    known = c(run_configs$run_label, analysis_metadata$scoring_reference %||% character())
   )
-  ensemble_method <- retrospective_null_coalesce(analysis_metadata$ensemble_method, "median")
+  ensemble_method <- analysis_metadata$ensemble_method %||% "median"
 
   # A missing file (e.g. no failures at all -- retrospective_failures.csv is
   # only ever written when nrow(failures) > 0, see rewrite_retrospective_
@@ -900,7 +867,7 @@ load_retrospective_run <- function(source_dir) {
         )
       ))
     } else {
-      retrospective_null_coalesce(empty_shapes[[name]], tibble::tibble())
+      empty_shapes[[name]] %||% tibble::tibble()
     }
   }
 
@@ -935,7 +902,7 @@ load_retrospective_run <- function(source_dir) {
       run_configs = run_configs,
       ensemble_models = ensemble_models,
       ensemble_method = ensemble_method,
-      scoring_reference = retrospective_null_coalesce(analysis_metadata$scoring_reference, NA_character_),
+      scoring_reference = analysis_metadata$scoring_reference %||% NA_character_,
       successes = read_optional_csv("retrospective_successes.csv"),
       failures = read_optional_csv("retrospective_failures.csv")
     )
@@ -1015,7 +982,7 @@ retrospective_load_validation_data_type <- function(loaded) {
   if (!is.null(loaded$group_col)) {
     "count"
   } else {
-    retrospective_null_coalesce(loaded$data_type, "count")
+    loaded$data_type %||% "count"
   }
 }
 
@@ -2272,15 +2239,14 @@ summarize_retrospective_scores_pooled_across_groups <- function(score_rows, refe
 # leaves out.
 retrospective_model_runners <- function(settings, data_type = "count", neighbor_graph = NULL,
                                         season_groups = NULL) {
-  model_ids <- c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla", "calcopycat",
-                 "newgbqr", "fourcat", "starima")
+  model_ids <- names(model_catalog())
   stats::setNames(lapply(model_ids, function(model_id) {
     force(model_id)
     list(
       label = model_plain_label(model_id),
       run = function(train_data, horizon, quantiles_needed, seasonality, params = list()) {
-        params <- utils::modifyList(retrospective_null_coalesce(settings[[model_id]], list()),
-                                    retrospective_null_coalesce(params, list()))
+        params <- utils::modifyList(settings[[model_id]] %||% list(),
+                                    params %||% list())
         fit_model_config(model_id, params, train_data = train_data, horizon = horizon,
                          quantiles_needed = quantiles_needed, seasonality = seasonality,
                          data_type = data_type, neighbor_graph = neighbor_graph,
@@ -2435,7 +2401,7 @@ run_retrospective_forecasts_single <- function(data,
       runner_label <- if (!is.null(runners[[model_id]]$label)) {
         runners[[model_id]]$label
       } else {
-        retrospective_model_label(model_id)
+        model_plain_label(model_id)
       }
 
       tibble::tibble(
@@ -2443,7 +2409,7 @@ run_retrospective_forecasts_single <- function(data,
         model_id = model_id,
         model_label = runner_label,
         run_label = runner_label,
-        params = list(retrospective_null_coalesce(settings[[model_id]], list()))
+        params = list(settings[[model_id]] %||% list())
       )
     })
   } else {
@@ -2680,7 +2646,7 @@ run_retrospective_forecasts_single <- function(data,
 
   if (isTRUE(auto_ensemble)) ensemble_models <- ensemble_members_used
   ensemble_metadata <- tibble::tibble(
-    model = retrospective_null_coalesce(ensemble_models, character())
+    model = ensemble_models %||% character()
   )
   if (nrow(ensemble_metadata) > 0) {
     readr::write_csv(ensemble_metadata, file.path(output_dir, "retrospective_ensemble_members.csv"))
@@ -2713,7 +2679,7 @@ run_retrospective_forecasts_single <- function(data,
   write_retrospective_analysis_metadata(
     output_dir,
     scoring_reference = scoring_reference,
-    ensemble_models = retrospective_null_coalesce(ensemble_models, character()),
+    ensemble_models = ensemble_models %||% character(),
     ensemble_method = ensemble_method
   )
 
@@ -2726,7 +2692,7 @@ run_retrospective_forecasts_single <- function(data,
     forecasts = forecasts,
     scores = scores,
     run_configs = run_configs,
-    ensemble_models = retrospective_null_coalesce(ensemble_models, character()),
+    ensemble_models = ensemble_models %||% character(),
     ensemble_method = ensemble_method,
     scoring_reference = scoring_reference,
     successes = successes,
@@ -3058,7 +3024,7 @@ retrospective_sanitize_run_name <- function(run_name) {
 #' callers just pass `run_name`.
 retrospective_run_folder_stamp <- function(run_name = NULL, now = Sys.time(), random_suffix = NULL) {
   slug <- retrospective_sanitize_run_name(run_name)
-  suffix <- retrospective_null_coalesce(random_suffix, sprintf("%04d", sample.int(9999L, 1L)))
+  suffix <- random_suffix %||% sprintf("%04d", sample.int(9999L, 1L))
   timestamp <- gsub("[^0-9]", "", format(now, "%Y%m%d%H%M%OS3"))
   if (nzchar(slug)) paste0(slug, "__", timestamp, "-", suffix) else paste0(timestamp, "-", suffix)
 }
@@ -3138,7 +3104,7 @@ retrospective_group_failure_result <- function(group_value,
       by_forecast_date = tibble::tibble()
     ),
     run_configs = run_configs,
-    ensemble_models = retrospective_null_coalesce(ensemble_models, character()),
+    ensemble_models = ensemble_models %||% character(),
     ensemble_method = ensemble_method,
     scoring_reference = NA_character_,
     successes = tibble::tibble(
@@ -3193,7 +3159,7 @@ combine_retrospective_group_results <- function(group_results, output_dir, group
   if (is.null(ensemble_models)) ensemble_models <- character()
   ensemble_method <- group_results[[1]]$ensemble_method
   scoring_reference <- purrr::map_chr(group_results, function(x) {
-    retrospective_null_coalesce(x$scoring_reference, NA_character_)
+    x$scoring_reference %||% NA_character_
   })
 
   if (nrow(failures) > 0) {
@@ -3222,7 +3188,7 @@ combine_retrospective_group_results <- function(group_results, output_dir, group
   write_retrospective_analysis_metadata(
     output_dir,
     scoring_reference = paste(unique(stats::na.omit(scoring_reference)), collapse = "; "),
-    ensemble_models = retrospective_null_coalesce(ensemble_models, character()),
+    ensemble_models = ensemble_models %||% character(),
     ensemble_method = ensemble_method
   )
 
@@ -3235,7 +3201,7 @@ combine_retrospective_group_results <- function(group_results, output_dir, group
     forecasts = forecasts,
     scores = scores,
     run_configs = run_configs,
-    ensemble_models = retrospective_null_coalesce(ensemble_models, character()),
+    ensemble_models = ensemble_models %||% character(),
     ensemble_method = ensemble_method,
     scoring_reference = scoring_reference,
     successes = successes,
@@ -3395,7 +3361,7 @@ rewrite_retrospective_output_files <- function(result) {
   write_retrospective_analysis_metadata(
     output_dir,
     scoring_reference = paste(unique(stats::na.omit(result$scoring_reference)), collapse = "; "),
-    ensemble_models = retrospective_null_coalesce(result$ensemble_models, character()),
+    ensemble_models = result$ensemble_models %||% character(),
     ensemble_method = result$ensemble_method
   )
 
@@ -3652,7 +3618,7 @@ add_retrospective_run_configs <- function(existing_result,
       )
     )
     scoring_reference <- purrr::map_chr(
-      group_score_parts, function(x) retrospective_null_coalesce(x$scoring_reference, NA_character_)
+      group_score_parts, function(x) x$scoring_reference %||% NA_character_
     )
   } else {
     resolved <- retrospective_resolve_reference_model(

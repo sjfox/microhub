@@ -27,20 +27,12 @@ rv <- new_workflow_state(
   run_all_results = NULL
 )
 
-# Disable action buttons initially
-disable("run_baseline_regular")
-disable("run_baseline_opt")
-disable("run_baseline_seasonal")
-disable("run_inla")
-disable("inla_plot_download")
-disable("run_calcopycat")
-disable("calcopycat_plot_download")
-disable("run_fourcat")
-disable("fourcat_plot_download")
-disable("run_newgbqr")
-disable("newgbqr_plot_download")
-disable("run_starima")
-disable("starima_plot_download")
+# Disable action buttons initially: each model's Run and plot download
+# (one per model in the catalog), then the shared ones.
+for (model_id in names(model_catalog())) {
+  disable(paste0("run_", model_id))
+  disable(paste0(model_id, "_plot_download"))
+}
 disable("run_all_default_models")
 disable("run_ensemble")
 disable("ensemble_plot_download")
@@ -93,11 +85,7 @@ reset_forecast_state <- function(rv, session) {
   clear_inla_files(rv)
   rv$run_all_results <- NULL
 
-  for (model_id in c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla", "calcopycat",
-                     "fourcat", "newgbqr", "starima")) {
-    output[[paste0(model_id, "_plots")]] <- renderPlot(NULL)
-    disable(paste0(model_id, "_plot_download"))
-  }
+  clear_research_plots()
   output$ensemble_plots <- renderPlot(NULL)
 
   disable("run_all_default_models")

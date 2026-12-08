@@ -69,11 +69,23 @@ extract_pure_server_functions(
     "retrospective_group_dom_id_suffix",
     "retrospective_group_country_input_id",
     "retrospective_group_zone_badge_output_id",
+    "retrospective_group_health_label"
+  )
+)
+
+extract_pure_server_functions(
+  test_path("../../server/comparison_ensemble.R"),
+  c(
     "retrospective_ensemble_members_co_occur_in_any_group",
-    "retrospective_group_health_label",
-    "format_retrospective_score_summary",
-    "retrospective_score_summary_table",
     "retrospective_scoring_reference_exceptions"
+  )
+)
+
+extract_pure_server_functions(
+  test_path("../../server/comparison_results.R"),
+  c(
+    "format_retrospective_score_summary",
+    "retrospective_score_summary_table"
   )
 )
 

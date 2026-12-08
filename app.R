@@ -148,6 +148,8 @@ server <- function(input, output, session) {
   source("server/download.R",    local = TRUE)
   source("server/ensemble.R",    local = TRUE)
   source("server/retrospective.R", local = TRUE)
+  source("server/comparison_ensemble.R", local = TRUE)
+  source("server/comparison_results.R", local = TRUE)
   source("server/workflow.R", local = TRUE)
   source("server/comparison_jobs.R", local = TRUE)
   source("server/comparison_data.R", local = TRUE)

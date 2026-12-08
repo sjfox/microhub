@@ -3382,7 +3382,7 @@ rewrite_retrospective_output_files <- function(result) {
 #' longer in `run_configs` (removed by the user before re-running) has its
 #' rows dropped from the merged result. Ensemble rows are always carried
 #' over as-is: the Ensemble is a derived, separately-managed result (built
-#' via the "Run Ensemble" control, see server/retrospective.R), not a
+#' via the "Run Ensemble" control, see server/comparison_ensemble.R), not a
 #' `run_configs` row, so adding or removing a model here never rebuilds it --
 #' only an explicit ensemble rebuild does that.
 #'

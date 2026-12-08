@@ -1830,8 +1830,8 @@ test_that("summarize_retrospective_scores_pooled_across_groups pools row-weighte
   expect_true(all(is.na(no_ref$mean_relative_wis)))
 })
 
-# --- server/retrospective.R pure helper functions (extracted by run_tests.R
-# via extract_pure_server_functions() -- see that file for why a full
+# --- Pure helper functions from the comparison server files (extracted by the test helper
+# via extract_pure_server_functions() -- see helper-load-app.R for why a full
 # source() of the server file isn't possible outside a live Shiny session) --
 
 test_that("retrospective_group_country_input_id/zone_badge_output_id no longer collide on punctuation", {

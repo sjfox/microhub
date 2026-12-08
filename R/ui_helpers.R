@@ -40,7 +40,8 @@ modal_info_link <- function(
   id,
   label = icon("info-circle"),
   icon = NULL,
-  style = "margin-left: 5px;"
+  style = "margin-left: 5px;",
+  prefix = ""
 ) {
   if (!id %in% modal_registry$id) {
     stop(
@@ -49,8 +50,13 @@ modal_info_link <- function(
       call. = FALSE
     )
   }
-  actionLink(inputId = id, label = label, icon = icon, style = style)
+  actionLink(inputId = paste0(prefix, id), label = label, icon = icon, style = style)
 }
+
+# A help link may appear on both workflows' setup panels; the second copy
+# needs its own input id, so it carries this prefix (server/modals.R
+# observes both).
+MODAL_LINK_PREFIXES <- c("", "compare_")
 
 model_tab_shell <- function(
   summary_text,
@@ -96,5 +102,103 @@ model_tab_shell <- function(
         )
       )
     )
+  )
+}
+
+# Shared setup panel pieces ----------------------------------------------------
+# Real-time forecast > 1. Data & run and Test model performance > 1. Data &
+# setup are built from these, so the two panels have the same sections,
+# fields, labels and help in the same order. `p` is the workflow's input id
+# prefix ("" or "retrospective_"); `help` is its help-link prefix ("" or
+# "compare_", see MODAL_LINK_PREFIXES).
+
+setup_section <- function(number, title) {
+  tags$div(class = "setup-section-title", tags$strong(paste0(number, ". ", title)))
+}
+
+setup_data_block <- function(file_id, example_id, status_id, template_choices, template_choice_id,
+                             template_download_id, help = "", extras = NULL) {
+  tagList(
+    fileInput(file_id, "Upload weekly data", accept = c("text/csv", "text/comma-separated-values,text/plain", ".csv")),
+    actionButton(example_id, "Try example data", class = "btn-outline-primary btn-sm mb-2"),
+    extras,
+    uiOutput(status_id),
+    tags$details(tags$summary("Need a template?"),
+      helpText("Download the template and replace the example data with your own."),
+      modal_info_link("modal_template", label = " See instructions for using the data template.",
+                      icon = icon("circle-info"), style = "font-size: .875em;", prefix = help),
+      radioButtons(template_choice_id, NULL, template_choices),
+      downloadButton(template_download_id, "Download data template"))
+  )
+}
+
+setup_data_type_field <- function(p = "", help = "") {
+  radioButtons(paste0(p, "data_type"), tagList("Data type", modal_info_link("modal_data_type", prefix = help)),
+               c("Counts" = "count", "Proportion (0-1)" = "proportion"), "count", inline = TRUE)
+}
+
+# `choices`: the countries (epizone_choices in app.R, passed in because
+# shiny::runApp keeps app.R's objects out of these helpers' reach).
+setup_country_field <- function(choices, p = "", help = "") {
+  tagList(
+    selectizeInput(paste0(p, "country_select"),
+      tagList("Country / seasonal pattern", modal_info_link("modal_seasonality", prefix = help)),
+      choices = choices, selected = "Paraguay", width = "100%",
+      options = list(placeholder = "Type to search countries\u2026", maxOptions = length(choices))),
+    uiOutput(paste0(p, "zone_badge_ui")),
+    # Hidden: read by the models as the seasonality zone.
+    shinyjs::hidden(radioButtons(paste0(p, "seasonality"), NULL, c("A", "B", "C", "D", "E"), "E"))
+  )
+}
+
+setup_weeks_ahead_field <- function(id, help = "") {
+  numericInput(id, tagList("Weeks ahead", modal_info_link("modal_forecast_horizon", prefix = help)),
+               value = 4, min = 1, max = 6)
+}
+
+setup_data_to_drop_field <- function(p = "", help = "", note = NULL) {
+  tagList(
+    selectInput(paste0(p, "data_to_drop"),
+      tagList("Exclude recent incomplete weeks", modal_info_link("modal_data_drop", prefix = help)),
+      choices = c("0 weeks", "1 week" = "1 week", "2 weeks" = "2 week", "3 weeks" = "3 week", "4 weeks" = "4 week"),
+      selected = "0 weeks"),
+    note
+  )
+}
+
+# Advanced settings: seasons left out of training and the growth limit.
+setup_seasons_growth <- function(p = "") {
+  tags$details(tags$summary("Seasons left out and growth limit"),
+    # Choices are filled in from the uploaded data.
+    checkboxGroupInput(paste0(p, "excluded_seasons"), "Seasons to leave out of training", choices = character(0)),
+    uiOutput(paste0(p, "excluded_seasons_help_ui")),
+    actionLink(paste0(p, "exclude_pandemic_seasons"), "Leave out the COVID-19 pandemic seasons"),
+    tags$span(HTML(" &middot; ")),
+    actionLink(paste0(p, "exclude_no_seasons"), "Use all seasons"),
+    tags$hr(),
+    checkboxInput(paste0(p, "limit_growth"), "Limit implausibly fast growth (recommended)", value = TRUE),
+    helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in the data (99th percentile). Baseline models are left unchanged."))
+}
+
+# 3. Models: save, load or reset the shared configuration list. `suffix`
+# tells the two pages' buttons apart ("" or "_compare").
+setup_model_settings_files <- function(suffix = "") {
+  tags$details(tags$summary("Save, load or reset model settings"),
+    helpText("Saves the model configurations and their ticks, to reuse later or share with colleagues. A loaded file can be added to the list or replace it. Data and other settings are not included."),
+    downloadButton(paste0("download_model_settings", suffix), "Save settings (.json)", class = "btn-sm btn-outline-secondary"),
+    fileInput(paste0("upload_model_settings", suffix), "Load settings", accept = ".json"),
+    actionButton(paste0("reset_model_configs", suffix), "Reset to recommended settings", class = "btn-sm btn-outline-secondary"))
+}
+
+# The run button, after the settings so they are reviewed before every run:
+# a line saying what will run, the button, View results, then status.
+setup_run_area <- function(summary_id, run_id, run_label, view_id, ...) {
+  tagList(
+    tags$hr(),
+    uiOutput(summary_id),
+    div(class = "forecast-actions",
+        actionButton(run_id, run_label, class = "btn-primary btn-lg w-100"),
+        actionButton(view_id, "View results", class = "btn-outline-primary w-100 mt-2")),
+    ...
   )
 }

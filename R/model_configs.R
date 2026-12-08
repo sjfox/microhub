@@ -146,18 +146,6 @@ model_catalog <- function() {
       label = "FourCAT", kind = "development",
       description = "Experimental pre-trained neural model. Count data only.",
       params = list()
-    ),
-    # Kept only so saved comparisons that contain it still open.
-    pargbqr = list(
-      label = "parGBQR", kind = "legacy",
-      description = "Older version of flexGBQR's Quick fitting speed.",
-      params = list(
-        model_type = list(label = "Learn from", short = "Learns from", type = "choice", default = "global",
-                          choices = c("All groups together" = "global", "Each group separately" = "individual")),
-        num_bags = list(label = "Bags", short = "Bags", type = "numeric", default = 50L, min = 10L, max = 100L, step = 1L),
-        nrounds = list(label = "Boosting rounds", short = "Rounds", type = "numeric", default = 100L, min = 10L, max = 300L, step = 10L),
-        num_leaves = list(label = "Max leaves per tree", short = "Leaves", type = "numeric", default = 11L, min = 3L, max = 63L, step = 2L)
-      )
     )
   )
 }
@@ -439,23 +427,10 @@ model_configs_as_run_configs <- function(configs, use = c("compare", "forecast",
                  run_label = configs$label, params = configs$params)
 }
 
-# Reverse of the above, for configurations stored in a saved comparison.
-# Models this version no longer knows are skipped.
-# Comparisons saved before shared configurations named each run after all of
-# its settings, e.g. "flexGBQR (fit_method=fast; model_type=global; ...)" or
-# "Regular Baseline (default)". Those names were generated, not chosen, so
-# they are replaced with today's generated name ("flexGBQR (Bags: 20)").
-is_legacy_generated_label <- function(label, model_id) {
-  plain <- model_plain_label(model_id)
-  if (!startsWith(label, paste0(plain, " ("))) return(FALSE)
-  inside <- sub("\\)$", "", substring(label, nchar(plain) + 3))
-  endsWith(label, ")") && (identical(inside, "default") || grepl("^[a-z_]+=", inside))
-}
-
 # Settings that make no difference for the data at hand are set to their
 # defaults before configurations are matched: INFLAenza's population offset
-# is ignored without a population column (older versions stored FALSE there,
-# today's default is TRUE), so a saved comparison does not add a duplicate.
+# is ignored without a population column, so a saved comparison does not add
+# a duplicate of a configuration that differs only there.
 params_for_data <- function(model_id, params, has_population = TRUE) {
   params <- params %||% list()
   if (identical(model_id, "inla") && !isTRUE(has_population)) {
@@ -464,11 +439,12 @@ params_for_data <- function(model_id, params, has_population = TRUE) {
   params
 }
 
+# Reverse of the above, for configurations stored in a saved comparison.
+# Models this version no longer knows are skipped.
 model_configs_from_run_configs <- function(run_configs, forecast = FALSE, compare = TRUE, has_population = TRUE) {
   if (is.null(run_configs) || nrow(run_configs) == 0) return(empty_model_configs())
   rows <- lapply(seq_len(nrow(run_configs)), function(i) {
     label <- run_configs$run_label[[i]]
-    if (is_legacy_generated_label(label, run_configs$model_id[[i]])) label <- NULL
     tryCatch(new_model_config(run_configs$model_id[[i]],
                               params_for_data(run_configs$model_id[[i]], run_configs$params[[i]], has_population),
                               label = label, forecast = forecast, compare = compare),
@@ -488,29 +464,9 @@ merge_comparison_configs <- function(configs, run_configs, has_population = TRUE
   merged$configs
 }
 
-# New names for a saved comparison's runs whose names older versions generated
-# ("Copycat (recent_weeks_touse=12; ...)"): the name of the configuration with
-# the same settings in `configs` (after merge_comparison_configs()). Returns a
-# named character vector old -> new for relabel_retrospective_result().
-legacy_label_map <- function(run_configs, configs, has_population = TRUE) {
-  if (is.null(run_configs) || nrow(run_configs) == 0) return(character())
-  out <- character()
-  for (i in seq_len(nrow(run_configs))) {
-    old <- run_configs$run_label[[i]]
-    model_id <- run_configs$model_id[[i]]
-    if (!is_legacy_generated_label(old, model_id)) next
-    key <- tryCatch(model_config_key(model_id, params_for_data(model_id, run_configs$params[[i]], has_population)),
-                    error = function(e) NA_character_)
-    new <- configs$label[!is.na(key) & configs$id == key]
-    if (length(new) == 1 && !identical(new, old)) out[[old]] <- new
-  }
-  out
-}
-
-# A comparison stores run ids from when it was run (older versions added an
-# index suffix). Before extending it, give each current configuration the
-# stored run id of the configuration with the same settings, so nothing
-# already scored is fitted again.
+# Before extending a comparison, give each current configuration the stored
+# run id of the configuration with the same settings, so nothing already
+# scored is fitted again.
 align_run_ids_with_result <- function(run_configs, existing_run_configs, has_population = TRUE) {
   if (is.null(existing_run_configs) || nrow(existing_run_configs) == 0 || nrow(run_configs) == 0) return(run_configs)
   existing_keys <- vapply(seq_len(nrow(existing_run_configs)), function(i) {
@@ -550,7 +506,7 @@ model_configs_from_json <- function(text) {
   configs <- empty_model_configs()
   for (item in payload$configurations) {
     model_id <- as.character(item$model %||% "")
-    if (!model_id %in% names(model_catalog()) || identical(model_catalog()[[model_id]]$kind, "legacy")) {
+    if (!model_id %in% names(model_catalog())) {
       stop("The settings file names an unknown model: \"", model_id, "\".", call. = FALSE)
     }
     settings <- lapply(item$settings %||% list(), function(v) if (is.list(v)) unlist(v) else v)
@@ -617,17 +573,15 @@ pooled_config_scores <- function(overall_scores, run_configs) {
     dplyr::select(model_id, run_id, run_label, score, metric)
 }
 
-# Ticks the best configuration of each compared model for Forecast (adding
-# it from the comparison when it is not in the table) and unticks the other
-# configurations of those models. Models not in the comparison are untouched.
-use_best_configs_for_forecast <- function(configs, best, run_configs) {
-  if (nrow(best) == 0) return(configs)
+# The best-scoring configuration of every model in a comparison, in the
+# comparison's order and ticked for Generate forecast (and Compare): what
+# "Download best versions (.json)" saves, for Load settings on Real-time
+# forecast. Models with no scored forecasts are left out.
+best_configs_for_forecast <- function(overall_scores, run_configs, has_population = TRUE) {
+  best <- best_config_per_model(overall_scores, run_configs)
+  if (nrow(best) == 0) return(empty_model_configs())
   chosen <- run_configs[run_configs$run_id %in% best$run_id, , drop = FALSE]
-  incoming <- model_configs_from_run_configs(chosen, forecast = TRUE, compare = TRUE)
-  configs <- add_model_configs(configs, incoming)$configs
-  configs$forecast[configs$model_id %in% best$model_id] <- FALSE
-  configs$forecast[configs$id %in% incoming$id] <- TRUE
-  configs
+  model_configs_from_run_configs(chosen, forecast = TRUE, compare = TRUE, has_population = has_population)
 }
 
 # Fitting --------------------------------------------------------------------
@@ -664,10 +618,6 @@ fit_model_config <- function(model_id, params, train_data, horizon, quantiles_ne
       if (!is.null(progress_callback)) args$progress_callback <- progress_callback
       do.call(fit_process_flexgbqr, args)
     },
-    pargbqr = fit_process_pargbqr(clean_data = train_data, fcast_horizon = horizon,
-      quantiles_needed = quantiles_needed, num_bags = p$num_bags, bag_frac_samples = 0.7,
-      nrounds = p$nrounds, num_leaves = p$num_leaves, seasonality = seasonality,
-      model_type = p$model_type, data_type = data_type),
     starima = fit_process_starima(clean_data = train_data, fcast_horizon = horizon,
       quantiles_needed = quantiles_needed, fourier_k = p$fourier_k,
       origin_date = origin_date %||% (max(as.Date(train_data$date), na.rm = TRUE) + 7L),

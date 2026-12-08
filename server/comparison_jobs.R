@@ -1,12 +1,15 @@
 # A background process uses only a frozen request; later UI edits cannot alter it.
 comparison_job <- reactiveValues(busy = FALSE, dir = NULL, message = NULL, cancelled = FALSE)
-comparison_control_ids <- c("comparison_setup", "use_forecast_data", "load_comparison_example", "retrospective_file", "retrospective_archive",
-  "retrospective_load_run_dir", "retrospective_template_choice", "retrospective_data_type",
+comparison_control_ids <- c("comparison_setup", "use_forecast_data", "load_comparison_example", "retrospective_file", "retrospective_archive", "retrospective_folder",
+  "retrospective_template_choice", "retrospective_data_type",
   "retrospective_country_select", "retrospective_start_week", "retrospective_end_week",
   "retrospective_horizon", "retrospective_run_name", "retrospective_data_to_drop",
   "retrospective_excluded_seasons", "retrospective_limit_growth",
   "retrospective_exclude_pandemic_seasons", "retrospective_exclude_no_seasons",
-  "retrospective_neighbor_graph_file", "retrospective_season_groups_file", "run_retrospective_ensemble")
+  "retrospective_neighbor_graph_file", "retrospective_season_groups_file", "run_retrospective_ensemble",
+  "upload_model_settings_compare", "reset_model_configs_compare")
+
+observeEvent(input$view_comparison_results, nav_select("compare_nav", "results", session = session))
 
 # Liveness check that never signals the worker. tools::pskill() is unsafe here:
 # on Windows it always calls TerminateProcess, whatever signal is requested.
@@ -29,7 +32,10 @@ comparison_safeguards <- reactive({
   list(
     growth_cap = isTRUE(input_or_default(input$retrospective_limit_growth, TRUE)),
     excluded_seasons = sort(as.integer(input$retrospective_excluded_seasons)),
-    data_to_drop = get_weeks_to_drop(input_or_default(input$retrospective_data_to_drop, "0 weeks"))
+    data_to_drop = get_weeks_to_drop(input_or_default(input$retrospective_data_to_drop, "0 weeks")),
+    # Recorded so a reopened comparison shows the country chosen, not just
+    # its zone (comparisons of several datasets choose one per dataset).
+    country = if (is.null(retrospective_upload_group_col())) input$retrospective_country_select else NULL
   )
 })
 # Forecast dates inside a left-out season are skipped (the engine does the
@@ -114,6 +120,8 @@ start_comparison_job <- function() {
     args$auto_ensemble <- TRUE
     args$reference_model <- "Regular Baseline"
     args$run_name <- run_name
+    # Saved with the comparison as uploaded, including the excluded weeks.
+    args$source_data <- retrospective$raw_data
   }
   job_dir <- tempfile("microhub-comparison-")
   dir.create(job_dir)
@@ -184,10 +192,10 @@ observe({
     return()
   }
   # Whether the combined forecast before an extension was the automatic one
-  # (every non-baseline configuration), so it can be kept that way.
+  # (Real-time forecast's rule, comparison_auto_members()), so it can be kept
+  # that way.
   auto_members <- function(result) {
-    labels <- unique(as.character(result$successes$model[result$successes$model != "Ensemble"]))
-    labels[!is_retrospective_baseline_model(labels)]
+    comparison_auto_members(result$successes$model, result$run_configs)
   }
   previous <- retrospective$result
   was_automatic <- !is.null(previous) && {
@@ -245,9 +253,18 @@ session$onSessionEnded(function() {
   isolate(if (isTRUE(comparison_job$busy)) file.create(file.path(comparison_job$dir, "cancel")))
 })
 
+# Open a saved comparison, from its .zip or from that zip unzipped into a
+# folder (R/comparison_archive.R).
 observeEvent(input$retrospective_archive, {
   req(!isTRUE(comparison_job$busy), input$retrospective_archive)
-  extracted <- tryCatch(open_comparison_archive(input$retrospective_archive$datapath), error = identity)
+  open_saved_comparison(tryCatch(open_comparison_archive(input$retrospective_archive$datapath), error = identity))
+})
+observeEvent(input$retrospective_folder, {
+  req(!isTRUE(comparison_job$busy), input$retrospective_folder)
+  open_saved_comparison(tryCatch(open_comparison_folder(input$retrospective_folder, isolate(input$retrospective_folder_paths)),
+                                 error = identity))
+})
+open_saved_comparison <- function(extracted) {
   if (inherits(extracted, "error")) {
     showNotification(conditionMessage(extracted), type = "error", duration = NULL)
     return()
@@ -258,7 +275,7 @@ observeEvent(input$retrospective_archive, {
       "This replaces the current comparison. Save it first if you need to keep it.",
       footer = tagList(modalButton("Keep current comparison"), actionButton("confirm_retrospective_load_run", "Open comparison"))))
   } else process_retrospective_load(extracted)
-})
+}
 
 output$comparison_safeguards_ui <- renderUI({
   sg <- comparison_safeguards()

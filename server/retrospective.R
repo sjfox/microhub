@@ -54,8 +54,8 @@ retrospective <- reactiveValues(
   # loaded run's own saved settings by process_retrospective_load(). Shown
   # in output$retrospective_run_summary_ui.
   run_name = NULL,
-  # "Load Previous Run" state -- see process_retrospective_load() and the
-  # input$retrospective_load_run_dir observer further down.
+  # A saved comparison waiting for "Open comparison" in the replace dialog
+  # (open_saved_comparison() in server/comparison_jobs.R).
   pending_load_dir = NULL,
   # Zone to pre-select for each group's country selectize the NEXT time
   # retrospective_group_seasonality_ui renders (consumed and cleared by that
@@ -697,27 +697,6 @@ process_retrospective_upload <- function(upload_info) {
   )
 }
 
-# --- Load Previous Run -------------------------------------------------
-# Lets a folder from a previously downloaded (and extracted) retrospective
-# ZIP -- or, running locally, one of this app's own output/retrospective/
-# <run_stamp>/ folders directly -- be read back in and continued: viewed
-# exactly as it was, and extended with more models without losing anything
-# already run. See load_retrospective_run()/add_retrospective_run_configs()
-# in R/retrospective.R for the engine half of this.
-
-# Somewhere to point the folder browser by default; created defensively
-# since it may not exist yet on a totally fresh checkout with no runs yet.
-retrospective_load_run_roots <- c(
-  `Retrospective Output` = normalizePath(microhub_data_dir("output", "retrospective"), mustWork = FALSE),
-  Home = normalizePath("~", mustWork = FALSE)
-)
-shinyFiles::shinyDirChoose(
-  input,
-  "retrospective_load_run_dir",
-  roots = retrospective_load_run_roots,
-  session = session
-)
-
 # Neighbor graph upload (retrospective) =======================================
 
 retrospective_target_groups <- reactive({
@@ -858,6 +837,20 @@ output$retrospective_season_groups_status_ui <- renderUI({
   )
 })
 
+# Above Test model performance's steps, like Real-time forecast's notice
+# (freshness_notice() in server/workflow.R): the comparison shown no longer
+# matches the setup.
+output$comparison_freshness_ui <- renderUI({
+  if (is.null(retrospective$result) || !isTRUE(retrospective$result_stale)) return(NULL)
+  if (isTRUE(retrospective$time_period_stale)) {
+    div(class = "alert alert-warning", role = "status", strong("Settings changed. "),
+      "The comparison shown was run with the previous setup. Compare models again to start a fresh comparison; save this one first if you need it.")
+  } else {
+    div(class = "alert alert-info", role = "status", strong("Model selection changed. "),
+      "The comparison shown is still valid for the configurations it contains. Compare models again to fit the newly ticked configurations (only those are fitted) and drop any you unticked.")
+  }
+})
+
 process_retrospective_load <- function(source_dir) {
   retrospective$upload_errors <- NULL
 
@@ -917,13 +910,9 @@ process_retrospective_load <- function(source_dir) {
   # tryCatch means a failure here clears the guard immediately and reports
   # as an ordinary load error instead.
   load_setup_result <- tryCatch({
-    # Match the saved configurations to the shared list, and give names that
-    # older versions generated ("Copycat (recent_weeks_touse=12; ...)") the
-    # name of the matching configuration everywhere in the result.
+    # Match the saved configurations to the shared list.
     has_population <- "population" %in% names(data)
     merged_configs <- merge_comparison_configs(model_configs(), loaded$result$run_configs, has_population = has_population)
-    loaded$result <- relabel_retrospective_result(
-      loaded$result, legacy_label_map(loaded$result$run_configs, merged_configs, has_population = has_population))
     retrospective$raw_data <- data
     retrospective$valid_data <- TRUE
     retrospective$run_name <- retrospective_null_coalesce(loaded$run_name, "")
@@ -963,6 +952,8 @@ process_retrospective_load <- function(source_dir) {
     updateSelectInput(session, "retrospective_end_week", choices = date_choices, selected = if (length(saved_dates)) format(max(saved_dates), "%Y-%m-%d") else date_choices[[length(date_choices)]])
     updateNumericInput(session, "retrospective_horizon", value = loaded$horizon)
     updateRadioButtons(session, "retrospective_data_type", selected = retrospective_null_coalesce(loaded$data_type, "count"))
+    updateSelectInput(session, "retrospective_data_to_drop",
+                      selected = weeks_to_drop_choice(loaded$result$safeguards$data_to_drop))
     # Restore the name into the input box too, so it carries forward if the
     # user keeps adding models to this same run (an incremental run leaves
     # retrospective$run_name untouched -- see the input$run_retrospective
@@ -981,7 +972,10 @@ process_retrospective_load <- function(source_dir) {
     } else {
       zone <- retrospective_null_coalesce(loaded$seasonality, "E")
       updateRadioButtons(session, "retrospective_seasonality", selected = zone)
+      # The country the comparison was run for; failing that, one in its zone.
+      saved_country <- loaded$result$safeguards$country
       country_for_zone <- epizone_data$COUNTRY[epizone_data$epi_zone == zone]
+      if (!is.null(saved_country) && saved_country %in% country_for_zone) country_for_zone <- saved_country
       if (length(country_for_zone) > 0) {
         updateSelectizeInput(session, "retrospective_country_select", selected = country_for_zone[[1]])
       }
@@ -992,18 +986,12 @@ process_retrospective_load <- function(source_dir) {
     # be extended. Forecast ticks are left alone.
     model_configs(merged_configs)
     retrospective$result <- loaded$result
-    # A saved comparison made under different safeguards (growth limit,
-    # seasons left out) than the current Forecast settings can be reviewed but
-    # not extended: the next run starts fresh.
     # Compare's training settings are set to the saved comparison's, so it can
-    # be extended. Only a comparison saved with a setting that no longer
-    # exists (a data start date) has to be rerun.
+    # be extended.
     saved_sg <- loaded$result$safeguards
     if (!is.null(saved_sg)) set_comparison_training_settings(saved_sg$excluded_seasons, saved_sg$growth_cap)
-    safeguards_differ <- !retrospective_safeguards_match(saved_sg, list(growth_cap = saved_sg$growth_cap,
-                                                                       excluded_seasons = saved_sg$excluded_seasons))
-    retrospective$result_stale <- safeguards_differ
-    retrospective$time_period_stale <- was_stopped || safeguards_differ
+    retrospective$result_stale <- FALSE
+    retrospective$time_period_stale <- was_stopped
     comparison_job$cancelled <- was_stopped
     comparison_job$message <- if (was_stopped) "Opened an incomplete comparison. Completed forecasts are shown; run again for a full comparison." else "Saved comparison opened."
     retrospective$stale_modal_shown <- FALSE
@@ -1032,37 +1020,6 @@ process_retrospective_load <- function(source_dir) {
   }
   nav_select("compare_nav", "results", session = session)
 }
-
-observeEvent(input$retrospective_load_run_dir, {
-  chosen <- shinyFiles::parseDirPath(retrospective_load_run_roots, input$retrospective_load_run_dir)
-  req(length(chosen) == 1, nzchar(chosen))
-
-  if (!is.null(retrospective$result)) {
-    retrospective$pending_load_dir <- chosen
-    showModal(modalDialog(
-      title = "Load a previous retrospective run?",
-      tags$p(
-        "Loading a previous run will replace the completed retrospective results currently shown."
-      ),
-      tags$p(
-        "Download the retrospective ZIP first if you want to keep those results."
-      ),
-      footer = tagList(
-        actionButton("cancel_retrospective_load_run", "Keep current results"),
-        actionButton("confirm_retrospective_load_run", "Load previous run", class = "btn-danger")
-      ),
-      easyClose = FALSE
-    ))
-    return(invisible(NULL))
-  }
-
-  process_retrospective_load(chosen)
-})
-
-observeEvent(input$cancel_retrospective_load_run, {
-  retrospective$pending_load_dir <- NULL
-  removeModal()
-}, ignoreInit = TRUE)
 
 observeEvent(input$confirm_retrospective_load_run, {
   req(retrospective$pending_load_dir)
@@ -1904,23 +1861,7 @@ output$retrospective_run_summary_ui <- renderUI({
   scoring_reference_choice <- retrospective_null_coalesce(global_scoring_reference_choice(), "Regular Baseline")
   scoring_reference_exceptions <- retrospective_scoring_reference_exceptions(result, scoring_reference_choice)
 
-  stale_notice <- if (isTRUE(retrospective$result_stale)) {
-    div(
-      class = "alert alert-warning",
-      style = "padding:8px 12px; margin-bottom:10px;",
-      tags$strong("Setup changed after this run. "),
-      if (isTRUE(retrospective$time_period_stale)) {
-        "These results are still available for review and download, but they do not reflect the current retrospective setup. Running again will start a fresh run and replace them."
-      } else {
-        "These results are still available for review and download, but the model configuration has changed. Running again will add the newly configured model(s) to these results (and drop any you removed) without starting over."
-      }
-    )
-  } else {
-    NULL
-  }
-
   tagList(
-    stale_notice,
     div(
       class = status_class,
       style = "padding:10px 12px; margin-bottom:8px;",
@@ -1934,19 +1875,26 @@ output$retrospective_run_summary_ui <- renderUI({
         if (is_grouped) tagList(
           tags$dt("Retrospective groups"),
           tags$dd(style = "margin:0;", length(all_groups))
+        ) else tagList(
+          tags$dt("Country"),
+          tags$dd(style = "margin:0;", paste0(retrospective_null_coalesce(result$safeguards$country, "Not recorded"),
+            " (Zone ", input_or_default(input$retrospective_seasonality, "E"), ")"))
         ),
+        tags$dt("Data type"),
+        tags$dd(style = "margin:0;", if (identical(retrospective_data_type(), "proportion")) "Proportion (0-1)" else "Counts"),
+        tags$dt("Weeks ahead"),
+        tags$dd(style = "margin:0;", input_or_default(input$retrospective_horizon, "")),
+        tags$dt("Recent incomplete weeks excluded"),
+        tags$dd(style = "margin:0;", retrospective_null_coalesce(result$safeguards$data_to_drop, 0L)),
         tags$dt("Growth limit"),
         tags$dd(style = "margin:0;", {
           sg <- result$safeguards
-          if (is.null(sg) || !isTRUE(sg$recorded)) "Off (not recorded: saved before this setting existed)"
-          else if (isTRUE(sg$growth_cap)) "On (implausibly fast growth limited)" else "Off"
+          if (isTRUE(sg$growth_cap)) "On (implausibly fast growth limited)" else "Off"
         }),
         tags$dt("Seasons left out of training"),
         tags$dd(style = "margin:0;", {
           sg <- result$safeguards
-          start <- sg$data_start_date
-          if (length(start) == 1 && !is.na(start)) paste("Data before", format(as.Date(start), "%d %b %Y"))
-          else if (length(sg$excluded_seasons) == 0) "None"
+          if (length(sg$excluded_seasons) == 0) "None"
           else paste(season_label(sg$excluded_seasons, input_or_default(input$retrospective_seasonality, "E")), collapse = ", ")
         }),
         tags$dt("Forecast weeks run"),
@@ -2115,6 +2063,8 @@ comparison_plot_pdf_pages <- function() {
 observe({
   toggleState("download_comparison_plots_pdf", condition = !is.null(retrospective$result) &&
                 NROW(retrospective$result$forecasts) > 0 && !isTRUE(comparison_job$busy))
+  toggleState("download_comparison_model_settings", condition = !is.null(retrospective$result) &&
+                NROW(retrospective$result$run_configs) > 0 && !isTRUE(comparison_job$busy))
 })
 
 output$download_comparison_plots_pdf <- downloadHandler(

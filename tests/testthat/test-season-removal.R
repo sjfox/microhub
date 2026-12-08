@@ -98,16 +98,11 @@ test_that("large jumps at season joins are described in plain words", {
   expect_length(describe_large_season_joins(attr(remove_seasons(df, 2020L, "A"), "season_joins")), 0)
 })
 
-test_that("comparison safeguards record and compare excluded seasons", {
+test_that("comparison safeguards record excluded seasons", {
   dir <- tempfile("sg-"); dir.create(dir)
   write_retrospective_safeguards(dir, list(growth_cap = TRUE, excluded_seasons = c(2021L, 2020L)))
   sg <- read_retrospective_safeguards(read_retrospective_metadata_file(file.path(dir, "retrospective_run_settings.csv")))
   expect_equal(sg$excluded_seasons, c(2020L, 2021L))
   expect_true(sg$growth_cap)
-  expect_true(retrospective_safeguards_match(sg, list(growth_cap = TRUE, excluded_seasons = c(2020L, 2021L))))
-  expect_false(retrospective_safeguards_match(sg, list(growth_cap = TRUE, excluded_seasons = 2020L)))
-  # Older saves with a start date never match (rerun fresh).
-  legacy <- list(growth_cap = TRUE, excluded_seasons = integer(), data_start_date = as.Date("2022-01-01"))
-  expect_false(retrospective_safeguards_match(legacy, list(growth_cap = TRUE, excluded_seasons = integer())))
   expect_equal(retrospective_reference_season(as.Date("2021-08-14"), "A"), 2021L)
 })

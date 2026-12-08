@@ -56,7 +56,7 @@ install_r_packages() {
       "stringr", "ggplot2", "cowplot", "scales", "gridExtra", "ggtext",
       "shiny", "shinyjs", "bslib", "DT", "markdown", "sn",
       "mgcv", "gam", "MMWRweek", "lightgbm", "slider", "scoringutils", "zip",
-      "later", "shinyFiles", "arrow", "hubEnsembles", "hubEvals",
+      "later", "arrow", "hubEnsembles", "hubEvals",
       "reticulate", "ps", "tsibble", "fable", "fabletools", "feasts",
       "cmu-delphi/epiprocess@9ec58d5a836e53e043e2d26a371a254a9cd4938f",
       "reichlab/simplets@d40c589efa0edac0ba637661b8c1bab92330c283"
@@ -294,7 +294,7 @@ verify() {
     pkgs <- c("shiny", "later", "dplyr", "ggplot2", "DT", "bslib", "shinyjs",
               "mgcv", "gam", "lightgbm", "slider", "scoringutils", "MMWRweek", "zip",
               "epiprocess", "simplets", "fmesher", "INLA",
-              "shinyFiles", "arrow", "hubEnsembles", "hubEvals", "reticulate",
+              "arrow", "hubEnsembles", "hubEvals", "reticulate",
               "ps", "tsibble", "fable", "fabletools", "feasts")
     for (p in pkgs) {
       suppressPackageStartupMessages(library(p, character.only = TRUE))

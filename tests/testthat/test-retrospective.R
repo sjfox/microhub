@@ -400,7 +400,7 @@ test_that("retrospective default settings exactly match model-specific tab param
     "level_matching"
   ))
   expect_equal(names(settings$newgbqr), c("fit_method", "model_type", "num_bags", "nrounds", "num_leaves"))
-  expect_equal(names(settings$pargbqr), c("model_type", "num_bags", "nrounds", "num_leaves"))
+  expect_null(settings$pargbqr)
   expect_equal(settings$starima, list(fourier_k = "3"))
   expect_length(settings$fourcat, 0)
 })
@@ -413,13 +413,7 @@ test_that("retrospective validation rejects non-tab parameters", {
     ),
     "Unknown parameter"
   )
-  expect_error(
-    retrospective_validate_model_params(
-      "pargbqr",
-      list(peak_week_method = "fixed")
-    ),
-    "Unknown parameter"
-  )
+
   expect_error(
     retrospective_validate_model_params(
       "calcopycat",
@@ -427,88 +421,6 @@ test_that("retrospective validation rejects non-tab parameters", {
     ),
     "Unknown parameter"
   )
-})
-
-test_that("retrospective parGBQR runner forwards only tab-configured parameters", {
-  settings <- retrospective_default_settings()
-  settings$pargbqr$num_bags <- 12L
-  settings$pargbqr$model_type <- "individual"
-  settings$pargbqr$nrounds <- 150L
-  settings$pargbqr$num_leaves <- 21L
-
-  captured <- NULL
-  original_fit_process_pargbqr <- fit_process_pargbqr
-  fit_process_pargbqr <<- function(clean_data,
-                                   fcast_horizon = NULL,
-                                   quantiles_needed = NULL,
-                                   seasonality = NULL,
-                                   country = "Paraguay",
-                                   peak_week_method = c("empirical", "zone", "fixed"),
-                                   peak_week = NULL,
-                                   num_bags = 50,
-                                   bag_frac_samples = 0.7,
-                                   nrounds = 100,
-                                   model_type = "individual",
-                                   rate_per = 100000,
-                                   min_train_rows = 12,
-                                   learning_rate = 0.05,
-                                   num_leaves = 11,
-                                   min_data_in_leaf = 8,
-                                   feature_fraction = 0.8,
-                                   ...) {
-    captured <<- list(
-      fcast_horizon = fcast_horizon,
-      quantiles_needed = quantiles_needed,
-      seasonality = seasonality,
-      country = country,
-      peak_week_method = peak_week_method,
-      peak_week = peak_week,
-      num_bags = num_bags,
-      bag_frac_samples = bag_frac_samples,
-      nrounds = nrounds,
-      model_type = model_type,
-      rate_per = rate_per,
-      min_train_rows = min_train_rows,
-      learning_rate = learning_rate,
-      num_leaves = num_leaves,
-      min_data_in_leaf = min_data_in_leaf,
-      feature_fraction = feature_fraction
-    )
-    tibble(
-      horizon = 1L,
-      target_group = "Overall",
-      output_type = "quantile",
-      output_type_id = "0.5",
-      value = 1
-    )
-  }
-  on.exit(fit_process_pargbqr <<- original_fit_process_pargbqr, add = TRUE)
-
-  runner <- retrospective_model_runners(settings)$pargbqr$run
-  runner(
-    train_data = tibble(
-      date = as.Date("2026-01-03"),
-      target_group = "Overall",
-      value = 1
-    ),
-    horizon = 2L,
-    quantiles_needed = c(0.25, 0.5, 0.75),
-    seasonality = "E"
-  )
-
-  expect_equal(captured$fcast_horizon, 2L)
-  expect_equal(captured$quantiles_needed, c(0.25, 0.5, 0.75))
-  expect_equal(captured$seasonality, "E")
-  expect_equal(captured$peak_week_method, c("empirical", "zone", "fixed"))
-  expect_null(captured$peak_week)
-  expect_equal(captured$num_bags, 12L)
-  expect_equal(captured$model_type, "individual")
-  expect_equal(captured$bag_frac_samples, 0.7)
-  expect_equal(captured$nrounds, 150L)
-  expect_equal(captured$learning_rate, 0.05)
-  expect_equal(captured$num_leaves, 21L)
-  expect_equal(captured$min_data_in_leaf, 8)
-  expect_equal(captured$feature_fraction, 0.8)
 })
 
 test_that("retrospective newGBQR runner forwards only tab-configured parameters", {
@@ -2152,7 +2064,8 @@ test_that("plot_retrospective_ensemble_forecasts builds a faceted ggplot from fo
   p <- plot_retrospective_ensemble_forecasts(forecasts, actual_data, forecast_stride = 2L)
 
   expect_s3_class(p, "ggplot")
-  expect_true(grepl("Ensemble", p$labels$caption))
+  expect_true(grepl("Ensemble", p$labels$title))
+  expect_true(grepl("every 2 forecast weeks", p$labels$subtitle))
   expect_s3_class(p$facet, "FacetWrap")
 })
 
@@ -2534,4 +2447,24 @@ test_that("a run's Session Name round-trips through write/load, and is blank for
   readr::write_csv(old_settings[old_settings$field != "run_name", ], settings_path)
   reloaded_old <- load_retrospective_run(output_dir)
   expect_equal(reloaded_old$run_name, "")
+})
+
+test_that("the comparison's automatic combined forecast uses Real-time forecast's rule", {
+  run_configs <- tibble::tibble(
+    run_label = c("Regular Baseline", "STARIMA", "STARIMA (2)", "flexGBQR", "FourCAT"),
+    model_id = c("baseline_regular", "starima", "starima", "newgbqr", "fourcat")
+  )
+  # One configuration of each standard model, the first in the list.
+  expect_equal(comparison_auto_members(run_configs$run_label, run_configs), c("STARIMA", "flexGBQR"))
+  # The same as Real-time forecast's default.
+  expect_equal(
+    comparison_auto_members(run_configs$run_label, run_configs),
+    default_ensemble_members(run_configs$run_label,
+                             tibble::tibble(label = run_configs$run_label, model_id = run_configs$model_id))
+  )
+  # Only one standard model: every standard configuration.
+  expect_equal(comparison_auto_members(c("STARIMA", "STARIMA (2)", "FourCAT"), run_configs),
+               c("STARIMA", "STARIMA (2)"))
+  # Only one standard configuration: none, so no combined forecast is built.
+  expect_equal(comparison_auto_members(c("STARIMA", "Regular Baseline"), run_configs), "STARIMA")
 })

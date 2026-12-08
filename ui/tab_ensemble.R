@@ -10,7 +10,7 @@ nav_panel(
       downloadButton("ensemble_plot_download", "Download this plot (.png)"),
       tags$p(class = "plot-helper-text mt-2", "For every model and target group in one file, use 3. Export \u203a Download plots (.pdf).")
     ),
-    tags$details(tags$summary("Model run details"), uiOutput("forecast_run_status_ui"))
+    tags$details(tags$summary("Run summary and model status"), uiOutput("forecast_run_status_ui"))
   ),
 tags$details(tags$summary("Customize combined forecast"),
       control_section(

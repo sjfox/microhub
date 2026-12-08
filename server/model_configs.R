@@ -374,6 +374,7 @@ observeEvent(input$upload_model_settings, load_model_settings_file(input$upload_
 observeEvent(input$upload_model_settings_compare, load_model_settings_file(input$upload_model_settings_compare, tick_compare = TRUE))
 
 observeEvent(input$reset_model_configs, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
+observeEvent(input$reset_model_configs_compare, confirm_replace_model_configs(default_model_configs(), "the recommended settings"))
 
 apply_pending_model_configs <- function(mode) {
   pending <- pending_model_configs()
@@ -539,10 +540,9 @@ comparison_n_dates <- function(result) {
 
 output$comparison_use_best_ui <- renderUI({
   result <- retrospective$result
+  req(result)
   best <- tryCatch(comparison_best_configs(), error = function(e) NULL)
-  same <- if (!is.null(result)) identical_config_forecasts(result$forecasts, result$run_configs) else list()
-  if ((is.null(best) || nrow(best) == 0) && length(same) == 0) return(NULL)
-  configs <- model_configs()
+  same <- identical_config_forecasts(result$forecasts, result$run_configs)
   pooled <- pooled_config_scores(result$scores$overall, result$run_configs)
   metric_name <- if (nrow(pooled) > 0 && identical(pooled$metric[[1]], "mean_wis")) "WIS" else "relative WIS"
   n_dates <- comparison_n_dates(result)
@@ -555,8 +555,6 @@ output$comparison_use_best_ui <- renderUI({
               paste(sprintf("%s %.3f", others$run_label, others$score), collapse = ", "))),
       if (close) tags$em(" \u2014 within 5% of another version, so this ranking is not reliable"))
   })
-  already <- NROW(best) == 0 || (all(best$run_label %in% configs$label[configs$forecast]) &&
-    !any(configs$forecast & configs$model_id %in% best$model_id & !configs$label %in% best$run_label))
   div(class = "comparison-use-best",
     if (NROW(best) > 0) tagList(
       tags$p(tags$strong(paste0("Best version of each model you tested",
@@ -567,27 +565,45 @@ output$comparison_use_best_ui <- renderUI({
       paste0(vapply(same, function(x) paste(x, collapse = " and "), character(1)), " produced identical forecasts",
              collapse = "; "),
       ". The setting may not apply to data like yours (for example, STArima uses no seasonal pattern with under two years of data)."),
-    if (NROW(best) > 0 && already) tags$p(class = "plot-helper-text", "Your weekly forecast already uses these versions.")
-    else if (NROW(best) > 0) tagList(
-      actionButton("use_best_configs", "Use these versions in my weekly forecast", class = "btn-outline-primary btn-sm"),
-      tags$p(class = "plot-helper-text mt-1", "For each model listed, ticks the best version for Generate forecast and unticks its other versions. Every other model stays as it is."))
-  )
+    downloadButton("download_best_model_settings", "Download best versions as settings (.json)",
+                   class = "btn-outline-primary btn-sm"),
+    tags$p(class = "plot-helper-text mt-1",
+      "The best-scoring version of each model in this comparison, ready for Real-time forecast. ",
+      "Load it under 1. Data & run \u203a Save, load or reset model settings; choose Replace to forecast with exactly these versions."))
 })
 
-observeEvent(input$use_best_configs, {
-  best <- comparison_best_configs()
-  req(nrow(best) > 0)
-  before <- model_configs()
-  model_configs(use_best_configs_for_forecast(before, best, retrospective$result$run_configs))
-  msgs <- vapply(seq_len(nrow(best)), function(i) {
-    was <- before$label[before$forecast & before$model_id == best$model_id[[i]]]
-    was <- setdiff(was, best$run_label[[i]])
-    paste0(model_plain_label(best$model_id[[i]]), ": now ", best$run_label[[i]],
-           if (length(was) > 0) paste0(" instead of ", paste(was, collapse = " and ")) else "")
-  }, character(1))
-  showNotification(paste0(paste(msgs, collapse = "; "), ". Other models are unchanged. Generate the forecast again to apply."),
-                   type = "message", duration = 12)
-})
+output$download_best_model_settings <- downloadHandler(
+  filename = function() {
+    result <- retrospective$result
+    paste0(if (is.null(result)) "comparison" else basename(result$output_dir), "-best-model-settings.json")
+  },
+  content = function(file) {
+    result <- retrospective$result
+    req(result)
+    configs <- best_configs_for_forecast(result$scores$overall, result$run_configs,
+                                         has_population = retrospective_has_population())
+    req(nrow(configs) > 0)
+    writeLines(model_configs_to_json(configs), file)
+  }
+)
+
+# 3. Export > Model settings used (.json): every configuration this
+# comparison ran, ticked for Compare, like the file inside the saved zip
+# (write_comparison_model_settings) and Real-time's settings download.
+output$download_comparison_model_settings <- downloadHandler(
+  filename = function() {
+    result <- retrospective$result
+    paste0(if (is.null(result)) "comparison" else basename(result$output_dir), "-model-settings.json")
+  },
+  content = function(file) {
+    result <- retrospective$result
+    req(result, nrow(result$run_configs) > 0)
+    configs <- model_configs_from_run_configs(result$run_configs, forecast = FALSE, compare = TRUE,
+                                              has_population = retrospective_has_population())
+    req(nrow(configs) > 0)
+    writeLines(model_configs_to_json(configs), file)
+  }
+)
 
 # Notes under the comparison summary: configurations that failed, what the
 # combined forecast contained, and models counted more than once in it.

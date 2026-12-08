@@ -189,15 +189,24 @@ testServer(server, {
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", TRUE))
   session$flushReact()
   expect_true(retrospective$result_stale)
+  # The out-of-date notice sits above the steps, as on Real-time forecast.
+  expect_match(output$comparison_freshness_ui$html, "Model selection changed", fixed = TRUE)
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "compare", FALSE))
   model_configs(set_model_config_flag(model_configs(), reg_cfg, "forecast", TRUE))
   best <- comparison_best_configs()
   expect_identical(best$model_id, "starima")
   session$flushReact()
   expect_match(output$comparison_use_best_ui$html, best$run_label, fixed = TRUE)
-  session$setInputs(use_best_configs = 1)
-  st <- model_configs()[model_configs()$model_id == "starima", ]
-  expect_identical(st$label[st$forecast], best$run_label)
+  # Download best versions: one version per model, the best STArima among
+  # them, ticked for Generate forecast and loadable with Load settings.
+  best_settings <- model_configs_from_json(readLines(output$download_best_model_settings))
+  expect_true(best$run_label %in% best_settings$label)
+  expect_equal(anyDuplicated(best_settings$model_id), 0L)
+  expect_true(all(best_settings$forecast))
+  # 3. Export > Model settings used: every configuration compared.
+  used_settings <- model_configs_from_json(readLines(output$download_comparison_model_settings))
+  expect_setequal(used_settings$label, comparison$run_configs$run_label)
+  expect_true(all(used_settings$compare))
   # Extending that comparison refits nothing it already scored.
   expect_identical(align_run_ids_with_result(comparison_run_configs(), comparison$run_configs)$run_id,
                    comparison$run_configs$run_id)
@@ -261,10 +270,17 @@ testServer(server, {
   same <- run_retrospective_forecasts(rv$raw_data, reference_dates = sort(unique(rv$raw_data$date))[140],
     models = "baseline_regular", horizon = 1L, seasonality = "E", quantiles_needed = rv$quantiles_needed,
     output_dir = tempfile("safeguard-comparison-"), auto_ensemble = FALSE)
-  write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = integer()))
+  write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = integer(),
+                                                       data_to_drop = 2L, country = "Paraguay"))
   process_retrospective_load(same$output_dir)
   expect_true(retrospective$result$safeguards$growth_cap)
-  expect_true(retrospective$result$safeguards$recorded)
+  # Every run setting comes back and is listed in the run summary.
+  expect_identical(retrospective$result$safeguards$data_to_drop, 2L)
+  expect_identical(retrospective$result$safeguards$country, "Paraguay")
+  session$flushReact()
+  summary_html <- output$retrospective_run_summary_ui$html
+  for (shown in c("Paraguay", "Recent incomplete weeks excluded", "Weeks ahead", "Data type"))
+    expect_match(summary_html, shown, fixed = TRUE)
   expect_false(retrospective$time_period_stale)
   write_retrospective_safeguards(same$output_dir, list(growth_cap = TRUE, excluded_seasons = 2022L))
   process_retrospective_load(same$output_dir)
@@ -293,14 +309,24 @@ testServer(server, {
   expect_gte(sum(example_dates > as.Date(COMPARISON_EXAMPLE_WEEKS[[2]])), 6)
   session$flushReact()
   expect_match(output$retrospective_upload_status_ui$html, "Example data")
-  # A comparison saved with the short-lived start date opens but reruns fresh.
+  # A saved comparison unzipped into a folder opens from Choose folder: the
+  # browser sends each file with its path inside the chosen folder.
+  folder_files <- list.files(same$output_dir, recursive = TRUE)
+  uploaded <- data.frame(name = basename(folder_files), size = file.size(file.path(same$output_dir, folder_files)),
+                         type = "text/csv", datapath = file.path(same$output_dir, folder_files), stringsAsFactors = FALSE)
+  retrospective$result <- NULL
+  session$setInputs(retrospective_folder_paths = file.path("my-comparison", folder_files))
+  session$setInputs(retrospective_folder = uploaded)
+  session$flushReact()
+  expect_null(retrospective$upload_errors)
+  expect_false(is.null(retrospective$result))
+  expect_true(file.exists(retrospective$result$zip_path))
+  # A comparison saved before 2.1.0 (no format number) is refused, with a reason.
   settings_path <- file.path(same$output_dir, "retrospective_run_settings.csv")
-  legacy <- readr::read_csv(settings_path, show_col_types = FALSE, col_types = readr::cols(.default = "c"))
-  legacy <- dplyr::bind_rows(legacy[!legacy$field %in% "excluded_seasons", ],
-                             tibble::tibble(field = "data_start_date", value = "2023-01-01"))
-  readr::write_csv(legacy, settings_path)
+  old <- readr::read_csv(settings_path, show_col_types = FALSE, col_types = readr::cols(.default = "c"))
+  readr::write_csv(old[old$field != "comparison_format", ], settings_path)
   process_retrospective_load(same$output_dir)
-  expect_true(retrospective$time_period_stale)
+  expect_match(retrospective$upload_errors, "older version of MicroHub")
 
   # Leaving out a season: the picker lists past seasons, models train on the
   # joined series, and forecasts land on the same real weeks.
@@ -336,24 +362,5 @@ testServer(server, {
   expect_equal(sort(unique(as.Date(skip$successes$reference_date))), ref[2:3])
   expect_equal(nrow(skip$failures), 0)
 
-  # A comparison saved by version 2.1 (runs named after all their settings,
-  # INFLAenza's old default, no population column) opens without errors or
-  # duplicate configurations, with today's names throughout.
-  model_configs(default_model_configs())
-  legacy_copy <- file.path(tempfile("legacy-"), "comparison")
-  dir.create(legacy_copy, recursive = TRUE)
-  file.copy(list.files(file.path("tests", "testthat", "fixtures", "comparison-v2.1"), full.names = TRUE), legacy_copy)
-  process_retrospective_load(legacy_copy)
-  session$flushReact()
-  expect_null(retrospective$upload_errors)
-  configs <- model_configs()
-  expect_equal(sum(configs$model_id == "inla"), 1)
-  expect_true(all(nchar(configs$label) <= 80))
-  expect_setequal(configs$label[configs$compare], c("Regular Baseline", "Copycat", "INFLAenza", "STArima",
-                                                   "flexGBQR (Bags: 10 \u00b7 Rounds: 20)", "STArima K1 (custom name)"))
-  expect_setequal(setdiff(unique(retrospective$result$forecasts$model), "Ensemble"), configs$label[configs$compare])
-  expect_setequal(retrospective$ensemble_members, c("Copycat", "INFLAenza", "STArima", "flexGBQR (Bags: 10 \u00b7 Rounds: 20)",
-                                                    "STArima K1 (custom name)"))
-  expect_false(any(grepl("=", retrospective$result$scores$overall$model)))
 })
 cat("WORKFLOW SMOKE PASSED\n")

@@ -1,8 +1,8 @@
 # Shared model configurations (R/model_configs.R)
 
-test_that("the catalog lists every comparison model and keeps the legacy spec shape", {
+test_that("the catalog lists every comparison model and keeps the spec shape", {
   catalog <- model_catalog()
-  expect_setequal(names(catalog), c(unname(retrospective_model_choices), "pargbqr"))
+  expect_setequal(names(catalog), unname(retrospective_model_choices))
   specs <- retrospective_parameter_specs()
   for (model_id in names(catalog)) {
     expect_identical(names(specs[[model_id]]), names(catalog[[model_id]]$params))
@@ -10,7 +10,7 @@ test_that("the catalog lists every comparison model and keeps the legacy spec sh
       spec <- catalog[[model_id]]$params[[nm]]
       expect_true(spec$type %in% c("numeric", "choice", "logical"), info = paste(model_id, nm))
       expect_true(nzchar(spec$label) && nzchar(spec$short), info = paste(model_id, nm))
-      if (!identical(catalog[[model_id]]$kind, "legacy")) expect_true(nzchar(spec$help %||% ""), info = paste(model_id, nm))
+      expect_true(nzchar(spec$help %||% ""), info = paste(model_id, nm))
       if (identical(spec$type, "choice")) expect_true(spec$default %in% spec$choices, info = paste(model_id, nm))
       if (identical(spec$type, "numeric")) expect_true(spec$default >= spec$min && spec$default <= spec$max)
       # Every setting builds a widget in both editor modes.
@@ -129,25 +129,27 @@ test_that("configurations convert to and from the comparison engine's run config
   expect_identical(nrow(model_configs_as_run_configs(configs[0, ], "compare")), 0L)
   expect_silent(retrospective_validate_run_configs(run_configs, has_population = TRUE))
 
-  # A saved comparison from an older version: index-suffixed ids, a legacy
-  # model and one this version no longer has.
+  # A saved comparison: one configuration already in the list (under another
+  # run id and name), one new, and one model this version does not know.
   saved <- tibble::tibble(
-    run_id = c("starima__fourier_k_5__3", "pargbqr__x__1", "copycat__default__2"),
-    model_id = c("starima", "pargbqr", "copycat"), model_label = c("STArima", "parGBQR", "Copycat"),
-    run_label = c("STArima K5", "parGBQR", "Spline Copycat (legacy)"),
-    params = list(list(fourier_k = "5"), list(num_bags = 20), list()))
+    run_id = c("starima_run_a", "newgbqr_run_b", "unknown_run_c"),
+    model_id = c("starima", "newgbqr", "unknown_model"), model_label = c("STArima", "flexGBQR", "Unknown"),
+    run_label = c("STArima K5", "flexGBQR (Bags: 30)", "Unknown"),
+    params = list(list(fourier_k = "5"), list(num_bags = 30), list()))
   back <- model_configs_from_run_configs(saved)
-  expect_identical(back$model_id, c("starima", "pargbqr"))
+  expect_identical(back$model_id, c("starima", "newgbqr"))
   expect_true(all(back$compare) && !any(back$forecast))
 
   merged <- merge_comparison_configs(configs, saved)
   expect_identical(sum(merged$compare), 2L)
   # The saved STArima K5 matched the existing configuration by settings.
   expect_identical(merged$label[merged$id == model_config_key("starima", list(fourier_k = "5"))], "STArima (K: 5)")
-  expect_identical(merged$forecast, c(configs$forecast, FALSE))
+  # Forecast ticks never change; the new configuration is not ticked for forecasts.
+  expect_identical(merged$forecast[match(configs$id, merged$id)], configs$forecast)
+  expect_false(merged$forecast[merged$label == "flexGBQR (Bags: 30)"])
 
   aligned <- align_run_ids_with_result(model_configs_as_run_configs(merged, "compare"), saved)
-  expect_true(all(c("starima__fourier_k_5__3", "pargbqr__x__1") %in% aligned$run_id))
+  expect_true(all(c("starima_run_a", "newgbqr_run_b") %in% aligned$run_id))
 })
 
 test_that("settings files round-trip and reject anything else", {
@@ -216,10 +218,12 @@ test_that("the best configuration of each model is picked by relative WIS, poole
   expect_identical(best_config_per_model(no_reference, run_configs)$run_label, "STArima (K: 2)")
   expect_identical(nrow(best_config_per_model(scores[0, ], run_configs)), 0L)
 
-  configs <- add_model_configs(default_model_configs(), new_model_config("starima", list(fourier_k = "5")))$configs
-  used <- use_best_configs_for_forecast(configs, best, run_configs)
-  expect_identical(used$label[used$forecast & used$model_id == "starima"], "STArima (K: 2)")
-  expect_true(all(used$forecast[used$model_id != "starima"]))
+  # The settings file for Real-time forecast: one version per scored model.
+  for_forecast <- best_configs_for_forecast(scores, run_configs)
+  expect_identical(for_forecast$label, "STArima (K: 2)")
+  expect_true(for_forecast$forecast && for_forecast$compare)
+  expect_identical(model_configs_from_json(model_configs_to_json(for_forecast))$id, for_forecast$id)
+  expect_identical(nrow(best_configs_for_forecast(scores[0, ], run_configs)), 0L)
 })
 
 test_that("fit_model_config passes every setting through to the model's fitting function", {
@@ -342,44 +346,6 @@ test_that("long generated names are shortened instead of failing", {
   expect_lte(nchar(model_config_unique_label(long_label, "starima", configs)), MODEL_CONFIG_LABEL_MAX)
   # a name typed by the user is still checked, not shortened
   expect_match(model_config_label_problem(paste("STArima", long_label), "starima", configs), "80 characters or fewer")
-})
-
-test_that("names generated by older versions are recognised", {
-  expect_true(is_legacy_generated_label("flexGBQR (fit_method=fast; model_type=global; num_bags=20; nrounds=100; num_leaves=11)", "newgbqr"))
-  expect_true(is_legacy_generated_label("Regular Baseline (default)", "baseline_regular"))
-  expect_true(is_legacy_generated_label("STArima (fourier_k=3)", "starima"))
-  expect_false(is_legacy_generated_label("STArima (K: 5)", "starima"))
-  expect_false(is_legacy_generated_label("STArima K1 (custom name)", "starima"))
-  expect_false(is_legacy_generated_label("Copycat", "calcopycat"))
-  expect_false(is_legacy_generated_label("flexGBQR (fit_method=fast)", "starima"))
-})
-
-test_that("comparisons saved by older versions open without errors or duplicates", {
-  # run_configs exactly as written by version 2.1: every run named after all
-  # of its settings, ids with an index suffix.
-  legacy <- tibble::tibble(
-    run_id = c("baseline_regular__default__1", "newgbqr__fit_method_fast__num_bags_20__2",
-               "inla__forecast_uncertainty_small__3", "starima__fourier_k_3__4", "starima__fourier_k_1__5"),
-    model_id = c("baseline_regular", "newgbqr", "inla", "starima", "starima"),
-    model_label = c("Regular Baseline", "flexGBQR", "INFLAenza", "STArima", "STArima"),
-    run_label = c("Regular Baseline (default)",
-                  "flexGBQR (fit_method=fast; model_type=global; num_bags=20; nrounds=100; num_leaves=11)",
-                  "INFLAenza (forecast_uncertainty=small; use_offset=true; seasonal=shared; interaction=exchangeable)",
-                  "STArima (fourier_k=3)", "STArima K1 (my name)"),
-    params = list(list(), list(fit_method = "fast", model_type = "global", num_bags = 20L, nrounds = 100L, num_leaves = 11L),
-                  list(forecast_uncertainty = "small", use_offset = TRUE, seasonal = "shared", interaction = "exchangeable"),
-                  list(fourier_k = "3"), list(fourier_k = "1"))
-  )
-  merged <- NULL
-  expect_no_error(merged <- merge_comparison_configs(default_model_configs(), legacy))
-  # defaults are matched, not duplicated; new variants get today's short names; chosen names are kept
-  expect_equal(sum(merged$model_id == "baseline_regular"), 1)
-  expect_equal(sum(merged$model_id == "starima" & merged$label == "STArima"), 1)
-  expect_true(all(c("flexGBQR (Bags: 20)", "STArima K1 (my name)") %in% merged$label))
-  expect_true(any(grepl("^INFLAenza \\(", merged$label)))
-  expect_true(all(nchar(merged$label) <= MODEL_CONFIG_LABEL_MAX))
-  expect_setequal(merged$id[merged$compare], vapply(seq_len(nrow(legacy)), function(i)
-    model_config_key(legacy$model_id[[i]], legacy$params[[i]]), character(1)))
 })
 
 test_that("the combined forecast defaults to one configuration per model", {

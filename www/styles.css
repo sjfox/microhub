@@ -214,6 +214,7 @@ body {
 
 /* Task-oriented workflows use a single page scroll, with progressive disclosure. */
 .workflow-intro { color: #42556e; margin: .5rem 0 1.25rem; max-width: 75ch; }
+.setup-section-title { margin: .25rem 0 .5rem; }
 details { margin: .9rem 0; border-top: 1px solid #d7dde4; padding-top: .75rem; }
 summary { cursor: pointer; color: #16355f; font-weight: 600; margin-bottom: .75rem; }
 summary:focus-visible { outline: 3px solid #477bad; outline-offset: 4px; }

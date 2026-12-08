@@ -1,52 +1,52 @@
 nav_panel(
   title = "Test model performance", value = "compare",
-  tags$p(class = "workflow-intro", "See how each model would have done on past weeks of your data, before relying on it for real-time forecasts. Set up the data and models, compare, then review and save the results."),
+  tags$p(class = "workflow-intro", "See how each model would have done on past weeks of your data, before relying on it for real-time forecasts. Set up the data and models and compare them, then review the results and export them."),
+  uiOutput("comparison_freshness_ui"),
   navset_card_underline(id = "compare_nav",
 nav_panel(
   title = "1. Data & setup", value = "setup",
   layout_columns(col_widths = c(4, 8),
     card(id = "comparison_setup",
-      strong("1. Data"),
-      fileInput("retrospective_file", "Upload weekly data", accept = ".csv"),
-      actionButton("load_comparison_example", "Try example data", class = "btn-outline-primary mb-2"),
-      actionButton("use_forecast_data", "Use the real-time forecast's data and settings", class = "btn-outline-primary"),
-      fileInput("retrospective_archive", "Open a saved comparison (.zip)", accept = ".zip"),
-      uiOutput("retrospective_upload_status_ui"),
-      tags$details(tags$summary("Need a template?"),
-        radioButtons("retrospective_template_choice", NULL,
-          c("One dataset" = "single", "Several datasets in one file (with a retrospective_group column)" = "groups"), "single"),
-        downloadButton("download_retrospective_template", "Download data template")),
-      tags$details(tags$summary("Open an older extracted comparison folder"),
-        helpText("Comparisons saved by older versions may have been unzipped into a folder. Choose that folder to open it."),
-        shinyFiles::shinyDirButton("retrospective_load_run_dir", "Open extracted folder", "Select a retrospective output folder")),
-      tags$hr(), strong("2. Evaluation period"),
-      div(id = "retrospective_single_data_type_block",
-        radioButtons("retrospective_data_type", "Data type",
-          c("Counts" = "count", "Proportion (0–1)" = "proportion"), "count", inline = TRUE)),
-      div(id = "retrospective_single_seasonality_block",
-        selectizeInput("retrospective_country_select", "Country / seasonal pattern", epizone_choices, "Paraguay"),
-        shinyjs::hidden(radioButtons("retrospective_seasonality", NULL, c("A", "B", "C", "D", "E"), "E")),
-        uiOutput("retrospective_zone_badge_ui")),
+      # The same sections, fields and help as Real-time forecast > 1. Data &
+      # run (R/ui_helpers.R).
+      setup_section(1, "Data"),
+      setup_data_block("retrospective_file", "load_comparison_example", "retrospective_upload_status_ui",
+        template_choices = c("One dataset" = "single",
+                             "Several datasets in one file (with a retrospective_group column)" = "groups"),
+        template_choice_id = "retrospective_template_choice", template_download_id = "download_retrospective_template",
+        help = "compare_",
+        extras = tagList(
+          actionButton("use_forecast_data", "Use the real-time forecast's data and settings", class = "btn-outline-primary btn-sm mb-2"),
+          tags$div(class = "saved-comparison-open",
+            tags$label(class = "control-label d-block mb-0", "Open a saved comparison"),
+            helpText("The .zip from Save comparison, or that zip unzipped into a folder."),
+            fileInput("retrospective_archive", NULL, accept = ".zip", buttonLabel = "Choose .zip...",
+                      placeholder = "No zip chosen"),
+            # The browser's folder picker: every file in the folder is
+            # uploaded, and www/comparison-folder.js sends their paths.
+            htmltools::tagQuery(fileInput("retrospective_folder", NULL, multiple = TRUE, buttonLabel = "Choose folder...",
+                                          placeholder = "No folder chosen"))$
+              find("input")$filter(function(x, i) identical(x$attribs$type, "file"))$
+              addAttrs(webkitdirectory = NA, directory = NA)$allTags()))),
+      tags$hr(),
+      setup_section(2, "Settings"),
+      div(id = "retrospective_single_data_type_block", setup_data_type_field("retrospective_", "compare_")),
+      div(id = "retrospective_single_seasonality_block", setup_country_field(epizone_choices, "retrospective_", "compare_")),
       uiOutput("retrospective_group_seasonality_ui"),
       selectInput("retrospective_start_week", "First forecast week", NULL),
       selectInput("retrospective_end_week", "Last forecast week", NULL),
       helpText("Each past forecast is made in its forecast week, as in Real-time forecast: it uses only data from before that week, and week 0 of the forecast is that week itself."),
-      numericInput("retrospective_horizon", "Weeks ahead", 4, min = 1, max = 6),
-      selectInput("retrospective_data_to_drop",
-        label = tagList("Exclude recent incomplete weeks", modal_info_link("modal_data_drop")),
-        choices = c("0 weeks", "1 week" = "1 week", "2 weeks" = "2 week", "3 weeks" = "3 week", "4 weeks" = "4 week"),
-        selected = "0 weeks"),
-      helpText("Use the same setting as your weekly forecast so the comparison reflects the delay you work with in practice."),
-      tags$hr(), strong("3. Advanced settings"),
-      tags$details(tags$summary("Seasons left out and growth limit"),
-        checkboxGroupInput("retrospective_excluded_seasons", label = "Seasons to leave out of training", choices = character(0)),
-        uiOutput("retrospective_excluded_seasons_help_ui"),
-        actionLink("retrospective_exclude_pandemic_seasons", "Leave out the COVID-19 pandemic seasons"),
-        tags$span(HTML(" &middot; ")),
-        actionLink("retrospective_exclude_no_seasons", "Use all seasons"),
-        tags$hr(),
-        checkboxInput("retrospective_limit_growth", "Limit implausibly fast growth (recommended)", value = TRUE),
-        helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in the data (99th percentile). Baseline models are left unchanged.")),
+      setup_weeks_ahead_field("retrospective_horizon", "compare_"),
+      setup_data_to_drop_field("retrospective_", "compare_",
+        note = helpText("Use the same setting as your weekly forecast so the comparison reflects the delay you work with in practice.")),
+      tags$hr(),
+      setup_section(3, "Models"),
+      helpText("Tick the configurations to compare. Regular Baseline is always included as the reference, and a median combined forecast of one configuration of each model is built automatically, as in Real-time forecast (change it under 2. Results). After a comparison, ticking more configurations and comparing again fits only the new ones. These are the same configurations as Generate forecast: add variants here to test settings, then forecast with the best one."),
+      uiOutput("compare_model_configs_ui"),
+      setup_model_settings_files("_compare"),
+      tags$hr(),
+      setup_section(4, "Advanced settings"),
+      setup_seasons_growth("retrospective_"),
       tags$details(tags$summary("INFLAenza spatial and seasonal files"),
         helpText("These files apply only to this comparison's dataset. Choose the matching settings in an INFLAenza configuration to use them."),
         fileInput("retrospective_neighbor_graph_file", "Neighbor graph", accept = ".csv"),
@@ -57,34 +57,24 @@ nav_panel(
         textInput("retrospective_run_name", "Name (optional)", ""),
         helpText("Used for the saved comparison's file name. Leave blank to use the data file's name.")),
       uiOutput("comparison_safeguards_ui"),
-      tags$hr(), strong("4. Models"),
-      helpText("Tick the configurations to compare. Regular Baseline is always included as the reference, and a median combined forecast of the non-baseline configurations is built automatically (change it under 2. Results). After a comparison, ticking more configurations and comparing again fits only the new ones. These are the same configurations as Generate forecast: add variants here to test settings, then forecast with the best one."),
-      uiOutput("compare_model_configs_ui"),
-      tags$details(tags$summary("Load or save model settings"),
-        helpText("Load a settings file saved from MicroHub to compare your preferred configurations. Loaded configurations are ticked for Compare. You can add them to the list above or replace it."),
-        fileInput("upload_model_settings_compare", "Load settings", accept = ".json"),
-        downloadButton("download_model_settings_compare", "Save settings (.json)", class = "btn-sm btn-outline-secondary")
-      ),
-      uiOutput("retrospective_run_size_ui"),
-      actionButton("run_retrospective", "Compare models", class = "btn-primary btn-lg"),
-      uiOutput("retrospective_run_blockers_ui"),
-      uiOutput("comparison_job_setup_ui")
+      setup_run_area("retrospective_run_size_ui", "run_retrospective", "Compare models", "view_comparison_results",
+                     uiOutput("retrospective_run_blockers_ui"), uiOutput("comparison_job_setup_ui"))
     ),
     tags$div(class = "data-tab-scroll-panel",
       uiOutput("comparison_data_empty_ui"),
       conditionalPanel("output.comparison_has_data",
-        card(card_header("Target Group"),
+        card(card_header("Target group"),
           layout_columns(col_widths = c(2, 8, 2),
             actionButton("previous_comparison_data_group", NULL, icon = icon("chevron-left"), width = "100%"),
             selectizeInput("comparison_data_group", NULL, choices = NULL, width = "100%"),
             actionButton("next_comparison_data_group", NULL, icon = icon("chevron-right"), width = "100%"))),
-        card(card_header("Data being compared"),
+        card(card_header("Time series"),
           tags$p(class = "plot-helper-text", "The shaded weeks are the past forecast weeks that will be forecast and scored. Each forecast uses only the data from before its week."),
           plotOutput("comparison_time_series_plot", height = "380px")),
         uiOutput("comparison_training_series_ui"),
-        card(card_header("Respiratory Season Comparison"),
+        card(card_header("Season comparison"),
           plotOutput("comparison_resp_season_plot", height = "380px")),
-        card(card_header("Data Preview"), DTOutput("comparison_data_preview", fill = FALSE))
+        card(card_header("Data preview"), DTOutput("comparison_data_preview", fill = FALSE))
       )
     )
   )
@@ -98,8 +88,6 @@ nav_panel(
         div(class = "alert alert-info",
           strong("About this comparison. "),
           "This uses finalized uploaded data, not archived real-time snapshots. Scores describe this dataset; they do not guarantee future forecast performance."),
-        tags$details(tags$summary("Run summary and model status"), uiOutput("retrospective_run_summary_ui")),
-        tags$details(tags$summary("Change reference or customize the combined forecast"), uiOutput("retrospective_ensemble_controls_ui")),
         uiOutput("retrospective_overall_pooled_card_ui"),
         card(card_header("Model performance"),
           uiOutput("retrospective_group_select_ui"),
@@ -122,29 +110,34 @@ nav_panel(
               nav_panel("Forecast weeks", plotOutput("retrospective_score_forecast_date_plot"))
             ))
         )
+        ,
+        # Same order and names as Real-time forecast's 2. Results.
+        tags$details(tags$summary("Run summary and model status"), uiOutput("retrospective_run_summary_ui")),
+        tags$details(tags$summary("Customize combined forecast"), uiOutput("retrospective_ensemble_controls_ui"))
       )
     )
 ),
 nav_panel(
   title = "3. Export", value = "export",
-  layout_columns(col_widths = c(5, 7),
-    card(card_header("Save this comparison"),
+  # Same layout as Real-time forecast's 3. Export.
+  tags$p(class = "workflow-intro", "Save the comparison to open again later, and download the plots and the model settings used."),
+  layout_columns(col_widths = c(6, 6),
+    card(class = "app-card", card_header("Save this comparison"),
       tags$p("The saved comparison (.zip) holds everything needed to see these results again without rerunning the models:"),
       tags$ul(
         tags$li("the data the comparison used, and its settings (weeks ahead, country, data type, excluded weeks and seasons, growth limit);"),
-        tags$li("the model configurations and which joined the combined forecast, plus a model settings file (microhub-model-settings.json) that Load settings reads on either page;"),
+        tags$li("the model configurations and which joined the combined forecast, plus the model settings file;"),
         tags$li("every past forecast, for every model and forecast week;"),
         tags$li("the scores: for each forecast, overall, by target group and by forecast week.")),
       tags$p("Open it later under 1. Data & setup to see the same summary, tables and plots, or to add model versions: only the new ones are fitted. The files inside are plain CSV, so they can also be read in R or Excel."),
       downloadButton("download_retrospective_zip", "Save comparison (.zip)", class = "btn-primary"),
       uiOutput("comparison_export_status_ui")),
-    card(card_header("Plots"),
-      tags$p("One PDF with every plot from 2. Results:"),
-      tags$ul(
-        tags$li("accuracy by target group, and by forecast week;"),
-        tags$li("the past forecasts of the combined forecast and of each model, with up to 6 target groups on a page.")),
-      tags$p(class = "plot-helper-text", "With several datasets in one file, each dataset gets its own section."),
-      downloadButton("download_comparison_plots_pdf", "Download plots (.pdf)", class = "btn-primary"))
+    card(class = "app-card", card_header("Plots and settings"),
+      tags$p("One PDF with every plot from 2. Results: accuracy by target group and by forecast week, then the past forecasts of the combined forecast and of each model, with up to 6 target groups on a page. With several datasets in one file, each dataset gets its own section."),
+      downloadButton("download_comparison_plots_pdf", "Download plots (.pdf)", class = "btn-primary"),
+      tags$hr(),
+      tags$p("The settings of every model version in this comparison. Load it later with Load settings, on either page, to run the same versions again. To forecast with only the best version of each model, use Download best versions as settings under 2. Results."),
+      downloadButton("download_comparison_model_settings", "Model settings used (.json)"))
   )
 )
   )

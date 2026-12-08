@@ -106,33 +106,37 @@ plot_forecasts <- function(
     geom_ribbon(
       data = processed_forecast_df,
       aes(target_end_date, ymin = `0.025`, ymax = `0.975`),
-      alpha = .2
+      fill = FORECAST_PLOT_COLORS$band95
     ) +
     geom_ribbon(
       data = processed_forecast_df,
       aes(target_end_date, ymin = `0.25`, ymax = `0.75`),
-      alpha = .2
+      fill = FORECAST_PLOT_COLORS$band50
     ) +
     geom_line(
       data = processed_forecast_df,
-      aes(target_end_date, `0.5`)
+      aes(target_end_date, `0.5`),
+      colour = FORECAST_PLOT_COLORS$median,
+      linewidth = 0.8
     ) +
     geom_point(
       data = past_df,
       aes(date, value),
-      color = "red",
-      alpha = .5
+      colour = FORECAST_PLOT_COLORS$last_year,
+      alpha = .7
     ) +
     geom_point(
       data = included_recent_df,
-      aes(date, value)
+      aes(date, value),
+      colour = FORECAST_PLOT_COLORS$data
     ) +
     geom_point(
       data = dropped_points,
       aes(date, value),
-      color = "blue",
-      alpha = .5,
-      size = 2
+      colour = FORECAST_PLOT_COLORS$dropped,
+      shape = 4,
+      size = 2.4,
+      stroke = 1.1
     ) +
     facet_wrap(~ target_group, ncol = facet_cols, scales = "free_y") +
     labs(
@@ -141,14 +145,30 @@ plot_forecasts <- function(
       x = NULL,
       y = "Value"
     ) +
-    background_grid(major = "xy", minor = "y") +
-    theme_minimal() +
-    theme(
-      title = element_text(face = "bold"),
-      plot.subtitle = element_text(face = "plain", size = 9, colour = "gray30"),
-      strip.text = element_text(face = "bold"),
-      axis.title.y = element_text(face = "plain", vjust = 2.5)
+    forecast_plot_theme()
+}
+
+# Colours and theme shared by every forecast plot: Real-time forecast's
+# Results and plots PDF, and Test model performance's past forecasts. The
+# colours are the PDF report's (.report_palette in R/report.R, kept separate
+# there so the report can be sourced on its own).
+FORECAST_PLOT_COLORS <- list(
+  data = "#1A1A1A", last_year = "#C2792B", dropped = "#C8102E",
+  median = "#1F4E8C", band50 = "#7FA3CC", band95 = "#C7D6E8"
+)
+
+forecast_plot_theme <- function() {
+  list(
+    cowplot::background_grid(major = "xy", minor = "y"),
+    ggplot2::theme_minimal(),
+    ggplot2::theme(
+      legend.position = "none",
+      title = ggplot2::element_text(face = "bold"),
+      plot.subtitle = ggplot2::element_text(face = "plain", size = 9, colour = "gray30"),
+      strip.text = ggplot2::element_text(face = "bold"),
+      axis.title.y = ggplot2::element_text(face = "plain", vjust = 2.5)
     )
+  )
 }
 
 # Plain-language key for the forecast plot, so readers don't need to know
@@ -156,10 +176,14 @@ plot_forecasts <- function(
 forecast_plot_key <- function(has_dropped = FALSE) {
   paste0(
     "Black dots: reported data.  ",
-    if (isTRUE(has_dropped)) "Blue dots: recent weeks left out as incomplete.  " else "",
-    "Red dots: same weeks one year earlier.\n",
-    "Line: most likely value.  Dark band: 50% likely range.  Light band: 95% likely range."
+    if (isTRUE(has_dropped)) "Red crosses: recent weeks left out as incomplete.  " else "",
+    "Orange dots: same weeks one year earlier.\n",
+    forecast_plot_band_key()
   )
+}
+
+forecast_plot_band_key <- function() {
+  "Line: most likely value.  Dark band: 50% likely range.  Light band: 95% likely range."
 }
 
 choose_forecast_facet_cols <- function(n_target_groups) {

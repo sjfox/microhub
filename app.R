@@ -35,7 +35,6 @@ library(shiny)
 library(shinyjs)
 library(bslib)
 library(DT)
-library(shinyFiles)
 
 # Source R scripts =============================================================
 
@@ -86,6 +85,7 @@ ui <- page_navbar(
   header = tags$head(
     tags$link(rel = "stylesheet", type = "text/css", href = "styles.css"),
     tags$script(src = "model-configs.js"),
+    tags$script(src = "comparison-folder.js"),
     useShinyjs(),
   ),
   title = "MicroHub",
@@ -109,6 +109,7 @@ ui <- page_navbar(
 
   id = "main_nav",
   nav_panel("Real-time forecast", value = "forecast",
+    tags$p(class = "workflow-intro", "Forecast the coming weeks from your latest data. Set up the data and models and generate the forecast, then review the results and export them."),
     uiOutput("forecast_freshness_ui"),
     navset_card_underline(id = "forecast_nav",
       source("ui/tab_data.R", local = TRUE)$value,

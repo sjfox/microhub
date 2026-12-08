@@ -65,10 +65,7 @@ retrospective_default_settings <- function(has_population = FALSE) {
 }
 
 retrospective_model_label <- function(model_id) {
-  # parGBQR is no longer offered (it is flexGBQR's "fast" fitting speed) but
-  # saved comparisons may still contain it.
-  labels <- c(stats::setNames(names(retrospective_model_choices), retrospective_model_choices),
-              pargbqr = "parGBQR", copycat = "Spline Copycat (legacy)")
+  labels <- stats::setNames(names(retrospective_model_choices), retrospective_model_choices)
   label <- if (model_id %in% names(labels)) unname(labels[[model_id]]) else NULL
   if (is.null(label) || is.na(label)) model_id else label
 }
@@ -225,7 +222,7 @@ retrospective_validate_model_params <- function(model_id, params, has_population
          "Tick both, or untick Recalibrate uncertainty.", call. = FALSE)
   }
 
-  if (model_id %in% c("newgbqr", "pargbqr") &&
+  if (identical(model_id, "newgbqr") &&
       identical(validated$peak_week_method, "fixed") &&
       (is.null(validated$peak_week) || length(validated$peak_week) != 1 || is.na(validated$peak_week))) {
     stop("peak_week must be provided when peak_week_method is fixed.", call. = FALSE)
@@ -574,10 +571,15 @@ load_retrospective_neighbor_graph <- function(source_dir) {
 #' shorthand label for the whole run (see [retrospective_sanitize_run_name()]
 #' / [retrospective_run_folder_stamp()]) -- purely descriptive, never
 #' validated against anything.
+# Saved comparisons carry this format number; one without it was saved by a
+# version of MicroHub before 2.1.0 and is not opened.
+COMPARISON_FORMAT <- 1L
+
 write_retrospective_run_settings <- function(output_dir, horizon, seasonality, group_col, data_type = "count", run_name = NULL) {
   settings <- tibble::tibble(
-    field = c("horizon", "seasonality", "group_col", "data_type", "run_name", "microhub_version"),
+    field = c("comparison_format", "horizon", "seasonality", "group_col", "data_type", "run_name", "microhub_version"),
     value = c(
+      as.character(COMPARISON_FORMAT),
       as.character(horizon),
       retrospective_null_coalesce(seasonality, NA_character_),
       retrospective_null_coalesce(group_col, NA_character_),
@@ -596,10 +598,11 @@ retrospective_reference_season <- function(reference_dates, seasonality) {
   season_start_year(as.Date(reference_dates) - 1, seasonality)
 }
 
-#' Record the forecast safeguards a comparison ran with (growth cap on/off and
-#' the seasons left out of training) in retrospective_run_settings.csv, so a
-#' reopened comparison can show them and is never extended under different
-#' settings. Fields are replaced if already present.
+#' Record the training settings a comparison ran with (growth cap on/off, the
+#' seasons left out of training, the recent incomplete weeks excluded, and the
+#' country chosen) in retrospective_run_settings.csv, so a reopened comparison
+#' shows them and is extended under the same settings. Fields are replaced if
+#' already present.
 write_retrospective_safeguards <- function(output_dir, safeguards) {
   path <- file.path(output_dir, "retrospective_run_settings.csv")
   existing <- if (file.exists(path)) {
@@ -609,40 +612,37 @@ write_retrospective_safeguards <- function(output_dir, safeguards) {
   }
   excluded <- sort(unique(as.integer(safeguards$excluded_seasons)))
   new_rows <- tibble::tibble(
-    field = c("growth_cap", "excluded_seasons"),
-    value = c(as.character(isTRUE(safeguards$growth_cap)), paste(excluded, collapse = ";"))
+    field = c("growth_cap", "excluded_seasons", "data_to_drop", "country"),
+    value = c(as.character(isTRUE(safeguards$growth_cap)), paste(excluded, collapse = ";"),
+              as.character(as.integer(retrospective_null_coalesce(safeguards$data_to_drop, 0L))),
+              as.character(retrospective_null_coalesce(safeguards$country, "")))
   )
-  # data_start_date was briefly recorded before season removal replaced it.
-  out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% c(new_rows$field, "data_start_date")), new_rows)
+  out <- dplyr::bind_rows(dplyr::filter(existing, !field %in% new_rows$field), new_rows)
   readr::write_csv(out, path, na = "")
   invisible(out)
 }
 
-#' Safeguards recorded with a saved comparison. Comparisons saved before these
-#' were recorded had no growth cap and used every season, so that is the
-#' default. `data_start_date` is read only from comparisons saved while that
-#' setting existed (November 2026 development builds).
+#' Training settings recorded with a saved comparison (growth cap off, every
+#' season used, no weeks excluded and no country when saved without them).
 read_retrospective_safeguards <- function(run_settings) {
   excluded <- as.character(retrospective_null_coalesce(run_settings$excluded_seasons, ""))
   excluded <- if (is.na(excluded) || !nzchar(excluded)) integer() else
     sort(as.integer(strsplit(excluded, ";", fixed = TRUE)[[1]]))
-  start <- retrospective_null_coalesce(run_settings$data_start_date, NA)
-  start <- if (length(start) == 1 && !is.na(start) && nzchar(as.character(start))) as.Date(as.character(start)) else as.Date(NA)
+  drop <- suppressWarnings(as.integer(retrospective_null_coalesce(run_settings$data_to_drop, 0L)))
+  country <- as.character(retrospective_null_coalesce(run_settings$country, ""))
   list(
     growth_cap = identical(toupper(as.character(retrospective_null_coalesce(run_settings$growth_cap, "FALSE"))), "TRUE"),
     excluded_seasons = excluded,
-    data_start_date = start,
-    recorded = !is.null(run_settings$growth_cap)
+    data_to_drop = if (length(drop) == 1 && !is.na(drop)) drop else 0L,
+    country = if (length(country) == 1 && !is.na(country) && nzchar(country)) country else NULL
   )
 }
 
-#' Whether a saved comparison's safeguards match the current settings, so it
-#' can be extended rather than rerun.
-retrospective_safeguards_match <- function(saved, current) {
-  if (is.null(saved)) return(TRUE)
-  identical(isTRUE(saved$growth_cap), isTRUE(current$growth_cap)) &&
-    identical(sort(as.integer(saved$excluded_seasons)), sort(as.integer(current$excluded_seasons))) &&
-    (length(saved$data_start_date) == 0 || is.na(saved$data_start_date))
+# The "Exclude recent incomplete weeks" choice for a number of weeks.
+weeks_to_drop_choice <- function(n) {
+  n <- suppressWarnings(as.integer(n))
+  if (length(n) != 1 || is.na(n) || n <= 0) return("0 weeks")
+  if (n == 1) "1 week" else paste(n, "week")
 }
 
 #' Read a field/value metadata CSV (as written by
@@ -807,6 +807,10 @@ load_retrospective_run <- function(source_dir) {
   run_configs_path <- require_file("retrospective_run_configs.csv")
 
   run_settings <- read_retrospective_metadata_file(file.path(source_dir, "retrospective_run_settings.csv"))
+  if (is.null(run_settings$comparison_format)) {
+    stop("This comparison was saved by an older version of MicroHub, which this version cannot open. ",
+         "Run the comparison again here.", call. = FALSE)
+  }
   horizon <- suppressWarnings(as.integer(retrospective_null_coalesce(run_settings$horizon, NA)))
   if (is.na(horizon)) {
     stop("This retrospective output folder is missing its run settings (horizon). Cannot load.", call. = FALSE)
@@ -815,11 +819,7 @@ load_retrospective_run <- function(source_dir) {
   group_col <- retrospective_null_coalesce(run_settings$group_col, NA_character_)
   if (is.na(group_col)) group_col <- NULL
   if (is.na(seasonality)) seasonality <- NULL
-  # Absent on a run written before Data Type existed -- defaults to "count",
-  # matching every other data_type default in the app.
   data_type <- retrospective_null_coalesce(run_settings$data_type, "count")
-  # Absent on a run written before Run Name existed -- defaults to "" (no
-  # name), same as a run where the user just left the field blank.
   run_name <- retrospective_null_coalesce(run_settings$run_name, "")
 
   # Every column here is an identifier or a stringified parameter value, never
@@ -949,12 +949,6 @@ load_retrospective_run <- function(source_dir) {
       show_col_types = FALSE,
       col_types = readr::cols(group = readr::col_character(), folder = readr::col_character(), .default = readr::col_guess())
     )
-    # Absent on a manifest written before per-group Data Type existed --
-    # default every group to "count", same fallback as the old scalar field.
-    if (!"data_type" %in% names(manifest)) {
-      manifest$data_type <- "count"
-    }
-
     forecasts <- purrr::map_dfr(seq_len(nrow(manifest)), function(i) {
       group_dir <- file.path(source_dir, manifest$folder[[i]])
       read_retrospective_weekly_files(group_dir) |>
@@ -1110,26 +1104,39 @@ build_retrospective_ensemble <- function(forecasts,
   )
 }
 
-build_retrospective_nonbaseline_ensemble <- function(weekly_results, ensemble_method = "median", data_type = "count") {
+# The automatic combined forecast's members among `labels` (the runs that
+# succeeded): the same rule as Real-time forecast, default_ensemble_members()
+# in R/model_configs.R -- one configuration of each standard model, the first
+# in the list, or every standard configuration when that gives fewer than
+# two. Baselines and experimental models are never automatic members. Without
+# `run_configs` (to tell which model a run belongs to), every non-baseline run.
+comparison_auto_members <- function(labels, run_configs = NULL) {
+  labels <- setdiff(unique(as.character(labels)), "Ensemble")
+  labels <- labels[!is_retrospective_baseline_model(labels)]
+  if (is.null(run_configs) || !all(c("run_label", "model_id") %in% names(run_configs))) return(labels)
+  # Custom runners (tests, scripts) whose model ids aren't in the catalog:
+  # every non-baseline label joins, since there is no catalog kind to go by.
+  if (!all(as.character(run_configs$model_id) %in% names(model_catalog()))) return(labels)
+  default_ensemble_members(labels, tibble::tibble(label = as.character(run_configs$run_label),
+                                                  model_id = as.character(run_configs$model_id)))
+}
+
+build_retrospective_nonbaseline_ensemble <- function(weekly_results, ensemble_method = "median", data_type = "count",
+                                                     run_configs = NULL) {
   weekly_output <- dplyr::bind_rows(weekly_results)
 
   if (nrow(weekly_output) == 0) {
     return(NULL)
   }
 
-  nonbaseline_forecasts <- weekly_output |>
-    dplyr::filter(
-      !is_retrospective_baseline_model(model),
-      model != "Ensemble"
-    )
-
-  if (dplyr::n_distinct(nonbaseline_forecasts$model) < 2) {
+  members <- comparison_auto_members(weekly_output$model, run_configs)
+  if (length(members) < 2) {
     return(NULL)
   }
 
   build_retrospective_ensemble(
     weekly_output,
-    ensemble_members = unique(nonbaseline_forecasts$model),
+    ensemble_members = members,
     method = ensemble_method,
     data_type = data_type
   )
@@ -1290,33 +1297,24 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
     any(!is.na(plot_data$forecast$`q0.75`))
   has_median <- any(!is.na(plot_data$forecast$`q0.5`))
 
+  # Same colours, key and theme as Real-time forecast's plot (R/plot.R).
+  cols <- FORECAST_PLOT_COLORS
   p <- ggplot2::ggplot() +
     ggplot2::geom_line(
       data = plot_data$actual,
       ggplot2::aes(date, value),
-      color = "#1F2937",
-      linewidth = 0.65
-    ) +
-    ggplot2::geom_point(
-      data = plot_data$actual,
-      ggplot2::aes(date, value),
-      color = "#1F2937",
-      size = 1.2,
-      alpha = 0.8
+      colour = "gray70",
+      linewidth = 0.4
     )
 
   if (has_95) {
     p <- p +
       ggplot2::geom_ribbon(
         data = plot_data$forecast,
-        ggplot2::aes(
-          target_end_date,
-          ymin = `q0.025`,
-          ymax = `q0.975`,
-          group = interaction(reference_date, target_group)
-        ),
-        fill = "#4EA3C8",
-        alpha = 0.13
+        ggplot2::aes(target_end_date, ymin = `q0.025`, ymax = `q0.975`,
+                     group = interaction(reference_date, target_group)),
+        fill = cols$band95,
+        alpha = 0.7
       )
   }
 
@@ -1324,52 +1322,47 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
     p <- p +
       ggplot2::geom_ribbon(
         data = plot_data$forecast,
-        ggplot2::aes(
-          target_end_date,
-          ymin = `q0.25`,
-          ymax = `q0.75`,
-          group = interaction(reference_date, target_group)
-        ),
-        fill = "#1B7FA7",
-        alpha = 0.22
+        ggplot2::aes(target_end_date, ymin = `q0.25`, ymax = `q0.75`,
+                     group = interaction(reference_date, target_group)),
+        fill = cols$band50,
+        alpha = 0.7
       )
   }
+
+  p <- p +
+    ggplot2::geom_point(
+      data = plot_data$actual,
+      ggplot2::aes(date, value),
+      colour = cols$data,
+      size = 1.2
+    )
 
   if (has_median) {
     p <- p +
       ggplot2::geom_line(
         data = plot_data$forecast,
-        ggplot2::aes(
-          target_end_date,
-          `q0.5`,
-          group = interaction(reference_date, target_group)
-        ),
-        color = "#0B6E99",
-        linewidth = 0.8,
-        alpha = 0.8
+        ggplot2::aes(target_end_date, `q0.5`,
+                     group = interaction(reference_date, target_group)),
+        colour = cols$median,
+        linewidth = 0.8
       )
   }
 
+  n_groups <- dplyr::n_distinct(c(plot_data$forecast$target_group, plot_data$actual$target_group))
   p +
-    ggplot2::facet_wrap(~target_group, scales = "free_y") +
+    ggplot2::facet_wrap(~target_group, ncol = choose_forecast_facet_cols(n_groups), scales = "free_y") +
     ggplot2::labs(
+      title = paste0(display_model_name(plot_data$model), ": past forecasts"),
+      subtitle = paste0(
+        "Black dots: reported data.  Each line and its bands: one past forecast, ",
+        "made with the data available ",
+        if (forecast_stride > 1) paste0("every ", forecast_stride, " forecast weeks (always including the last).\n") else "each forecast week.\n",
+        forecast_plot_band_key()
+      ),
       x = NULL,
-      y = "Observed value",
-      caption = paste0(
-        "Black line: observed target data. Blue lines and ribbons: ",
-        plot_data$model,
-        " forecasts, showing every ",
-        forecast_stride,
-        "rd forecast origin and always including the final origin."
-      )
+      y = "Value"
     ) +
-    cowplot::background_grid(major = "xy", minor = "y") +
-    ggplot2::theme_minimal(base_size = 12) +
-    ggplot2::theme(
-      legend.position = "none",
-      strip.text = ggplot2::element_text(face = "bold"),
-      plot.caption = ggplot2::element_text(hjust = 0, color = "#5E6C80")
-    )
+    forecast_plot_theme()
 }
 
 retrospective_score_metric <- function(score_tbl) {
@@ -2280,7 +2273,7 @@ summarize_retrospective_scores_pooled_across_groups <- function(score_rows, refe
 retrospective_model_runners <- function(settings, data_type = "count", neighbor_graph = NULL,
                                         season_groups = NULL) {
   model_ids <- c("baseline_regular", "baseline_seasonal", "baseline_opt", "inla", "calcopycat",
-                 "newgbqr", "pargbqr", "fourcat", "starima")
+                 "newgbqr", "fourcat", "starima")
   stats::setNames(lapply(model_ids, function(model_id) {
     force(model_id)
     list(
@@ -2592,7 +2585,8 @@ run_retrospective_forecasts_single <- function(data,
 
     weekly_output <- dplyr::bind_rows(weekly_results)
     ensemble_result <- if (isTRUE(auto_ensemble)) {
-      build_retrospective_nonbaseline_ensemble(weekly_results, ensemble_method = ensemble_method, data_type = data_type)
+      build_retrospective_nonbaseline_ensemble(weekly_results, ensemble_method = ensemble_method, data_type = data_type,
+                                               run_configs = run_configs)
     } else {
       build_retrospective_ensemble(
         weekly_output,
@@ -2603,8 +2597,7 @@ run_retrospective_forecasts_single <- function(data,
     }
     if (!is.null(ensemble_result) && nrow(ensemble_result) > 0) {
       if (isTRUE(auto_ensemble)) {
-        ensemble_members_used <- union(ensemble_members_used,
-          unique(weekly_output$model[!is_retrospective_baseline_model(weekly_output$model)]))
+        ensemble_members_used <- union(ensemble_members_used, comparison_auto_members(weekly_output$model, run_configs))
       }
       weekly_results[["ensemble"]] <- ensemble_result
       success_rows[[length(success_rows) + 1]] <- tibble::tibble(
@@ -2788,9 +2781,12 @@ run_retrospective_forecasts <- function(data,
                                         run_name = NULL,
                                         excluded_seasons = NULL,
                                         data_to_drop = 0L,
-                                        training_data_fn = NULL) {
+                                        training_data_fn = NULL,
+                                        source_data = data) {
   # Saved before any group-splitting, alongside the source data, so a loaded run
-  # carries the graph it was actually fit with.
+  # carries the graph it was actually fit with. `source_data` is the data as
+  # uploaded, saved with the comparison; `data` may have had its latest
+  # incomplete weeks removed already (retrospective_drop_incomplete_tail()).
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   write_retrospective_neighbor_graph(output_dir, neighbor_graph)
   write_retrospective_season_groups(output_dir, season_groups)
@@ -2829,7 +2825,7 @@ run_retrospective_forecasts <- function(data,
   # seasonality/group_col/data_type, `run_name` is a whole-run label, never
   # per-group, so it's always written as-is regardless of has_groups.
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-  write_retrospective_source_data(output_dir, data)
+  write_retrospective_source_data(output_dir, source_data)
   write_retrospective_run_settings(
     output_dir,
     horizon = horizon,
@@ -3794,33 +3790,4 @@ retrospective_split_member_labels <- function(raw, known = character()) {
   padded <- paste0(";", raw, ";")
   at <- vapply(known, function(k) regexpr(paste0(";", k, ";"), padded, fixed = TRUE)[[1]], integer(1))
   known[at > 0][order(at[at > 0])]
-}
-
-# Renames runs throughout a comparison result (forecasts, scores, run configs,
-# successes, failures, ensemble members, scoring reference). `old_to_new` is a
-# named character vector: names are current labels, values the new ones.
-relabel_retrospective_result <- function(result, old_to_new) {
-  if (is.null(result) || length(old_to_new) == 0) return(result)
-  swap <- function(x) {
-    if (is.null(x)) return(x)
-    out <- as.character(x)
-    hit <- !is.na(out) & out %in% names(old_to_new)
-    out[hit] <- unname(old_to_new[out[hit]])
-    if (!is.null(names(x))) names(out) <- names(x)
-    out
-  }
-  for (nm in c("forecasts", "successes", "failures")) {
-    if (is.data.frame(result[[nm]]) && "model" %in% names(result[[nm]])) result[[nm]]$model <- swap(result[[nm]]$model)
-  }
-  for (nm in names(result$scores)) {
-    if (is.data.frame(result$scores[[nm]]) && "model" %in% names(result$scores[[nm]])) {
-      result$scores[[nm]]$model <- swap(result$scores[[nm]]$model)
-    }
-  }
-  if (is.data.frame(result$run_configs) && "run_label" %in% names(result$run_configs)) {
-    result$run_configs$run_label <- swap(result$run_configs$run_label)
-  }
-  result$ensemble_models <- swap(result$ensemble_models)
-  result$scoring_reference <- swap(result$scoring_reference)
-  result
 }

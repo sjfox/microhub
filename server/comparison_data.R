@@ -11,11 +11,11 @@ output$comparison_data_empty_ui <- renderUI({
       p("Upload weekly data, try the example data, use the real-time forecast's data, or open a saved comparison. The plots here show the weeks that will be forecast and scored."))
 })
 
-comparison_data_groups <- reactive({
-  req(retrospective$raw_data)
-  sort(unique(as.character(retrospective$raw_data$target_group)))
-})
-comparison_selected_group <- data_group_picker("comparison_data_group", comparison_data_groups)
+# One dataset at a time when the file has several (server/data_setup.R).
+comparison_data_shown <- data_panel_selection("comparison_", retrospective, comparison_datasets,
+                                              zone = reactive(input$retrospective_seasonality),
+                                              data_type = retrospective_data_type)
+comparison_selected_group <- data_group_picker("comparison_data_group", comparison_data_shown$groups)
 
 comparison_last_data_date <- reactive({
   req(retrospective$raw_data)
@@ -31,20 +31,20 @@ comparison_evaluation_window <- reactive({
 render_data_plots(
   ids = list(time_series = "comparison_time_series_plot", season = "comparison_resp_season_plot",
              preview = "comparison_data_preview"),
-  data = reactive(retrospective$raw_data), forecast_date = comparison_last_data_date,
-  seasonality = reactive(input$retrospective_seasonality),
+  data = comparison_data_shown$data, forecast_date = comparison_last_data_date,
+  seasonality = comparison_data_shown$zone,
   data_to_drop = reactive(input_or_default(input$retrospective_data_to_drop, "0 weeks")),
   group = comparison_selected_group, evaluation_window = comparison_evaluation_window)
 
 # The comparison's training series with seasons left out, as on Data & run.
 comparison_training_data <- reactive({
-  req(length(input$retrospective_excluded_seasons) > 0, retrospective$raw_data, input$retrospective_seasonality)
-  df <- retrospective_drop_incomplete_tail(retrospective$raw_data, comparison_safeguards()$data_to_drop)
+  req(length(input$retrospective_excluded_seasons) > 0, comparison_data_shown$data())
+  df <- retrospective_drop_incomplete_tail(comparison_data_shown$data(), comparison_safeguards()$data_to_drop)
   df$date <- as.Date(df$date)
-  remove_seasons(df, comparison_safeguards()$excluded_seasons, input$retrospective_seasonality)
+  remove_seasons(df, comparison_safeguards()$excluded_seasons, comparison_data_shown$zone())
 })
 render_training_series("comparison_", reactive(input$retrospective_excluded_seasons), comparison_training_data,
-                       retrospective_data_type, comparison_selected_group)
+                       comparison_data_shown$data_type, comparison_selected_group)
 
 # Example data ---------------------------------------------------------------
 

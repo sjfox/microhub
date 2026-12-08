@@ -3,6 +3,8 @@
 # The shared pieces are in server/data_setup.R; Test model performance uses
 # the same ones.
 link_country_to_zone("country_select", "seasonality", "zone_badge_ui")
+# A file of several datasets: a country and data type per dataset.
+forecast_datasets <- dataset_settings("", rv)
 
 # Download template
 output$download_template <- downloadHandler(
@@ -16,7 +18,10 @@ output$download_template <- downloadHandler(
   }
 )
 
-selected_data_target_group <- data_group_picker("data_target_group_select", target_groups)
+# One dataset at a time when the file has several (server/data_setup.R).
+forecast_data_shown <- data_panel_selection("", rv, forecast_datasets, zone = reactive(input$seasonality),
+                                            data_type = data_type)
+selected_data_target_group <- data_group_picker("data_target_group_select", forecast_data_shown$groups)
 
 # Neighbor graph template =====================================================
 # (The upload itself: server/inla_files.R.)
@@ -137,15 +142,21 @@ process_uploaded_data <- function(file_info) {
   check <- check_weekly_upload(file_info$datapath, fallback_type = isolate(data_type()))
   if (!adopt_weekly_upload(rv, check, file_info)) return(invisible(NULL))
   clear_inla_files(rv)
-  if (!identical(check$data_type, isolate(data_type()))) updateRadioButtons(session, "data_type", selected = check$data_type)
   example <- is_example_upload(file_info$name)
-  set_upload_country("country_select", file_info$name, known = if (example) EXAMPLE_COUNTRY)
+  if (check$has_groups) {
+    # Each dataset's type, put into its control when the controls appear; a
+    # file of several datasets chooses a country per dataset instead.
+    rv$pending_dataset_types <- check$group_data_type
+  } else {
+    if (!identical(check$data_type, isolate(data_type()))) updateRadioButtons(session, "data_type", selected = check$data_type)
+    set_upload_country("country_select", file_info$name, known = if (example) EXAMPLE_COUNTRY)
+  }
   updateDateInput(session, "forecast_date", value = if (example) max(rv$raw_data$date) + 4L else Sys.Date())
   # The example's data are final, so no recent weeks need excluding.
   if (example) updateSelectInput(session, "data_to_drop", selected = "0 weeks")
 }
 
-recheck_data_type(rv, data_type)
+recheck_data_type(rv, page_data_types(forecast_datasets, data_type), group_col = forecast_datasets$col)
 
 # Uploading over forecasts asks first (ask_before_replacing()).
 replace_forecasts_text <- "This clears the forecasts shown. Download them first under 3. Export if you need to keep them."
@@ -169,8 +180,8 @@ observeEvent(input$confirm_replace_data, {
 
 render_data_plots(
   ids = list(time_series = "uploaded_time_series_plot", season = "uploaded_resp_season_plot", preview = "data_preview"),
-  data = reactive(rv$raw_data), forecast_date = reactive(input$forecast_date),
-  seasonality = reactive(input$seasonality), data_to_drop = reactive(input$data_to_drop),
+  data = forecast_data_shown$data, forecast_date = reactive(input$forecast_date),
+  seasonality = forecast_data_shown$zone, data_to_drop = reactive(input$data_to_drop),
   group = selected_data_target_group)
 
 output$active_dataset_ui <- renderUI(data_upload_status_ui(rv, EXAMPLE_DATA_NAME, div(

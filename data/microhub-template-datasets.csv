@@ -1,4 +1,4 @@
-date,retrospective_group,target_group,value,population
+date,dataset,target_group,value,population
 01/01/2022,CountryA,Pediatric,193,1100000
 01/01/2022,CountryA,Adult,191,3900000
 01/01/2022,CountryA,Overall,384,5e+06

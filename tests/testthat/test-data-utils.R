@@ -94,19 +94,19 @@ test_that("check_weekly_upload checks a file the same way for both workflows", {
 
   # Several datasets: each gets its own type, and datasets of proportions
   # are accepted (they were once checked as counts and refused).
-  grouped <- data.frame(retrospective_group = rep(c("x", "y"), each = 10), date = rep(dates, 2), target_group = "A",
+  grouped <- data.frame(dataset = rep(c("x", "y"), each = 10), date = rep(dates, 2), target_group = "A",
                         value = c((1:10) / 20, (1:10) / 30))
-  g <- check_weekly_upload(write_tmp(grouped), group_col = "retrospective_group")
+  g <- check_weekly_upload(write_tmp(grouped), group_col = "dataset")
   expect_true(g$ok)
   expect_true(g$has_groups)
   expect_identical(g$group_data_type, list(x = "proportion", y = "proportion"))
 })
 
 test_that("data_type_errors checks values against one type or one per dataset", {
-  df <- data.frame(retrospective_group = c("x", "x", "y", "y"), value = c(0.2, 0.4, 5, 7))
+  df <- data.frame(dataset = c("x", "x", "y", "y"), value = c(0.2, 0.4, 5, 7))
   expect_length(data_type_errors(df, "count"), 0)
   expect_match(data_type_errors(df, "proportion"), "outside the 0-1 range")
-  expect_length(data_type_errors(df, list(x = "proportion", y = "count"), "retrospective_group"), 0)
-  expect_match(data_type_errors(df, list(x = "proportion", y = "proportion"), "retrospective_group"),
+  expect_length(data_type_errors(df, list(x = "proportion", y = "count"), "dataset"), 0)
+  expect_match(data_type_errors(df, list(x = "proportion", y = "proportion"), "dataset"),
                "Dataset \"y\": .*outside the 0-1 range")
 })

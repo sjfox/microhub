@@ -1093,9 +1093,9 @@ test_that("retrospective runner returns stable empty tables when all models fail
   expect_true(file.exists(result$zip_path))
 })
 
-# --- Multi-group ("retrospective_group") retrospective runs ----------------
+# --- Multi-group ("dataset") retrospective runs ----------------
 
-test_that("validate_data scopes duplicate-row checks per retrospective_group", {
+test_that("validate_data scopes duplicate-row checks per dataset", {
   # Same (date, target_group) combination repeated across two different
   # groups is fine -- they're different logical series.
   ok_csv <- tempfile(fileext = ".csv")
@@ -1103,7 +1103,7 @@ test_that("validate_data scopes duplicate-row checks per retrospective_group", {
   readr::write_csv(
     tibble(
       date = rep(as.Date("2026-01-03") + lubridate::weeks(0:1), times = 2),
-      retrospective_group = rep(c("Argentina", "Brazil"), each = 2),
+      dataset = rep(c("Argentina", "Brazil"), each = 2),
       target_group = "Overall",
       value = c(10, 20, 100, 200)
     ),
@@ -1117,7 +1117,7 @@ test_that("validate_data scopes duplicate-row checks per retrospective_group", {
   readr::write_csv(
     tibble(
       date = c(as.Date("2026-01-03"), as.Date("2026-01-03"), as.Date("2026-01-10")),
-      retrospective_group = c("Argentina", "Argentina", "Argentina"),
+      dataset = c("Argentina", "Argentina", "Argentina"),
       target_group = "Overall",
       value = c(10, 11, 20)
     ),
@@ -1127,7 +1127,7 @@ test_that("validate_data scopes duplicate-row checks per retrospective_group", {
   expect_true(any(grepl("Duplicate rows", unlist(errors))))
 })
 
-test_that("validate_data scopes the missing-week gap check per retrospective_group", {
+test_that("validate_data scopes the missing-week gap check per dataset", {
   csv_path <- tempfile(fileext = ".csv")
   on.exit(unlink(csv_path), add = TRUE)
   readr::write_csv(
@@ -1136,7 +1136,7 @@ test_that("validate_data scopes the missing-week gap check per retrospective_gro
         as.Date("2026-01-03") + lubridate::weeks(0:2),  # Argentina: gap at week 3
         as.Date("2026-01-03") + lubridate::weeks(c(0, 1, 3))
       ),
-      retrospective_group = c(rep("Argentina", 3), rep("Brazil", 3)),
+      dataset = c(rep("Argentina", 3), rep("Brazil", 3)),
       target_group = "Overall",
       value = 1:6
     ),
@@ -1148,7 +1148,7 @@ test_that("validate_data scopes the missing-week gap check per retrospective_gro
   expect_match(gap_error, "Brazil", fixed = TRUE)
 })
 
-test_that("validate_data requires identical week coverage across retrospective_group values", {
+test_that("validate_data requires identical week coverage across dataset values", {
   csv_path <- tempfile(fileext = ".csv")
   on.exit(unlink(csv_path), add = TRUE)
   readr::write_csv(
@@ -1157,22 +1157,22 @@ test_that("validate_data requires identical week coverage across retrospective_g
         as.Date("2026-01-03") + lubridate::weeks(0:2),
         as.Date("2026-01-03") + lubridate::weeks(0:1)
       ),
-      retrospective_group = c(rep("Argentina", 3), rep("Brazil", 2)),
+      dataset = c(rep("Argentina", 3), rep("Brazil", 2)),
       target_group = "Overall",
       value = 1:5
     ),
     csv_path
   )
   errors <- validate_data(csv_path)
-  coverage_error <- unlist(errors)[grepl("same set of weeks", unlist(errors))]
+  coverage_error <- unlist(errors)[grepl("cover the same weeks", unlist(errors))]
   expect_length(coverage_error, 1)
   expect_match(coverage_error, "Brazil", fixed = TRUE)
 })
 
-test_that("run_retrospective_forecasts isolates each retrospective_group's data completely", {
+test_that("run_retrospective_forecasts isolates each dataset's data completely", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("Argentina", "Brazil"), each = 3),
+    dataset = rep(c("Argentina", "Brazil"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1208,15 +1208,15 @@ test_that("run_retrospective_forecasts isolates each retrospective_group's data 
     runners = list(model_a = mean_runner)
   )
 
-  expect_equal(result$group_col, "retrospective_group")
+  expect_equal(result$group_col, "dataset")
   expect_setequal(result$groups, c("Argentina", "Brazil"))
-  expect_true("retrospective_group" %in% names(result$forecasts))
+  expect_true("dataset" %in% names(result$forecasts))
 
   argentina_value <- result$forecasts |>
-    filter(retrospective_group == "Argentina") |>
+    filter(dataset == "Argentina") |>
     pull(value)
   brazil_value <- result$forecasts |>
-    filter(retrospective_group == "Brazil") |>
+    filter(dataset == "Brazil") |>
     pull(value)
 
   expect_equal(argentina_value, mean(c(10, 20)))
@@ -1233,14 +1233,14 @@ test_that("run_retrospective_forecasts isolates each retrospective_group's data 
     file.path(output_dir, "retrospective_score_overall.csv"),
     show_col_types = FALSE
   )
-  expect_true("retrospective_group" %in% names(overall_scores))
-  expect_setequal(overall_scores$retrospective_group, c("Argentina", "Brazil"))
+  expect_true("dataset" %in% names(overall_scores))
+  expect_setequal(overall_scores$dataset, c("Argentina", "Brazil"))
 })
 
-test_that("run_retrospective_forecasts builds independent ensembles per retrospective_group", {
+test_that("run_retrospective_forecasts builds independent ensembles per dataset", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("Argentina", "Brazil"), each = 3),
+    dataset = rep(c("Argentina", "Brazil"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1282,10 +1282,10 @@ test_that("run_retrospective_forecasts builds independent ensembles per retrospe
 
   ensemble_forecasts <- result$forecasts |> filter(model == "Ensemble")
   argentina_ensemble <- ensemble_forecasts |>
-    filter(retrospective_group == "Argentina") |>
+    filter(dataset == "Argentina") |>
     pull(value)
   brazil_ensemble <- ensemble_forecasts |>
-    filter(retrospective_group == "Brazil") |>
+    filter(dataset == "Brazil") |>
     pull(value)
 
   # Each group's ensemble should reflect only that group's own mean, not a
@@ -1294,7 +1294,7 @@ test_that("run_retrospective_forecasts builds independent ensembles per retrospe
   expect_equal(brazil_ensemble, mean(c(100, 200)))
 })
 
-test_that("run_retrospective_forecasts behaves exactly as before when retrospective_group is absent", {
+test_that("run_retrospective_forecasts behaves exactly as before when dataset is absent", {
   df <- tibble(
     date = as.Date("2026-01-03") + lubridate::weeks(0:2),
     target_group = "Overall",
@@ -1332,23 +1332,23 @@ test_that("run_retrospective_forecasts behaves exactly as before when retrospect
   )
 
   expect_null(result$group_col)
-  expect_false("retrospective_group" %in% names(result$forecasts))
+  expect_false("dataset" %in% names(result$forecasts))
   expect_true(file.exists(file.path(output_dir, "retrospective_2026-01-17.csv")))
 })
 
 test_that("retrospective_replace_group_rows splices one group's rows without touching others", {
   combined <- tibble(
-    retrospective_group = c("Argentina", "Argentina", "Brazil"),
+    dataset = c("Argentina", "Argentina", "Brazil"),
     model = c("A", "B", "A"),
     value = c(1, 2, 3)
   )
   new_rows <- tibble(model = "A", value = 99)
 
-  updated <- retrospective_replace_group_rows(combined, "retrospective_group", "Argentina", new_rows)
+  updated <- retrospective_replace_group_rows(combined, "dataset", "Argentina", new_rows)
 
   expect_equal(nrow(updated), 2)
-  expect_equal(updated$value[updated$retrospective_group == "Brazil"], 3)
-  expect_equal(updated$value[updated$retrospective_group == "Argentina"], 99)
+  expect_equal(updated$value[updated$dataset == "Brazil"], 3)
+  expect_equal(updated$value[updated$dataset == "Argentina"], 99)
 
   # Ungrouped (no group_col present) just returns new_rows untouched.
   ungrouped <- tibble(model = "A", value = 1)
@@ -1367,7 +1367,7 @@ test_that("run_retrospective_forecasts stops with a clear error on mismatched gr
       as.Date("2026-01-03") + lubridate::weeks(0:2),
       as.Date("2026-01-03") + lubridate::weeks(0:1)
     ),
-    retrospective_group = c(rep("Argentina", 3), rep("Brazil", 2)),
+    dataset = c(rep("Argentina", 3), rep("Brazil", 2)),
     target_group = "Overall",
     value = 1:5
   )
@@ -1409,7 +1409,7 @@ test_that("run_retrospective_forecasts stops with a clear error on mismatched gr
 test_that("run_retrospective_forecasts isolates one group's hard failure from the rest", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("Argentina", "Brazil"), each = 3),
+    dataset = rep(c("Argentina", "Brazil"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1460,16 +1460,16 @@ test_that("run_retrospective_forecasts isolates one group's hard failure from th
 
   # Brazil (values > 50) hard-failed; Argentina must still have come through.
   expect_setequal(result$groups, c("Argentina", "Brazil"))
-  argentina_forecast <- result$forecasts |> filter(retrospective_group == "Argentina")
+  argentina_forecast <- result$forecasts |> filter(dataset == "Argentina")
   expect_equal(argentina_forecast$value, mean(c(10, 20)))
-  expect_equal(nrow(result$forecasts |> filter(retrospective_group == "Brazil")), 0)
+  expect_equal(nrow(result$forecasts |> filter(dataset == "Brazil")), 0)
 
-  brazil_failures <- result$failures |> filter(retrospective_group == "Brazil")
+  brazil_failures <- result$failures |> filter(dataset == "Brazil")
   expect_equal(nrow(brazil_failures), 1)
   expect_match(brazil_failures$message, "simulated structural failure")
 
   # The failed group must still be selectable/visible, not silently dropped.
-  expect_true("Brazil" %in% result$failures$retrospective_group)
+  expect_true("Brazil" %in% result$failures$dataset)
 })
 
 test_that("make_unique_retrospective_group_folder_names disambiguates collisions", {
@@ -1480,17 +1480,17 @@ test_that("make_unique_retrospective_group_folder_names disambiguates collisions
   expect_true(unname(folders["Cote d'Ivoire"]) != unname(folders["Cote d Ivoire"]))
 })
 
-test_that("read_raw_data and validate_data trim whitespace in retrospective_group", {
+test_that("read_raw_data and validate_data trim whitespace in dataset", {
   csv_path <- tempfile(fileext = ".csv")
   on.exit(unlink(csv_path), add = TRUE)
   readr::write_csv(
     tibble(
       date = rep(as.Date("2026-01-03") + lubridate::weeks(0:1), times = 2),
-      retrospective_group = c("Argentina", "Argentina ", "Argentina", "Argentina "),
+      dataset = c("Argentina", "Argentina ", "Argentina", "Argentina "),
       target_group = "Overall",
       value = c(10, 20, 10, 20),
       population = 1000
-    ) |> dplyr::distinct(date, retrospective_group, .keep_all = TRUE),
+    ) |> dplyr::distinct(date, dataset, .keep_all = TRUE),
     csv_path
   )
 
@@ -1502,7 +1502,22 @@ test_that("read_raw_data and validate_data trim whitespace in retrospective_grou
   expect_length(errors, 0)
 
   data <- read_raw_data(csv_path)
-  expect_equal(unique(data$retrospective_group), "Argentina")
+  expect_equal(unique(data$dataset), "Argentina")
+})
+
+test_that("a file from MicroHub 2.1 with a retrospective_group column is read as datasets", {
+  csv_path <- tempfile(fileext = ".csv")
+  on.exit(unlink(csv_path), add = TRUE)
+  dates <- as.Date("2026-01-03") + lubridate::weeks(0:2)
+  readr::write_csv(tibble(date = rep(dates, 2), retrospective_group = rep(c("Chile", "Peru"), each = 3),
+                          target_group = "Overall", value = 1:6), csv_path)
+
+  expect_length(validate_data(csv_path), 0)
+  data <- read_raw_data(csv_path)
+  expect_true(DATASET_COL %in% names(data))
+  expect_false("retrospective_group" %in% names(data))
+  expect_identical(dataset_values(data), c("Chile", "Peru"))
+  expect_true(check_weekly_upload(csv_path)$has_groups)
 })
 
 test_that("read_raw_data parses every date format accepted by validate_data", {
@@ -1537,7 +1552,7 @@ test_that("read_raw_data parses every date format accepted by validate_data", {
 test_that("rewrite_retrospective_output_files keeps colliding group names in separate folders", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("Cote d'Ivoire", "Cote d Ivoire"), each = 3),
+    dataset = rep(c("Cote d'Ivoire", "Cote d Ivoire"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1628,7 +1643,7 @@ test_that("add_retrospective_run_configs keeps forecast history when a run's lab
 test_that("add_retrospective_run_configs clears a stale structural group-failure marker once that group succeeds", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("Argentina", "Brazil"), each = 3),
+    dataset = rep(c("Argentina", "Brazil"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1666,7 +1681,7 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
   assign("run_retrospective_forecasts_single", original_single, envir = .GlobalEnv)
 
   brazil_marker <- initial_result$failures |>
-    dplyr::filter(retrospective_group == "Brazil", is.na(run_id))
+    dplyr::filter(dataset == "Brazil", is.na(run_id))
   expect_equal(nrow(brazil_marker), 1)
 
   added_configs <- dplyr::bind_rows(
@@ -1683,9 +1698,9 @@ test_that("add_retrospective_run_configs clears a stale structural group-failure
     runners = list(calcopycat = fake_runner)
   )
 
-  expect_true(nrow(merged$forecasts |> dplyr::filter(retrospective_group == "Brazil")) > 0)
+  expect_true(nrow(merged$forecasts |> dplyr::filter(dataset == "Brazil")) > 0)
   stale_marker_still_present <- merged$failures |>
-    dplyr::filter(retrospective_group == "Brazil", is.na(run_id))
+    dplyr::filter(dataset == "Brazil", is.na(run_id))
   expect_equal(nrow(stale_marker_still_present), 0)
 })
 
@@ -1768,7 +1783,7 @@ test_that("retrospective_resolve_reference_model falls back to an available mode
 test_that("load_retrospective_run preserves numeric-looking and boolean-looking group ids as character", {
   df <- tibble(
     date = rep(as.Date("2026-01-03") + lubridate::weeks(0:2), times = 2),
-    retrospective_group = rep(c("111111111111111111", "TRUE"), each = 3),
+    dataset = rep(c("111111111111111111", "TRUE"), each = 3),
     target_group = "Overall",
     value = c(10, 20, 30, 100, 200, 300)
   )
@@ -1795,14 +1810,14 @@ test_that("load_retrospective_run preserves numeric-looking and boolean-looking 
 
   loaded <- load_retrospective_run(output_dir)
 
-  expect_type(loaded$result$forecasts$retrospective_group, "character")
-  expect_setequal(loaded$result$forecasts$retrospective_group, c("111111111111111111", "TRUE"))
-  expect_type(loaded$result$scores$rows$retrospective_group, "character")
+  expect_type(loaded$result$forecasts$dataset, "character")
+  expect_setequal(loaded$result$forecasts$dataset, c("111111111111111111", "TRUE"))
+  expect_type(loaded$result$scores$rows$dataset, "character")
 })
 
 test_that("summarize_retrospective_scores_pooled_across_groups pools row-weighted means across groups", {
   score_rows <- tibble(
-    retrospective_group = c("A", "A", "B"),
+    dataset = c("A", "A", "B"),
     model = c("Regular Baseline", "ModelX", "ModelX"),
     wis = c(10, 5, 15),
     log_wis = c(1, 0.5, 1.5),
@@ -1834,29 +1849,29 @@ test_that("summarize_retrospective_scores_pooled_across_groups pools row-weighte
 # via extract_pure_server_functions() -- see helper-load-app.R for why a full
 # source() of the server file isn't possible outside a live Shiny session) --
 
-test_that("retrospective_group_country_input_id/zone_badge_output_id no longer collide on punctuation", {
+test_that("dataset_input_id gives each dataset its own control ids, even with similar names", {
   groups <- c("A B", "A-B", "A_B", "A.B")
-  input_ids <- vapply(groups, retrospective_group_country_input_id, character(1), groups = groups)
-  badge_ids <- vapply(groups, retrospective_group_zone_badge_output_id, character(1), groups = groups)
+  input_ids <- vapply(groups, function(g) dataset_input_id("retrospective_", "country", g, groups), character(1))
+  badge_ids <- vapply(groups, function(g) dataset_input_id("", "zone_badge", g, groups), character(1))
 
   expect_equal(length(unique(input_ids)), length(groups))
   expect_equal(length(unique(badge_ids)), length(groups))
+  expect_identical(input_ids[[1]], "retrospective_dataset_country_1")
 
-  # A group value not present in `groups` at all still returns something
-  # usable rather than erroring.
-  expect_type(retrospective_group_country_input_id("Unknown", groups), "character")
+  # A dataset not in `groups` at all still returns something usable.
+  expect_type(dataset_input_id("", "country", "Unknown", groups), "character")
 })
 
 test_that("retrospective_ensemble_members_co_occur_in_any_group requires 2+ members in the SAME group", {
   never_co_occur <- list(
-    group_col = "retrospective_group",
-    successes = tibble(retrospective_group = c("A", "B"), model = c("ModelX", "ModelY"))
+    group_col = "dataset",
+    successes = tibble(dataset = c("A", "B"), model = c("ModelX", "ModelY"))
   )
   expect_false(retrospective_ensemble_members_co_occur_in_any_group(c("ModelX", "ModelY"), never_co_occur))
 
   co_occurs_in_one <- list(
-    group_col = "retrospective_group",
-    successes = tibble(retrospective_group = c("A", "A", "B"), model = c("ModelX", "ModelY", "ModelX"))
+    group_col = "dataset",
+    successes = tibble(dataset = c("A", "A", "B"), model = c("ModelX", "ModelY", "ModelX"))
   )
   expect_true(retrospective_ensemble_members_co_occur_in_any_group(c("ModelX", "ModelY"), co_occurs_in_one))
 
@@ -1874,19 +1889,19 @@ test_that("retrospective_group_health_label summarizes success/failure/total-fai
   # itself -- grepl()'s regex engine can choke on wide-string translation
   # for some locales even though the underlying UTF-8 bytes are correct.
   result <- list(
-    successes = tibble(retrospective_group = c("A", "A"), model = c("M1", "M2")),
-    failures = tibble(retrospective_group = c("A", "B"), model = c("M3", "M4"))
+    successes = tibble(dataset = c("A", "A"), model = c("M1", "M2")),
+    failures = tibble(dataset = c("A", "B"), model = c("M3", "M4"))
   )
-  label_a <- retrospective_group_health_label(result, "retrospective_group", "A")
-  label_b <- retrospective_group_health_label(result, "retrospective_group", "B")
+  label_a <- retrospective_group_health_label(result, "dataset", "A")
+  label_b <- retrospective_group_health_label(result, "dataset", "B")
   expect_true(grepl("A (1 failure)", label_a, fixed = TRUE))
   expect_true(grepl("B (run failed)", label_b, fixed = TRUE))
 
   healthy_result <- list(
-    successes = tibble(retrospective_group = "C", model = "M1"),
-    failures = tibble(retrospective_group = character(), model = character())
+    successes = tibble(dataset = "C", model = "M1"),
+    failures = tibble(dataset = character(), model = character())
   )
-  label_c <- retrospective_group_health_label(healthy_result, "retrospective_group", "C")
+  label_c <- retrospective_group_health_label(healthy_result, "dataset", "C")
   expect_true(grepl("C", label_c, fixed = TRUE))
   expect_false(grepl("failure", label_c, fixed = TRUE))
 })
@@ -1917,7 +1932,7 @@ test_that("retrospective_scoring_reference_exceptions flags only groups that div
   # function). Stub it in the SAME environment the extracted function's
   # closure resolves names in (globalenv()), since a local `<-` inside this
   # test_that block would not be visible to it.
-  assign("retrospective_result_group_col", function() "retrospective_group", envir = .GlobalEnv)
+  assign("retrospective_result_group_col", function() "dataset", envir = .GlobalEnv)
   on.exit(rm("retrospective_result_group_col", envir = .GlobalEnv), add = TRUE)
 
   result <- list(scoring_reference = c(A = "ModelX", B = "Regular Baseline"))
@@ -2093,7 +2108,7 @@ test_that("sanitize_retrospective_group_name strips punctuation and never return
   # string "NA" -- gsub()/trimws() propagate NA through untouched, and
   # nzchar(NA_character_) is TRUE by default, so the `!nzchar(cleaned)`
   # fallback never triggers. Documented here as real (if surprising)
-  # behavior; a NA-valued retrospective_group column would need to be
+  # behavior; a NA-valued dataset column would need to be
   # caught upstream, not by this function.
   expect_true(is.na(sanitize_retrospective_group_name(NA)))
 })
@@ -2191,7 +2206,7 @@ test_that("write_retrospective_group_scoring_reference writes a CSV for named re
   on.exit(unlink(output_dir, recursive = TRUE), add = TRUE)
 
   named <- c(Chile = "ModelX", Peru = "Regular Baseline")
-  written <- write_retrospective_group_scoring_reference(output_dir, named, "retrospective_group")
+  written <- write_retrospective_group_scoring_reference(output_dir, named, "dataset")
   csv_path <- file.path(output_dir, "retrospective_group_scoring_reference.csv")
   expect_true(file.exists(csv_path))
   on_disk <- readr::read_csv(csv_path, show_col_types = FALSE)
@@ -2202,7 +2217,7 @@ test_that("write_retrospective_group_scoring_reference writes a CSV for named re
   # An unnamed scoring_reference (e.g. the ungrouped single-group case) is a
   # silent no-op: no file is written at all, by design.
   unlink(csv_path)
-  result <- write_retrospective_group_scoring_reference(output_dir, "ModelX", "retrospective_group")
+  result <- write_retrospective_group_scoring_reference(output_dir, "ModelX", "dataset")
   expect_null(result)
   expect_false(file.exists(csv_path))
 })
@@ -2279,7 +2294,7 @@ test_that("retrospective_load_validation_data_type uses the loaded run's own dat
   # grouped upload already uses (a single scalar validate_data() call can't
   # meaningfully apply different per-group data types anyway).
   expect_equal(
-    retrospective_load_validation_data_type(list(group_col = "retrospective_group", data_type = "proportion")),
+    retrospective_load_validation_data_type(list(group_col = "dataset", data_type = "proportion")),
     "count"
   )
 })

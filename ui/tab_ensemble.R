@@ -5,6 +5,7 @@ nav_panel(
     card(
       card_header("Forecast"),
       selectInput("forecast_result_model", "View forecast", choices = NULL),
+      uiOutput("forecast_result_dataset_ui"),
       uiOutput("forecast_result_group_ui"),
       plotOutput("forecast_result_plot", height = "auto"),
       downloadButton("ensemble_plot_download", "Download this plot (.png)"),

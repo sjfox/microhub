@@ -8,6 +8,7 @@ forecast_setting_ids <- c(
 )
 current_forecast_signature <- reactive({
   list(settings = setNames(lapply(forecast_setting_ids, function(id) input[[id]]), forecast_setting_ids),
+       datasets = list(countries = forecast_datasets$countries(), data_types = forecast_datasets$data_types()),
        graph = rv$neighbor_graph, seasons = rv$season_groups)
 })
 stored_results_match_configs <- reactive({
@@ -69,8 +70,9 @@ output$forecast_freshness_ui <- renderUI(freshness_notice())
 output$forecast_setup_summary_ui <- renderUI({
   if (!isTRUE(rv$valid_data)) return(helpText("Upload a CSV or try example data to get started."))
   n <- sum(model_configs()$forecast)
-  tags$p(paste(length(target_groups()), "target groups \u00b7", input$forecast_horizon, "weeks ahead \u00b7",
-               n, if (n == 1) "model configuration" else "model configurations"))
+  n_datasets <- length(forecast_datasets$values())
+  tags$p(paste(if (n_datasets > 0) paste(n_datasets, "datasets \u00b7"), length(target_groups()), "target groups \u00b7",
+               input$forecast_horizon, "weeks ahead \u00b7", n, if (n == 1) "model configuration" else "model configurations"))
 })
 output$forecast_has_results <- reactive(has_forecasts_in_memory(rv))
 outputOptions(output, "forecast_has_results", suspendWhenHidden = FALSE)
@@ -113,6 +115,9 @@ use_weekly_comparison_data <- function() {
   process_retrospective_upload(list(datapath = rv$upload_datapath, name = rv$upload_name), warn_country = FALSE)
   updateRadioButtons(session, "retrospective_data_type", selected = data_type())
   updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
+  # A file of several datasets: each dataset's country and data type.
+  retrospective$pending_dataset_countries <- forecast_datasets$countries()
+  retrospective$pending_dataset_types <- forecast_datasets$data_types()
   # Same reporting delay as the weekly forecast, so the comparison neither
   # trains on nor scores against weeks that are still being reported.
   updateSelectInput(session, "retrospective_data_to_drop", selected = input_or_default(input$data_to_drop, "0 weeks"))
@@ -137,6 +142,24 @@ observe({
   if (!is.null(current) && current %in% models && !"Ensemble" %in% models) selected <- current
   updateSelectInput(session, "forecast_result_model", choices = model_display_choices(c(intersect("Ensemble", models), setdiff(models, "Ensemble"))), selected = selected)
 })
+# With several datasets, one is shown at a time (as on Test model
+# performance), then one target group or all of them.
+forecast_result_datasets <- reactive({
+  if (!isTRUE(forecasts_current())) return(character())
+  dataset_values(combined_results())
+})
+output$forecast_result_dataset_ui <- renderUI({
+  ds <- forecast_result_datasets()
+  if (length(ds) == 0) return(NULL)
+  current <- isolate(input$forecast_result_dataset)
+  selectInput("forecast_result_dataset", "Dataset", choices = ds,
+              selected = if (!is.null(current) && current %in% ds) current else ds[[1]], width = "100%")
+})
+forecast_result_dataset <- reactive({
+  ds <- forecast_result_datasets()
+  if (length(ds) == 0) return(NULL)
+  if (!is.null(input$forecast_result_dataset) && input$forecast_result_dataset %in% ds) input$forecast_result_dataset else ds[[1]]
+})
 forecast_result_forecasts <- reactive({
   req(forecasts_current(), input$forecast_result_model)
   forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
@@ -147,12 +170,12 @@ forecast_result_forecasts <- reactive({
 # MAX_GROUPS_PER_PLOT (R/plot.R).
 forecast_result_groups <- target_group_picker("forecast_result_group", reactive({
   if (!isTRUE(forecasts_current())) return(character())
-  sort(unique(as.character(combined_results()$target_group)))
+  sort(unique(as.character(dataset_slice(combined_results(), forecast_result_dataset())$target_group)))
 }))
 forecast_result_plot_obj <- reactive({
   groups <- forecast_result_groups()
   build_model_plot(forecast_result_forecasts(), paste("Forecast:", display_model_name(input$forecast_result_model)),
-                   groups = if (length(groups) > 0) groups else NULL)
+                   groups = if (length(groups) > 0) groups else NULL, dataset = forecast_result_dataset())
 })
 output$forecast_result_plot <- renderPlot(forecast_result_plot_obj(),
   height = function() forecast_plot_height(max(1L, length(forecast_result_groups()))))
@@ -167,6 +190,10 @@ output$ensemble_plot_download <- downloadHandler(
     forecasts <- combined_results() |> dplyr::filter(as.character(model) == input$forecast_result_model)
     groups <- forecast_result_groups()
     model_slug <- gsub("[^a-z0-9]+", "_", tolower(input$forecast_result_model))
+    if (!is.null(forecast_result_dataset())) {
+      model_slug <- paste0(model_slug, "_", gsub("[^a-z0-9]+", "_", tolower(forecast_result_dataset())))
+      forecasts <- dataset_slice(forecasts, forecast_result_dataset())
+    }
     group_slug <- if (length(groups) == 1 && length(unique(forecasts$target_group)) > 1)
       paste0("_", gsub("[^a-z0-9]+", "_", tolower(groups))) else ""
     paste0("plot-", model_slug, group_slug, "_", get_reference_date_label(forecasts), ".png")
@@ -176,11 +203,13 @@ output$ensemble_plot_download <- downloadHandler(
 
 # Seasons that can be left out of training: every season in the data up to
 # the forecast date except the current one (R/data_utils.R).
+# With several datasets the seasons are named under the first dataset's
+# zone; each dataset leaves them out under its own (fcast_data_for()).
 removable_training_seasons <- reactive({
   req(rv$raw_data, input$forecast_date, input$data_to_drop, input$seasonality)
   available <- get_fcast_data(rv$raw_data, input$forecast_date, input$data_to_drop)
   req(nrow(available) > 0)
-  seasons <- list_data_seasons(available$date, input$seasonality)
+  seasons <- list_data_seasons(available$date, forecast_runs()[[1]]$zone)
   seasons[!seasons$current, , drop = FALSE]
 })
 
@@ -248,7 +277,15 @@ plot_training_series <- function(df, group) {
   }
   p
 }
-render_training_series("", reactive(input$excluded_seasons), fcast_data, data_type, selected_data_target_group)
+# The training series of the dataset shown in the data panel.
+shown_training_data <- reactive({
+  runs <- forecast_runs()
+  shown <- forecast_data_shown$dataset()
+  run <- if (is.null(shown)) runs[[1]] else runs[[match(shown, vapply(runs, `[[`, character(1), "name"))]]
+  fcast_data_for(run)
+})
+render_training_series("", reactive(input$excluded_seasons), shown_training_data, forecast_data_shown$data_type,
+                       selected_data_target_group)
 
 # Recent incomplete weeks ------------------------------------------------------
 # A best guess at how many of the latest weeks are still being reported
@@ -257,8 +294,9 @@ render_training_series("", reactive(input$excluded_seasons), fcast_data, data_ty
 weeks_excluded_now <- function() get_weeks_to_drop(input_or_default(input$data_to_drop, "0 weeks"))
 incomplete_weeks_estimate <- reactive({
   req(isTRUE(rv$valid_data), rv$raw_data, input$forecast_date)
-  available <- get_fcast_data(rv$raw_data, input$forecast_date, "0 weeks")
-  estimate_incomplete_weeks(available, data_type())
+  # Each dataset's target groups are their own series here.
+  available <- fold_dataset_into_group(get_fcast_data(rv$raw_data, input$forecast_date, "0 weeks"))
+  estimate_incomplete_weeks(available, as.character(unlist(forecast_data_types()))[1])
 })
 output$incomplete_week_hint_ui <- renderUI({
   est <- tryCatch(incomplete_weeks_estimate(), error = function(e) NULL)

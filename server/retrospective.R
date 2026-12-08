@@ -38,28 +38,17 @@ retrospective <- new_workflow_state(
   run_name = NULL,
   # A saved comparison waiting for "Open comparison" in the replace dialog
   # (open_saved_comparison() in server/comparison_jobs.R).
-  pending_load_dir = NULL,
-  # Zone to pre-select for each group's country selectize the NEXT time
-  # retrospective_group_seasonality_ui renders (consumed and cleared by that
-  # renderUI) -- set by process_retrospective_load() so a loaded grouped
-  # run's per-group seasonality is restored without racing the dynamic
-  # selectize inputs into existence (see that renderUI for why this has to
-  # be baked into their initial `selected=` rather than pushed via
-  # updateSelectizeInput() after the fact).
-  pending_group_seasonality = NULL,
-  # Same idea as pending_group_seasonality above, but for each group's Data
-  # Type radio buttons -- set by process_retrospective_load() so a loaded
-  # grouped run's per-group Data Type is restored the same way.
-  pending_group_data_type = NULL
+  pending_load_dir = NULL
 )
 
 disable("run_retrospective")
 disable("download_retrospective_zip")
 
-# Fixed name for the optional "run every model per group" column (see the
-# multi-country retrospective feature). A CSV without this column behaves
-# exactly as before.
-retrospective_group_col_name <- "retrospective_group"
+# The optional dataset column (R/data_utils.R): each dataset is compared on
+# its own, with its own country and data type (dataset_settings(), shared
+# with Real-time forecast in server/data_setup.R).
+retrospective_group_col_name <- DATASET_COL
+comparison_datasets <- dataset_settings("retrospective_", retrospective)
 
 # Retrospective's own Data Type setting -- independent of the live Data
 # tab's input$data_type, since retrospective has its own, separate file
@@ -72,27 +61,20 @@ retrospective_data_type <- reactive({
   input_or_default(input$retrospective_data_type, "count")
 })
 
-# --- Group-awareness helpers ------------------------------------------------
+# --- Dataset helpers ---------------------------------------------------------
 # These let almost all of the rendering code below stay untouched: when a
-# result isn't grouped, group_scoped() and friends are no-ops.
+# result has no datasets, group_scoped() and friends are no-ops.
 
-retrospective_upload_group_col <- reactive({
-  data <- retrospective$raw_data
-  if (is.null(data) || !(retrospective_group_col_name %in% names(data))) {
-    return(NULL)
-  }
-  if (dplyr::n_distinct(data[[retrospective_group_col_name]], na.rm = TRUE) == 0) {
-    return(NULL)
-  }
-  retrospective_group_col_name
-})
+# The uploaded data's datasets and their settings.
+retrospective_upload_group_col <- comparison_datasets$col
+retrospective_upload_group_values <- comparison_datasets$values
+current_retrospective_group_seasonality <- comparison_datasets$zones
+current_retrospective_group_data_type <- comparison_datasets$data_types
 
-retrospective_upload_group_values <- reactive({
-  group_col <- retrospective_upload_group_col()
-  req(group_col)
-  data <- retrospective$raw_data
-  sort(unique(as.character(data[[group_col]][!is.na(data[[group_col]])])))
-})
+# Changing a data type (one, or one per dataset) checks the data again, as on
+# Real-time forecast (recheck_data_type() in server/data_setup.R).
+recheck_data_type(retrospective, page_data_types(comparison_datasets, retrospective_data_type),
+                  group_col = comparison_datasets$col)
 
 # Group column actually present on the *completed run's* forecasts (kept
 # separate from the upload-time check above since a result can outlive
@@ -189,192 +171,6 @@ group_scoped_raw_data <- function(group_value = selected_retrospective_group()) 
     dplyr::select(-dplyr::all_of(group_col))
 }
 
-# Disambiguating suffix for a group's per-group DOM ids below. Sanitizing
-# group_value alone (the original approach) had no collision handling --
-# "A B", "A-B", "A_B" and "A.B" all sanitize to the identical string, so two
-# groups with differently-punctuated names would silently render their
-# local-seasonality input/badge on top of the same element id, with one
-# group's control invisibly reading or displaying another group's zone.
-# `groups` is always the full, deterministically-ordered vector of every
-# group value for the current upload (retrospective_upload_group_values()
-# sort()s its distinct values), so a group's 1-based position in it is a
-# stable, trivially-unique id suffix for the life of that upload -- no
-# sanitizing or suffix-collision bookkeeping required. Falls back to the
-# sanitized string only if `group_value` isn't found in `groups` at all
-# (stale/mismatched call), so this never errors even then.
-retrospective_group_dom_id_suffix <- function(group_value, groups) {
-  idx <- match(as.character(group_value), as.character(groups))
-  if (is.na(idx)) {
-    return(gsub("[^A-Za-z0-9]+", "_", as.character(group_value)))
-  }
-  as.character(idx)
-}
-
-retrospective_group_country_input_id <- function(group_value, groups) {
-  paste0("retrospective_group_country_", retrospective_group_dom_id_suffix(group_value, groups))
-}
-
-retrospective_group_zone_badge_output_id <- function(group_value, groups) {
-  paste0("retrospective_group_zone_badge_", retrospective_group_dom_id_suffix(group_value, groups))
-}
-
-retrospective_group_data_type_input_id <- function(group_value, groups) {
-  paste0("retrospective_group_data_type_", retrospective_group_dom_id_suffix(group_value, groups))
-}
-
-# Looks up the epi_zone for whatever's currently selected in a given group's
-# country selectize, falling back to "E" (the same default the single-country
-# selector effectively starts from via its "Paraguay" default) if nothing's
-# selected yet or the lookup somehow misses.
-retrospective_group_selected_zone <- function(group_value, groups) {
-  country <- input[[retrospective_group_country_input_id(group_value, groups)]]
-  if (is.null(country)) {
-    return("E")
-  }
-  zone <- epizone_data$epi_zone[epizone_data$COUNTRY == country]
-  if (length(zone) == 1 && !is.na(zone)) zone else "E"
-}
-
-# Falls back to "count" (the same default used everywhere else in the app)
-# if this group's Data Type control hasn't rendered/been touched yet.
-retrospective_group_selected_data_type <- function(group_value, groups) {
-  value <- input[[retrospective_group_data_type_input_id(group_value, groups)]]
-  if (is.null(value)) "count" else value
-}
-
-# Named list of group value -> chosen seasonality zone, derived from the
-# per-group country dropdowns rendered by retrospective_group_seasonality_ui
-# (same country -> zone lookup the single-location selector uses).
-current_retrospective_group_seasonality <- reactive({
-  group_col <- retrospective_upload_group_col()
-  if (is.null(group_col)) {
-    return(NULL)
-  }
-  groups <- retrospective_upload_group_values()
-  values <- purrr::map_chr(groups, retrospective_group_selected_zone, groups = groups)
-  stats::setNames(as.list(values), groups)
-})
-
-# Named list of group value -> chosen Data Type ("count"/"proportion"),
-# derived from the per-group radio buttons rendered by
-# retrospective_group_seasonality_ui below -- same shape/purpose as
-# current_retrospective_group_seasonality() above, one setting earlier.
-current_retrospective_group_data_type <- reactive({
-  group_col <- retrospective_upload_group_col()
-  if (is.null(group_col)) {
-    return(NULL)
-  }
-  groups <- retrospective_upload_group_values()
-  values <- purrr::map_chr(groups, retrospective_group_selected_data_type, groups = groups)
-  stats::setNames(as.list(values), groups)
-})
-
-output$retrospective_group_seasonality_ui <- renderUI({
-  group_col <- retrospective_upload_group_col()
-  if (is.null(group_col)) {
-    return(NULL)
-  }
-  groups <- retrospective_upload_group_values()
-  req(length(groups) > 0)
-
-  # Captured (and immediately cleared) here rather than read fresh per group
-  # below: this whole tagList is built in one synchronous pass, so there's
-  # no risk of process_retrospective_load() re-setting it mid-render, and
-  # clearing it now means a later, unrelated data upload for a differently-
-  # named set of groups can't accidentally reuse a stale zone that happens
-  # to share a group name.
-  pending_zones <- retrospective$pending_group_seasonality
-  retrospective$pending_group_seasonality <- NULL
-  pending_data_types <- retrospective$pending_group_data_type
-  retrospective$pending_group_data_type <- NULL
-
-  tagList(
-    tags$p(
-      class = "plot-helper-text",
-      tagList(
-        paste0(
-          "Each value of '", group_col, "' is forecast independently, with its ",
-          "own Local Seasonality and Data Type. Set its local seasonality by ",
-          "searching for its country below:"
-        ),
-        modal_info_link("modal_seasonality")
-      )
-    ),
-    lapply(groups, function(group_value) {
-      country_input_id <- retrospective_group_country_input_id(group_value, groups)
-      badge_output_id <- retrospective_group_zone_badge_output_id(group_value, groups)
-      data_type_input_id <- retrospective_group_data_type_input_id(group_value, groups)
-
-      # Registered here (rather than as a static output$... assignment)
-      # because there's one badge per uploaded group value, and the set of
-      # group values isn't known until data is uploaded.
-      output[[badge_output_id]] <- renderUI({
-        zone_badge(retrospective_group_selected_zone(group_value, groups))
-      })
-
-      # A loaded run's persisted zone (see load_retrospective_run()) can't
-      # generally be traced back to the one specific country that was
-      # originally selected -- several countries can share a zone -- so this
-      # picks any country whose zone matches, which is all that matters for
-      # forecasting/incremental-run purposes (only the resolved zone is ever
-      # used downstream, never the country name itself).
-      initial_country <- if (!is.null(pending_zones) && group_value %in% names(pending_zones)) {
-        zone_for_group <- pending_zones[[group_value]]
-        matching_country <- epizone_data$COUNTRY[epizone_data$epi_zone == zone_for_group]
-        if (length(matching_country) > 0) matching_country[[1]] else "Paraguay"
-      } else {
-        "Paraguay"
-      }
-
-      initial_data_type <- if (!is.null(pending_data_types) && group_value %in% names(pending_data_types)) {
-        pending_data_types[[group_value]]
-      } else {
-        "count"
-      }
-
-      tagList(
-        selectizeInput(
-          country_input_id,
-          label = paste0("Country — ", group_value),
-          choices = epizone_choices,
-          selected = initial_country,
-          width = "100%",
-          options = list(
-            placeholder = "Type to search countries...",
-            maxOptions = length(epizone_choices)
-          )
-        ),
-        uiOutput(badge_output_id),
-        radioButtons(
-          data_type_input_id,
-          label = tagList(
-            paste0("Data Type — ", group_value),
-            modal_info_link("modal_data_type")
-          ),
-          choices = c("Counts" = "count", "Proportion (0-1)" = "proportion"),
-          selected = initial_data_type
-        )
-      )
-    })
-  )
-})
-
-observeEvent(retrospective_upload_group_col(), {
-  if (is.null(retrospective_upload_group_col())) {
-    shinyjs::show(id = "retrospective_single_seasonality_block")
-    shinyjs::show(id = "retrospective_single_data_type_block")
-  } else {
-    shinyjs::hide(id = "retrospective_single_seasonality_block")
-    shinyjs::hide(id = "retrospective_single_data_type_block")
-  }
-}, ignoreNULL = FALSE)
-
-# Changing a data type (one, or one per dataset) checks the data again, as on
-# Real-time forecast (recheck_data_type() in server/data_setup.R).
-recheck_data_type(retrospective,
-  reactive(if (is.null(retrospective_upload_group_col())) retrospective_data_type() else current_retrospective_group_data_type()),
-  group_col = retrospective_upload_group_col)
-
 # A quick per-group health read (all succeeded / some failures / the whole
 # group's run failed) so trouble spots are visible right in the selector,
 # without having to switch to every group and check its own summary.
@@ -413,7 +209,7 @@ output$retrospective_group_select_ui <- renderUI({
 
   selectInput(
     "retrospective_selected_group",
-    label = paste0("Group (", group_col, ")"),
+    label = "Dataset",
     choices = stats::setNames(groups, choice_labels),
     selected = selected_retrospective_group(),
     width = "100%"
@@ -508,7 +304,7 @@ process_retrospective_upload <- function(upload_info, country = NULL, warn_count
   if (!adopt_weekly_upload(retrospective, check, upload_info, extra_errors = extra)) return(invisible(NULL))
   if (check$has_groups) {
     # Each dataset's type, seeded into its control when the controls appear.
-    retrospective$pending_group_data_type <- check$group_data_type
+    retrospective$pending_dataset_types <- check$group_data_type
   } else if (!identical(check$data_type, isolate(retrospective_data_type()))) {
     updateRadioButtons(session, "retrospective_data_type", selected = check$data_type)
   }
@@ -664,13 +460,14 @@ process_retrospective_load <- function(source_dir) {
     updateTextInput(session, "retrospective_run_name", value = retrospective$run_name)
 
     if (!is.null(loaded$group_col)) {
-      # retrospective_group_seasonality_ui (re)renders once retrospective_
-      # upload_group_col() picks up the group column set above, and consumes
-      # this to seed each group's initial country selection -- see that
-      # renderUI for why it's done this way rather than via
-      # updateSelectizeInput() on inputs that don't exist yet.
-      retrospective$pending_group_seasonality <- loaded$group_seasonality
-      retrospective$pending_group_data_type <- loaded$group_data_type
+      # Put into each dataset's controls when they are drawn for the data set
+      # above (dataset_settings() in server/data_setup.R). A comparison saves
+      # each dataset's zone, so the country is one in that zone (the one the
+      # dataset is named after, when it is).
+      zones <- loaded$group_seasonality %||% list()
+      retrospective$pending_dataset_countries <- stats::setNames(
+        lapply(names(zones), function(v) country_for_zone(zones[[v]], v)), names(zones))
+      retrospective$pending_dataset_types <- loaded$group_data_type
     } else {
       zone <- loaded$seasonality %||% "E"
       updateRadioButtons(session, "retrospective_seasonality", selected = zone)
@@ -723,13 +520,14 @@ observeEvent(input$confirm_retrospective_load_run, {
   process_retrospective_load(chosen)
 }, ignoreInit = TRUE)
 
-# Download the example multi-country retrospective_group template
+# Download the data template (one dataset, or several in one file)
 output$download_retrospective_template <- downloadHandler(
   filename = function() {
-    paste0("microhub-template-retrospective-groups_", Sys.Date(), ".csv")
+    paste0(if (identical(input$retrospective_template_choice, "groups")) "microhub-template-datasets_" else "microhub-template_",
+           Sys.Date(), ".csv")
   },
   content = function(file) {
-    file.copy(file.path("data", if (identical(input$retrospective_template_choice, "groups")) "microhub-template-retrospective-groups.csv" else "microhub-template.csv"), file)
+    file.copy(file.path("data", if (identical(input$retrospective_template_choice, "groups")) "microhub-template-datasets.csv" else "microhub-template.csv"), file)
   }
 )
 
@@ -780,14 +578,7 @@ output$retrospective_run_size_ui <- renderUI({
   req(retrospective$raw_data)
   n_dates <- length(selected_retrospective_reference_dates())
   n_configs <- nrow(comparison_run_configs())
-  # retrospective_upload_group_values() req()s on there being a group column,
-  # which would otherwise silently abort this whole renderUI for the common
-  # (non-grouped) upload -- guard it the same way every other call site does.
-  n_groups <- if (is.null(retrospective_upload_group_col())) {
-    1L
-  } else {
-    length(retrospective_upload_group_values())
-  }
+  n_groups <- max(1L, length(retrospective_upload_group_values()))
   # Comparing again after a complete comparison fits only new configurations
   # (server/comparison_jobs.R).
   result <- retrospective$result
@@ -815,7 +606,7 @@ output$retrospective_run_size_ui <- renderUI({
   }
 
   group_span <- if (n_groups > 1) {
-    paste0(" x ", n_groups, " group(s)")
+    paste0(" x ", n_groups, " dataset(s)")
   } else {
     ""
   }
@@ -893,6 +684,13 @@ retrospective_run_blockers <- reactive({
   if (!is_valid_weeks_ahead(input$retrospective_horizon)) {
     blockers <- c(blockers, "weeks ahead must be a whole number from 1 to 6")
   }
+
+  # One neighbor graph serves every dataset; it must link some target groups
+  # of each for a spatial configuration (R/validate_neighbor_graph.R).
+  spatial <- vapply(comparison_run_configs()$params, function(p) identical(p$interaction, "besagproper"), logical(1))
+  uncovered <- if (any(spatial)) datasets_without_neighbor_graph(retrospective$neighbor_graph, retrospective$raw_data) else character()
+  if (length(uncovered) > 0) blockers <- c(blockers, paste0("the neighbor graph links no target groups in dataset(s) ",
+    paste(uncovered, collapse = ", "), " -- upload one that does, or untick the spatial INFLAenza configuration"))
 
   n_configs <- nrow(comparison_run_configs())
   if (n_configs == 0) {

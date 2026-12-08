@@ -14,3 +14,5 @@ or more models if included:
 
 1. `population` - the population per target group, such as the total population, or the estimated population covered by the surveillance network. **INFLAenza** will use this column as a regression offset term. It is allowed to vary by date as well, for example, if the population changes 
 each year. Providing this column may improve forecasts under certain technical conditions.
+
+2. `dataset` - for several datasets in one file, such as one per country. Each dataset is forecast on its own, with its own country (seasonal pattern) and data type, chosen under 2. Settings; its target groups are fit together as usual, and models can share information between them. Every dataset must cover the same weeks. Results show one dataset at a time, exports have a `dataset` column, and forecast hub files go in one folder per dataset. Download the "Several datasets in one file" template to see the layout. (Files from MicroHub 2.1 that name this column `retrospective_group` still work.)

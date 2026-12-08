@@ -49,6 +49,19 @@ build_ensemble <- function(forecasts,
     return(NULL)
   }
 
+  # Forecasts of several datasets (a `dataset` column, R/data_utils.R): each
+  # dataset is combined on its own, with its own data type when `data_type`
+  # is a named list. A dataset with fewer than two members is left out.
+  if (DATASET_COL %in% names(forecasts)) {
+    parts <- lapply(dataset_values(forecasts), function(d) {
+      type <- if (is.list(data_type)) data_type[[d]] %||% "count" else data_type
+      out <- build_ensemble(dataset_slice(forecasts, d), members, method, model_label, n_samples, type)
+      if (!is.null(out)) dplyr::mutate(out, !!DATASET_COL := d, .before = 1)
+    })
+    parts <- Filter(Negate(is.null), parts)
+    return(if (length(parts) > 0) dplyr::bind_rows(parts) else NULL)
+  }
+
   member_forecasts <- forecasts |>
     dplyr::filter(.data$model %in% members)
 

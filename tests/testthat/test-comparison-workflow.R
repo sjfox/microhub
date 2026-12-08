@@ -68,13 +68,13 @@ upload_folder <- function(dir, top = "chosen") {
 
 test_that("a saved comparison opens from its unzipped folder, subfolders included", {
   data <- tibble(date = rep(as.Date("2026-01-03") + 7 * 0:8, 2), target_group = "Overall", value = rep(10:18, 2),
-                 retrospective_group = rep(c("Flu", "RSV"), each = 9))
+                 dataset = rep(c("Flu", "RSV"), each = 9))
   runner <- list(baseline_regular = list(label = "Regular Baseline", run = function(train_data, horizon, quantiles_needed, seasonality, params) {
     tibble(horizon = 1L, target_group = "Overall", output_type = "quantile", output_type_id = "0.5", value = 15)
   }))
   result <- run_retrospective_forecasts(data, reference_dates = data$date[5:6], models = "baseline_regular",
     horizon = 1L, seasonality = "E", quantiles_needed = .5, output_dir = tempfile("comparison-"),
-    runners = runner, auto_ensemble = FALSE, group_col = "retrospective_group")
+    runners = runner, auto_ensemble = FALSE, group_col = "dataset")
   expect_true(any(grepl("/", list.files(result$output_dir, recursive = TRUE))))
   up <- upload_folder(result$output_dir)
   opened <- open_comparison_folder(up$files, up$paths)
@@ -82,7 +82,7 @@ test_that("a saved comparison opens from its unzipped folder, subfolders include
                   list.files(result$output_dir, recursive = TRUE, pattern = "\\.csv$"))
   expect_true(file.exists(paste0(opened, ".zip")))
   loaded <- load_retrospective_run(opened)
-  expect_setequal(unique(loaded$result$forecasts$retrospective_group), c("Flu", "RSV"))
+  expect_setequal(unique(loaded$result$forecasts$dataset), c("Flu", "RSV"))
   # Choosing the folder above the comparison works too.
   above <- open_comparison_folder(up$files, file.path("Downloads", up$paths))
   expect_true(file.exists(file.path(above, "retrospective_run_configs.csv")))

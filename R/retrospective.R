@@ -782,6 +782,8 @@ load_retrospective_run <- function(source_dir) {
   seasonality <- run_settings$seasonality %||% NA_character_
   group_col <- run_settings$group_col %||% NA_character_
   if (is.na(group_col)) group_col <- NULL
+  # MicroHub 2.1 named the dataset column retrospective_group.
+  if (identical(group_col, LEGACY_DATASET_COL)) group_col <- DATASET_COL
   if (is.na(seasonality)) seasonality <- NULL
   data_type <- run_settings$data_type %||% "count"
   run_name <- run_settings$run_name %||% ""
@@ -2695,11 +2697,18 @@ run_retrospective_forecasts_single <- function(data,
   )
 }
 
+# Why a spatial fit cannot run for some datasets (datasets_without_neighbor_graph()).
+spatial_datasets_message <- function(uncovered) {
+  paste0("The neighbor graph links none of the target groups in dataset(s) ", paste(uncovered, collapse = ", "),
+         ", so the spatial INFLAenza structure cannot be fit for them. Upload a neighbor graph that uses their ",
+         "target group names, or untick the spatial configuration.")
+}
+
 #' Run retrospective forecasts, splitting by an optional grouping column.
 #'
-#' When `data` contains a `retrospective_group` column (added by the upload
-#' validation as an optional extra column, e.g. "country"), each distinct
-#' group value is forecast completely independently: `data` is filtered down
+#' When `data` contains a `dataset` column (DATASET_COL, R/data_utils.R;
+#' e.g. one dataset per country), each dataset is forecast completely
+#' independently: `data` is filtered down
 #' to that group's rows (with the grouping column dropped) and run through
 #' [run_retrospective_forecasts_single()] exactly as a single-country upload
 #' would be. This keeps every model, the ensemble step, and scoring fully
@@ -2708,11 +2717,11 @@ run_retrospective_forecasts_single <- function(data,
 #' `target_group`, and would otherwise silently mix unrelated series that
 #' happen to share a target_group name and dates.
 #'
-#' When `data` has no `retrospective_group` column, this is a thin pass
-#' through to [run_retrospective_forecasts_single()] with no behavior change.
+#' When `data` has no dataset column, this is a thin pass through to
+#' [run_retrospective_forecasts_single()].
 #'
-#' @param group_col Name of the optional grouping column. Defaults to
-#'   `"retrospective_group"`.
+#' @param group_col Name of the optional dataset column. Defaults to
+#'   DATASET_COL (`"dataset"`).
 #' @param group_seasonality Optional named list/character vector mapping
 #'   group value -> seasonality zone (e.g. `c(Argentina = "C", Brazil =
 #'   "B")`). A group missing from this map falls back to the top-level
@@ -2733,7 +2742,7 @@ run_retrospective_forecasts <- function(data,
                                         reference_model = NULL,
                                         runners = NULL,
                                         progress_callback = NULL,
-                                        group_col = "retrospective_group",
+                                        group_col = DATASET_COL,
                                         group_seasonality = NULL,
                                         group_data_type = NULL,
                                         neighbor_graph = NULL,
@@ -2755,26 +2764,18 @@ run_retrospective_forecasts <- function(data,
     group_col %in% names(data) &&
     dplyr::n_distinct(data[[group_col]], na.rm = TRUE) > 0
 
-  # A single uploaded neighbor graph cannot describe several retrospective
-  # groups at once -- each one has its own target groups, so the graph would
-  # cover at most one of them and every other group would silently fall back.
-  # Refuse up front rather than produce a run whose rows are labelled
-  # "besagproper" but were mostly fit as "exchangeable".
+  # One neighbor graph serves every dataset (the same age groups in each
+  # country, say). Refuse up front when it links none of some dataset's
+  # target groups, rather than produce rows labelled "besagproper" that were
+  # fit as "exchangeable" for that dataset.
   if (has_groups && !is.null(run_configs) && nrow(run_configs) > 0) {
     wants_spatial <- vapply(
       run_configs$params,
       function(p) identical(p$interaction, "besagproper"),
       logical(1)
     )
-    if (any(wants_spatial)) {
-      stop(
-        "The spatial (neighbor graph) structure is not supported for ",
-        "retrospective runs that use a retrospective_group column, because one ",
-        "neighbor graph cannot describe several groups' target groups at once. ",
-        "Remove the spatial configuration(s), or run each group separately.",
-        call. = FALSE
-      )
-    }
+    uncovered <- if (any(wants_spatial)) datasets_without_neighbor_graph(neighbor_graph, data) else character()
+    if (length(uncovered) > 0) stop(spatial_datasets_message(uncovered), call. = FALSE)
   }
 
   # Persisted once, up front, for opening the saved comparison later -- see
@@ -3415,7 +3416,7 @@ add_retrospective_run_configs <- function(existing_result,
                                           quantiles_needed,
                                           run_configs,
                                           runners = NULL,
-                                          group_col = "retrospective_group",
+                                          group_col = DATASET_COL,
                                           group_seasonality = NULL,
                                           group_data_type = NULL,
                                           progress_callback = NULL,

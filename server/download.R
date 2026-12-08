@@ -87,26 +87,38 @@ to_hub_submission <- function(df, target, location_map = NULL) {
     dplyr::arrange(model, location, horizon, as.numeric(output_type_id))
 }
 
+# With several datasets (a `dataset` column), each dataset's files go in a
+# folder of their own, since a hub file's locations are one dataset's target
+# groups.
 write_hub_submission_zip <- function(df, output_zip, team, target, location_map = NULL) {
   team <- hub_safe_name(if (is.null(team) || !nzchar(trimws(team))) "MicroHub" else team)
-  hub <- to_hub_submission(df, target, location_map)
-  if (nrow(hub) == 0) stop("There are no forecasts for this week or later to submit.", call. = FALSE)
+  datasets <- dataset_values(df)
+  parts <- if (length(datasets) == 0) list(list(folder = NULL, df = df)) else {
+    folders <- make.unique(hub_safe_name(datasets), sep = "_")
+    lapply(seq_along(datasets), function(i) list(folder = folders[[i]], df = dataset_slice(df, datasets[[i]])))
+  }
+  hubs <- lapply(parts, function(p) to_hub_submission(p$df, target, location_map))
+  if (sum(vapply(hubs, nrow, integer(1))) == 0) stop("There are no forecasts for this week or later to submit.", call. = FALSE)
   temp_dir <- tempfile("microhub-hub-submission_")
   dir.create(temp_dir)
   on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
   files <- character()
-  models <- unique(hub$model)
-  # Configuration names that differ only in punctuation ("STArima (K: 5)",
-  # "STArima K-5") must not share a folder and overwrite each other.
-  safe_models <- stats::setNames(make.unique(hub_safe_name(models), sep = "_"), models)
-  for (m in models) {
-    model_df <- hub[hub$model == m, , drop = FALSE]
-    ref <- max(model_df$reference_date)
-    model_dir <- paste0(team, "-", safe_models[[m]])
-    dir.create(file.path(temp_dir, model_dir), showWarnings = FALSE)
-    f <- file.path(model_dir, paste0(ref, "-", model_dir, ".csv"))
-    readr::write_csv(dplyr::select(model_df, -model), file.path(temp_dir, f))
-    files <- c(files, f)
+  for (i in seq_along(parts)) {
+    hub <- hubs[[i]]
+    models <- unique(hub$model)
+    # Configuration names that differ only in punctuation ("STArima (K: 5)",
+    # "STArima K-5") must not share a folder and overwrite each other.
+    safe_models <- stats::setNames(make.unique(hub_safe_name(models), sep = "_"), models)
+    for (m in models) {
+      model_df <- hub[hub$model == m, , drop = FALSE]
+      ref <- max(model_df$reference_date)
+      model_dir <- paste0(team, "-", safe_models[[m]])
+      rel_dir <- if (is.null(parts[[i]]$folder)) model_dir else file.path(parts[[i]]$folder, model_dir)
+      dir.create(file.path(temp_dir, rel_dir), recursive = TRUE, showWarnings = FALSE)
+      f <- file.path(rel_dir, paste0(ref, "-", model_dir, ".csv"))
+      readr::write_csv(dplyr::select(model_df, -model), file.path(temp_dir, f))
+      files <- c(files, f)
+    }
   }
   zip::zip(zipfile = output_zip, files = files, root = temp_dir, mode = "mirror")
   invisible(output_zip)
@@ -212,15 +224,21 @@ available_model_plot_results <- reactive({
   keep(plot_results, ~ has_forecast_rows(.x$forecast_df))
 })
 
-# One page per model, with at most MAX_GROUPS_PER_PLOT target groups on a
-# page: a model with more groups continues over several pages.
+# One page per model (and dataset), with at most MAX_GROUPS_PER_PLOT target
+# groups on a page: a model with more groups continues over several pages.
 build_download_plot_specs <- function(plot_results) {
   unlist(lapply(plot_results, function(plot_result) {
-    pages <- chunk_target_groups(sort(unique(as.character(plot_result$forecast_df$target_group))))
-    lapply(seq_along(pages), function(i) {
-      caption <- if (length(pages) > 1) paste0(plot_result$caption, " Page ", i, " of ", length(pages), ".") else plot_result$caption
-      list(name = plot_result$name, plot = build_model_plot(plot_result$forecast_df, caption, groups = pages[[i]]))
-    })
+    datasets <- dataset_values(plot_result$forecast_df)
+    if (length(datasets) == 0) datasets <- list(NULL)
+    unlist(lapply(datasets, function(dataset) {
+      groups <- unique(as.character(dataset_slice(plot_result$forecast_df, dataset)$target_group))
+      pages <- chunk_target_groups(sort(groups))
+      lapply(seq_along(pages), function(i) {
+        caption <- if (length(pages) > 1) paste0(plot_result$caption, " Page ", i, " of ", length(pages), ".") else plot_result$caption
+        list(name = plot_result$name,
+             plot = build_model_plot(plot_result$forecast_df, caption, groups = pages[[i]], dataset = dataset))
+      })
+    }), recursive = FALSE)
   }), recursive = FALSE)
 }
 
@@ -357,14 +375,16 @@ output$download_report_pdf <- downloadHandler(
     req(forecasts_current(), has_forecast_rows(rv$ensemble), rv$raw_data)
     lang <- input$report_language %||% "en"
     tryCatch({
-      country <- input$country_select
-      report <- build_forecast_report(
-        country         = country,
-        raw_data        = rv$raw_data,
-        ensemble        = rv$ensemble,
+      # One report per dataset (its own country, zone and data type), in one
+      # PDF; datasets without a combined forecast are left out.
+      runs <- Filter(function(run) has_forecast_rows(dataset_slice(rv$ensemble, run$name)), forecast_runs())
+      reports <- lapply(runs, function(run) build_forecast_report(
+        country         = if (is.null(run$name)) run$country else paste0(run$name, " (", run$country, ")"),
+        raw_data        = run$data,
+        ensemble        = dataset_slice(rv$ensemble, run$name),
         forecast_date   = input$forecast_date,
         data_to_drop    = input$data_to_drop,
-        seasonality     = input$seasonality,
+        seasonality     = run$zone,
         # The models/method that actually produced rv$ensemble, snapshotted at
         # "Run Ensemble" time -- NOT input$ensemble_models/input$ensemble_method,
         # which reflect whatever is currently selected in the UI and may have
@@ -374,9 +394,9 @@ output$download_report_pdf <- downloadHandler(
         output_models   = setdiff(available_download_models(), "Ensemble"),
         quantiles       = rv$quantiles_needed,
         language        = lang,
-        data_type       = data_type()
-      )
-      write_forecast_report_pdf(report, filename)
+        data_type       = run$data_type
+      ))
+      write_forecast_report_pdf(reports, filename)
     }, error = function(e) {
       # Never let a report error escape the handler: an unhandled error here can tear
       # down the Shiny session (grey "disconnected" overlay that dims the whole app

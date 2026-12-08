@@ -413,5 +413,68 @@ testServer(server, {
   expect_equal(sort(unique(as.Date(skip$successes$reference_date))), ref[2:3])
   expect_equal(nrow(skip$failures), 0)
 
+  # Several datasets in one file (a dataset column): each is forecast on its
+  # own, with its own country and data type, on both pages.
+  reset_forecast_state(rv, session)
+  process_uploaded_data(list(name = "datasets.csv", datapath = file.path(getwd(), "data/microhub-template-datasets.csv")))
+  session$flushReact()
+  expect_true(rv$valid_data)
+  datasets <- c("CountryA", "CountryB", "CountryC", "CountryD")
+  expect_identical(forecast_datasets$values(), datasets)
+  expect_match(output$dataset_settings_ui$html, "dataset_country_4", fixed = TRUE)
+  session$setInputs(dataset_country_1 = "Chile", dataset_country_2 = "United States of America",
+                    dataset_data_type_1 = "count", dataset_data_type_2 = "count")
+  expect_identical(forecast_datasets$zones()$CountryA, zone_of_country("Chile"))
+  expect_false(identical(forecast_datasets$zones()$CountryA, forecast_datasets$zones()$CountryB))
+  session$setInputs(forecast_date = max(rv$raw_data$date) + 4L, forecast_horizon = 2, excluded_seasons = character(0))
+  expect_identical(dataset_values(fcast_data()), datasets)
+  model_configs(variants)
+  run_default_model_suite()
+  expect_true(all(rv$run_all_results$status == "Complete"))
+  res <- combined_results()
+  expect_identical(dataset_values(res), datasets)
+  ens <- res[res$model == "Ensemble", ]
+  expect_identical(dataset_values(ens), datasets)
+  expect_equal(nrow(ens), nrow(res[res$model == "STArima", ]))
+  # Each dataset is fit on its own rows only: the Regular Baseline starts from
+  # each dataset's own latest value (the datasets differ in scale).
+  baseline_rows <- rv$model_results[[variants$id[variants$model_id == "baseline_regular"]]]
+  for (d in datasets) {
+    last_obs <- dataset_slice(fcast_data(), d) |> dplyr::filter(target_group == "Overall") |>
+      dplyr::slice_max(date, n = 1) |> dplyr::pull(value)
+    first_median <- dataset_slice(baseline_rows, d) |>
+      dplyr::filter(target_group == "Overall", output_type_id == "0.5", horizon >= 0) |>
+      dplyr::slice_min(horizon, n = 1) |> dplyr::pull(value)
+    expect_gt(first_median / last_obs, 0.7)
+    expect_lt(first_median / last_obs, 1.4)
+  }
+  # Results show one dataset at a time.
+  session$setInputs(forecast_result_model = "Ensemble", forecast_result_dataset = "CountryB")
+  expect_identical(forecast_result_dataset(), "CountryB")
+  expect_s3_class(forecast_result_plot_obj(), "ggplot")
+  # Hub files: a folder per dataset.
+  hub_zip <- tempfile(fileext = ".zip")
+  write_hub_submission_zip(res, hub_zip, "Team", "wk inc")
+  expect_setequal(unique(sub("/.*$", "", zip::zip_list(hub_zip)$filename)), datasets)
+  # An outside model needs the dataset column, and keeps it.
+  outside <- dplyr::filter(res, model == "STArima") |> dplyr::mutate(model = "Partner")
+  outside_csv <- tempfile(fileext = ".csv")
+  readr::write_csv(outside, outside_csv)
+  checked <- validate_outside_model(outside_csv, dplyr::filter(res, model != "Ensemble"), forecast_data_types())
+  expect_length(checked$errors, 0)
+  expect_identical(dataset_values(checked$data), datasets)
+  readr::write_csv(dplyr::select(outside, -dataset), outside_csv)
+  expect_match(validate_outside_model(outside_csv, res, "count")$errors$cols, "dataset")
+  # One report per dataset, in one PDF, without falling back to the error page.
+  reports <- lapply(forecast_runs(), function(run) build_forecast_report(run$country, run$data,
+    dataset_slice(rv$ensemble, run$name), input$forecast_date, "0 weeks", run$zone))
+  report_pdf <- tempfile(fileext = ".pdf")
+  write_forecast_report_pdf(reports, report_pdf)
+  expect_gt(file.size(report_pdf), 0)
+  # Test model performance takes the data with each dataset's settings.
+  use_weekly_comparison_data()
+  session$flushReact()
+  expect_identical(comparison_datasets$values(), datasets)
+  expect_match(output$retrospective_dataset_settings_ui$html, "<option value=\"Chile\" selected>Chile</option>", fixed = TRUE)
 })
 cat("WORKFLOW SMOKE PASSED\n")

@@ -27,9 +27,20 @@ model_progress <- function(amount, detail, show_progress) {
   }
 }
 
-# `groups`: draw only these target groups (default: all of them).
-build_model_plot <- function(forecast_df, caption, groups = NULL) {
+# `groups`: draw only these target groups (default: all of them). With
+# datasets, one dataset is drawn (`dataset`, default the first), under its own
+# seasonal zone.
+build_model_plot <- function(forecast_df, caption, groups = NULL, dataset = NULL) {
   data_df <- plot_data()
+  zone <- input$seasonality
+  datasets <- dataset_values(forecast_df)
+  if (length(datasets) > 0) {
+    dataset <- if (!is.null(dataset) && dataset %in% datasets) dataset else datasets[[1]]
+    forecast_df <- dataset_slice(forecast_df, dataset)
+    data_df <- dataset_slice(data_df, dataset)
+    zone <- forecast_datasets$zones()[[dataset]] %||% zone
+    caption <- paste0(sub("\\.?$", ".", caption), " Dataset: ", dataset, ".")
+  }
   if (!is.null(groups)) {
     forecast_df <- forecast_df[as.character(forecast_df$target_group) %in% groups, , drop = FALSE]
     data_df <- data_df[as.character(data_df$target_group) %in% groups, , drop = FALSE]
@@ -37,7 +48,7 @@ build_model_plot <- function(forecast_df, caption, groups = NULL) {
   grid <- plot_forecasts(
     forecast_df = forecast_df,
     data_df = data_df,
-    seasonality = input$seasonality
+    seasonality = zone
   )
 
   ggdraw(add_sub(
@@ -184,44 +195,61 @@ notify_inla_fallbacks <- function(results, params, label) {
 }
 
 # Fits one configuration (a one-row tibble from model_configs()) on the
-# weekly-forecast data and stores it under its id.
+# weekly-forecast data and stores it under its id. With datasets, it is fit
+# on each dataset separately (its own zone and data type, and only its own
+# rows), and the forecasts are stored together with a dataset column. A
+# dataset that fails fails the configuration, naming the dataset.
 run_model_config <- function(config, show_progress = TRUE) {
   req(rv$raw_data)
   stopifnot(nrow(config) == 1)
   params <- config$params[[1]]
+  runs <- forecast_runs()
+  if (identical(params$interaction, "besagproper")) {
+    uncovered <- datasets_without_neighbor_graph(rv$neighbor_graph, rv$raw_data)
+    if (length(uncovered) > 0) stop(spatial_datasets_message(uncovered), call. = FALSE)
+  }
   prepare_forecast_run(config$id)
   with_optional_model_progress(config$label, show_progress, {
     model_progress(0.2, "Fitting model...", show_progress)
-    train <- fcast_data()
-    progress_callback <- if (isTRUE(show_progress) && identical(config$model_id, "newgbqr")) {
-      function(completed, total, detail) {
-        if (total > 0) setProgress(value = 0.2 + 0.6 * completed / total, detail = detail)
+    formatted <- dplyr::bind_rows(lapply(seq_along(runs), function(i) {
+      run <- runs[[i]]
+      train <- fcast_data_for(run)
+      progress_callback <- if (isTRUE(show_progress) && identical(config$model_id, "newgbqr")) {
+        function(completed, total, detail) {
+          if (total > 0) setProgress(value = 0.2 + 0.6 * ((i - 1) + completed / total) / length(runs), detail = detail)
+        }
       }
-    }
-    results <- fit_model_config(
-      config$model_id, params,
-      train_data = train,
-      horizon = fcast_horizon(),
-      quantiles_needed = rv$quantiles_needed,
-      seasonality = input$seasonality,
-      data_type = data_type(),
-      neighbor_graph = rv$neighbor_graph,
-      season_groups = rv$season_groups,
-      origin_date = get_reference_date(data_df = train, forecast_date = input$forecast_date),
-      progress_callback = progress_callback
-    )
-    if (identical(config$model_id, "inla")) notify_inla_fallbacks(results, params, config$label)
-
-    formatted <- format_forecasts(
-      forecast_df = results,
-      model_name = config$label,
-      data_df = train,
-      data_to_drop = input$data_to_drop,
-      forecast_date = input$forecast_date,
-      forecast_output = input$forecast_output,
-      data_type = data_type(),
-      growth_cap = !model_is_baseline(config$model_id) && isTRUE(input$limit_growth)
-    )
+      label <- if (is.null(run$name)) config$label else paste0(config$label, " (", run$name, ")")
+      one <- tryCatch({
+        results <- fit_model_config(
+          config$model_id, params,
+          train_data = train,
+          horizon = fcast_horizon(),
+          quantiles_needed = rv$quantiles_needed,
+          seasonality = run$zone,
+          data_type = run$data_type,
+          neighbor_graph = rv$neighbor_graph,
+          season_groups = rv$season_groups,
+          origin_date = get_reference_date(data_df = train, forecast_date = input$forecast_date),
+          progress_callback = progress_callback
+        )
+        if (identical(config$model_id, "inla")) notify_inla_fallbacks(results, params, label)
+        format_forecasts(
+          forecast_df = results,
+          model_name = config$label,
+          data_df = train,
+          data_to_drop = input$data_to_drop,
+          forecast_date = input$forecast_date,
+          forecast_output = input$forecast_output,
+          data_type = run$data_type,
+          growth_cap = !model_is_baseline(config$model_id) && isTRUE(input$limit_growth)
+        )
+      }, error = function(e) {
+        if (is.null(run$name) || inherits(e, "shiny.silent.error")) stop(e)
+        stop(paste0("Dataset ", run$name, ": ", conditionMessage(e)), call. = FALSE)
+      })
+      if (is.null(run$name)) one else dplyr::mutate(one, !!DATASET_COL := run$name, .before = 1)
+    }))
     # The settings that produced this forecast, for Export > Model settings
     # used (.json), even if the configuration is edited afterwards.
     attr(formatted, "microhub_config") <- config

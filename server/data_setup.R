@@ -60,9 +60,16 @@ data_upload_status_ui <- function(state, example_name = NULL, example_ui = NULL)
 # do not fit cannot be run until the type or the data change. `types`: the
 # chosen type, or a named list with one per dataset.
 recheck_data_type <- function(state, types, group_col = function() NULL) {
-  observeEvent(types(), {
+  # Only a changed type checks again: `types` also recomputes when new data
+  # arrive, and checking then would clear the problems of a file that failed.
+  chosen <- reactiveVal(NULL)
+  observe({
+    t <- types()
+    if (!identical(t, isolate(chosen()))) chosen(t)
+  })
+  observeEvent(chosen(), {
     req(state$raw_data)
-    errors <- data_type_errors(state$raw_data, types(), group_col())
+    errors <- data_type_errors(state$raw_data, chosen(), group_col())
     state$valid_data <- length(errors) == 0
     state$upload_errors <- if (length(errors) > 0) errors else NULL
     state$upload_errors_title <- if (length(errors) > 0) {
@@ -152,6 +159,29 @@ data_group_picker <- function(select_id, groups) {
   selected
 }
 
+# The data panel for a page whose data may have datasets: a dataset picker
+# (<select_id>, shown only with datasets) above the target group picker.
+# Returns list(dataset, data, groups, group, zone, data_type): the dataset
+# shown (NULL without datasets), its rows, its target groups, the group
+# shown, and its zone and data type (the page's own without datasets).
+data_panel_selection <- function(prefix, state, settings, zone, data_type) {
+  dataset_select <- paste0(prefix, "data_dataset")
+  output[[paste0(dataset_select, "_shown")]] <- reactive(length(settings$values()) > 1)
+  outputOptions(output, paste0(dataset_select, "_shown"), suspendWhenHidden = FALSE)
+  dataset <- data_group_picker(dataset_select, settings$values)
+  shown_dataset <- reactive(if (length(settings$values()) == 0) NULL else dataset())
+  data <- reactive({
+    req(state$raw_data)
+    dataset_slice(state$raw_data, shown_dataset())
+  })
+  groups <- reactive(sort(unique(as.character(data()$target_group))))
+  list(
+    dataset = shown_dataset, data = data, groups = groups,
+    zone = reactive(if (is.null(shown_dataset())) zone() else settings$zones()[[shown_dataset()]] %||% "E"),
+    data_type = reactive(if (is.null(shown_dataset())) data_type() else settings$data_types()[[shown_dataset()]] %||% "count")
+  )
+}
+
 # The time series, season comparison and data preview, from reactives.
 render_data_plots <- function(ids, data, forecast_date, seasonality, data_to_drop, group,
                               evaluation_window = function() NULL) {
@@ -187,4 +217,114 @@ render_training_series <- function(prefix, excluded, training, data_type, group)
     req(length(excluded()) > 0)
     plot_training_series(training(), group())
   })
+}
+
+# Several datasets in one file ------------------------------------------------
+# A file with a `dataset` column (R/data_utils.R) has a country (seasonal
+# zone) and data type per dataset instead of the page's single ones. Both
+# pages use dataset_settings(); `prefix` is the page's input prefix ("" or
+# "retrospective_").
+
+# A dataset's position among `values` (sorted), as an id suffix: names like
+# "A B" and "A-B" would clash if cleaned up into ids.
+dataset_dom_id_suffix <- function(value, values) {
+  idx <- match(as.character(value), as.character(values))
+  if (is.na(idx)) gsub("[^A-Za-z0-9]+", "_", as.character(value)) else as.character(idx)
+}
+dataset_input_id <- function(prefix, kind, value, values) {
+  paste0(prefix, "dataset_", kind, "_", dataset_dom_id_suffix(value, values))
+}
+
+# The country whose name appears in a dataset's name ("Argentina", "chile
+# ages"), or NA.
+country_from_dataset_name <- function(name) {
+  country_from_upload_filename(paste0(name, ".csv"), epizone_data, default = NA_character_)
+}
+
+# A country in `zone`: the one `name` refers to when it is in that zone,
+# else the first.
+country_for_zone <- function(zone, name = NULL) {
+  named <- if (!is.null(name)) country_from_dataset_name(name) else NA_character_
+  if (!is.na(named) && identical(zone_of_country(named), zone)) return(named)
+  in_zone <- epizone_data$COUNTRY[epizone_data$epi_zone == zone]
+  if (length(in_zone) > 0) in_zone[[1]] else "Paraguay"
+}
+
+zone_of_country <- function(country) {
+  zone <- epizone_data$epi_zone[epizone_data$COUNTRY == (country %||% "")]
+  if (length(zone) == 1 && !is.na(zone)) zone else "E"
+}
+
+# Draws <prefix>dataset_settings_ui and hides <prefix>single_settings_block
+# (the page's own country and data type) while the data have datasets.
+# Returns reactives: col (DATASET_COL or NULL), values, and named lists of
+# each dataset's countries, zones and data types (NULL without datasets).
+dataset_settings <- function(prefix, state) {
+  values <- reactive(dataset_values(state$raw_data))
+  col <- reactive(if (length(values()) > 0) DATASET_COL else NULL)
+  chosen <- function(kind, default) reactive({
+    vs <- values()
+    if (length(vs) == 0) return(NULL)
+    stats::setNames(lapply(vs, function(v) input[[dataset_input_id(prefix, kind, v, vs)]] %||% default), vs)
+  })
+  countries <- chosen("country", "Paraguay")
+  data_types <- chosen("data_type", "count")
+  zones <- reactive(if (is.null(countries())) NULL else lapply(countries(), zone_of_country))
+
+  output[[paste0(prefix, "dataset_settings_ui")]] <- renderUI({
+    vs <- values()
+    if (length(vs) == 0) return(NULL)
+    # What to show, in order: values set by the upload, a copy or a saved
+    # comparison; then what the controls already say; then a country named
+    # in the dataset, Paraguay and Counts.
+    pending_countries <- isolate(state$pending_dataset_countries)
+    pending_types <- isolate(state$pending_dataset_types)
+    state$pending_dataset_countries <- NULL
+    state$pending_dataset_types <- NULL
+    tagList(
+      tags$p(class = "plot-helper-text",
+        "Your file has several datasets (a 'dataset' column). Each is forecast on its own, with its own country and data type; ",
+        "its target groups are fit together as usual.", modal_info_link("modal_seasonality")),
+      lapply(vs, function(v) {
+        country_id <- dataset_input_id(prefix, "country", v, vs)
+        type_id <- dataset_input_id(prefix, "data_type", v, vs)
+        badge_id <- dataset_input_id(prefix, "zone_badge", v, vs)
+        named <- country_from_dataset_name(v)
+        country <- pending_countries[[v]] %||% isolate(input[[country_id]]) %||% (if (!is.na(named)) named) %||% "Paraguay"
+        type <- pending_types[[v]] %||% isolate(input[[type_id]]) %||% "count"
+        output[[badge_id]] <- renderUI(zone_badge(zone_of_country(input[[country_id]] %||% country)))
+        tags$div(class = "dataset-settings mb-2",
+          tags$strong(v),
+          selectizeInput(country_id, "Country / seasonal pattern", choices = epizone_choices, selected = country,
+                         width = "100%", options = list(placeholder = "Type to search countries…",
+                                                        maxOptions = length(epizone_choices))),
+          uiOutput(badge_id),
+          radioButtons(type_id, tagList("Data type", modal_info_link("modal_data_type")),
+                       c("Counts" = "count", "Proportion (0-1)" = "proportion"), type, inline = TRUE))
+      }))
+  })
+  observeEvent(col(), {
+    shinyjs::toggle(id = paste0(prefix, "single_settings_block"), condition = is.null(col()))
+  }, ignoreNULL = FALSE)
+  # Changing a data type (the page's one, or one per dataset) checks the data
+  # again.
+  list(col = col, values = values, countries = countries, zones = zones, data_types = data_types)
+}
+
+# Each dataset of a page's data with its settings, as a list of
+# list(name, country, zone, data_type, data). Without datasets: one entry
+# with name NULL and the page's own settings, so callers loop the same way
+# either way.
+dataset_runs <- function(data, settings, country, zone, data_type) {
+  vs <- dataset_values(data)
+  if (length(vs) == 0) return(list(list(name = NULL, country = country, zone = zone, data_type = data_type, data = data)))
+  lapply(vs, function(v) list(name = v, country = settings$countries()[[v]] %||% "Paraguay",
+                              zone = settings$zones()[[v]] %||% "E", data_type = settings$data_types()[[v]] %||% "count",
+                              data = dataset_slice(data, v)))
+}
+
+# The page's data type setting in the form data_type_errors() takes: one
+# type, or one per dataset.
+page_data_types <- function(settings, single) {
+  reactive(if (is.null(settings$col())) single() else settings$data_types())
 }

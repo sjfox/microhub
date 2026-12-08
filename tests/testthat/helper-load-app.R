@@ -66,11 +66,13 @@ extract_pure_server_functions <- function(path, function_names, envir = globalen
 extract_pure_server_functions(
   test_path("../../server/retrospective.R"),
   c(
-    "retrospective_group_dom_id_suffix",
-    "retrospective_group_country_input_id",
-    "retrospective_group_zone_badge_output_id",
     "retrospective_group_health_label"
   )
+)
+
+extract_pure_server_functions(
+  test_path("../../server/data_setup.R"),
+  c("dataset_dom_id_suffix", "dataset_input_id")
 )
 
 extract_pure_server_functions(

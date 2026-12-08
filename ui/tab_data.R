@@ -8,12 +8,15 @@ nav_panel(
       setup_section(1, "Data"),
       setup_data_block("dataframe", "load_example_data", "active_dataset_ui",
         template_choices = c("Without population" = "microhub-template.csv",
-                             "With population" = "microhub-template-population.csv"),
+                             "With population" = "microhub-template-population.csv",
+                             "Several datasets in one file (with a dataset column)" = "microhub-template-datasets.csv"),
         template_choice_id = "template_choice", template_download_id = "download_template"),
       tags$hr(),
       setup_section(2, "Settings"),
-      setup_data_type_field(),
-      setup_country_field(epizone_choices),
+      div(id = "single_settings_block",
+        setup_data_type_field(),
+        setup_country_field(epizone_choices)),
+      uiOutput("dataset_settings_ui"),
       dateInput("forecast_date", tagList("Forecast date", modal_info_link("modal_forecast_date")), value = Sys.Date()),
       uiOutput("forecast_weeks_ui"),
       setup_weeks_ahead_field("forecast_horizon"),
@@ -34,6 +37,7 @@ nav_panel(
     ), # end card
     tags$div(
       class = "data-tab-scroll-panel",
+      data_dataset_picker_ui("data_dataset"),
       data_group_picker_ui("data_target_group_select"),
       card(
         card_header("Time series"),

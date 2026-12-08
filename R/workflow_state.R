@@ -21,7 +21,12 @@ WORKFLOW_STATE_FIELDS <- list(
   neighbor_graph_name = NULL,
   season_groups = NULL,
   season_groups_validation = NULL,
-  season_groups_name = NULL
+  season_groups_name = NULL,
+  # For a file of several datasets: each dataset's country and data type to
+  # put in its controls when they are next drawn (dataset_settings() in
+  # server/data_setup.R), from the upload, a copy or a saved comparison.
+  pending_dataset_countries = NULL,
+  pending_dataset_types = NULL
 )
 
 new_workflow_state <- function(...) {

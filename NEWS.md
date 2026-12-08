@@ -1,6 +1,9 @@
 # Unreleased
 
 ## Workflow
+- **Several datasets in one file on both pages.** A `dataset` column (formerly `retrospective_group`, still read) now works on Real-time forecast as well as Test model performance, the same way on both: each dataset is forecast on its own with its own country and data type, chosen under 2. Settings; the data panel and Results show one dataset at a time; the combined forecast is built per dataset; exports carry a `dataset` column, hub files go in a folder per dataset, and the report has a section per dataset. Outside model files need the `dataset` column too. Previously Real-time forecast accepted such a file without warning and mixed the datasets together.
+- The data panel on Test model performance shows one dataset at a time (it mixed datasets that share target group names), and the comparison's text says "dataset" where it said "group".
+- A spatial INFLAenza configuration can now be compared across datasets when one neighbour graph links each dataset's target groups (the same age groups in each country, say); it was always refused.
 - **Both workflows now run on the same code for their data**, so they behave the same way:
   - A file that fails the checks is not loaded; its problems are listed and the data in use stay (Real-time forecast used to clear them).
   - Changing the data type checks the data again on both pages (a comparison of one dataset did not).
@@ -13,6 +16,7 @@
 
 ## For developers
 - Shared server code: `server/data_setup.R` (upload, status message, data-type checks, replace dialog, country and zone, data panel), `server/inla_files.R` (INFLAenza files), `R/workflow_state.R` (`new_workflow_state()`, the fields both pages' state shares), and `comparison_settings_snapshot()` in `R/retrospective.R`.
+- Datasets: `DATASET_COL`, `normalize_dataset_column()`, `dataset_values()`, `dataset_slice()` (R/data_utils.R); `dataset_settings()`, `dataset_runs()` and `data_panel_selection()` (server/data_setup.R) give both pages the per-dataset controls and loop. Real-time forecasts carry a `dataset` column; `build_ensemble()`, `validate_outside_model()`, `write_hub_submission_zip()` and `write_forecast_report_pdf()` handle it.
 - Model lists everywhere (run buttons, comparison choices, plot downloads) come from `model_catalog()`; the old GBQR entry points `fit_process_newgbqr()` and `fit_process_pargbqr()` are gone (use `fit_process_flexgbqr()`), and `%||%` is the one null-default helper.
 - The comparison server code is split by job: `server/retrospective.R` (state, data, running), `server/comparison_ensemble.R` (scoring reference, combined forecast) and `server/comparison_results.R` (summary, plots, tables, download).
 - `fit_process_inla()` is broken into named steps (`inla_ar_hyper()`, `resolve_inla_seasonal()`, `resolve_inla_interaction()`, `fit_inla_model()`) with identical forecasts, and ~570 lines of commented-out INLA code are removed.

@@ -207,7 +207,7 @@ test_that("the best configuration of each model is picked by relative WIS, poole
   run_configs <- model_configs_as_run_configs(add_model_configs(default_model_configs(), dplyr::bind_rows(
     new_model_config("starima", list(fourier_k = "5")), new_model_config("starima", list(fourier_k = "2"))))$configs, "all")
   scores <- tibble::tibble(
-    retrospective_group = rep(c("A", "B"), each = 4),
+    dataset = rep(c("A", "B"), each = 4),
     model = rep(c("STArima", "STArima (K: 5)", "STArima (K: 2)", "Ensemble"), 2),
     mean_wis = 1, mean_relative_wis = c(0.9, 0.8, 1.2, 0.5, 0.9, 1.1, 0.7, 0.5),
     n_forecast_targets = c(10, 10, 10, 10, 30, 30, 30, 30))

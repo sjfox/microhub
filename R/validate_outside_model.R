@@ -1,4 +1,7 @@
 ## Validation logic for user-uploaded outside model forecasts
+## With datasets (a `dataset` column in reference_df), the file needs the
+## same column, each dataset's target groups are checked on their own, and
+## `data_type` can be a named list with one type per dataset.
 ## Returns a list with:
 ##   $errors   — named list of blocking error strings (file not added if any exist)
 ##   $warnings — named list of non-blocking warning strings (file still added)
@@ -31,6 +34,38 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
     )
     # Cannot run further checks without required columns
     return(list(errors = error_list, warnings = warning_list, data = NULL))
+  }
+
+  # ── Check 1b: datasets ──────────────────────────────────────────────────────
+  # Each dataset's target groups are checked as their own series by folding
+  # the dataset into the target group's name; it is unfolded at the end.
+  by_dataset <- DATASET_COL %in% names(reference_df)
+  if (by_dataset) {
+    if (!DATASET_COL %in% names(df)) {
+      error_list$cols <- paste0(
+        "Your forecasts have several datasets, so the file needs a 'dataset' column. ",
+        "Download the template to see the expected format.")
+      return(list(errors = error_list, warnings = warning_list, data = NULL))
+    }
+    df[[DATASET_COL]] <- trimws(as.character(df[[DATASET_COL]]))
+    expected_datasets <- dataset_values(reference_df)
+    found_datasets <- dataset_values(df)
+    if (!identical(expected_datasets, found_datasets)) {
+      error_list$datasets <- paste0(
+        "The datasets in the file (", paste(found_datasets, collapse = ", "), ") must be the same as in your forecasts: ",
+        paste(expected_datasets, collapse = ", "), ".")
+      return(list(errors = error_list, warnings = warning_list, data = NULL))
+    }
+    plain_group <- stats::setNames(as.character(df$target_group),
+                                   paste0(df[[DATASET_COL]], " \u00b7 ", df$target_group))
+    row_dataset <- df[[DATASET_COL]]
+    df <- fold_dataset_into_group(df)
+    reference_df <- fold_dataset_into_group(reference_df)
+  }
+  row_types <- if (by_dataset && is.list(data_type)) {
+    vapply(row_dataset, function(d) as.character(data_type[[d]] %||% "count"), character(1), USE.NAMES = FALSE)
+  } else {
+    rep(as.character(unlist(data_type))[1] %||% "count", nrow(df))
   }
 
   # ── Check 2: Model name ────────────────────────────────────────────────────
@@ -75,7 +110,10 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
     warning_list$extra_quantiles <- paste0(
       length(extra_q), " unrecognized quantile level(s) will be ignored: ", shown, "."
     )
-    df <- dplyr::filter(df, as.numeric(output_type_id) %in% expected_quantiles)
+    keep <- as.numeric(df$output_type_id) %in% expected_quantiles
+    df <- df[keep, , drop = FALSE]
+    row_types <- row_types[keep]
+    if (by_dataset) row_dataset <- row_dataset[keep]
   }
 
   # ── Check 5: target_group values must match ────────────────────────────────
@@ -111,16 +149,15 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
         "Every row must have a forecast value."
       )
     }
-    if (identical(data_type, "proportion")) {
-      if (any(df$value < 0 | df$value > 1, na.rm = TRUE)) {
-        n_bad <- sum(df$value < 0 | df$value > 1, na.rm = TRUE)
-        error_list$value_neg <- paste0(
-          "The 'value' column contains ", n_bad, " value(s) outside 0-1. ",
-          "Forecasts must be a proportion between 0 and 1 to match the app's current Data Type setting."
-        )
-      }
-    } else if (any(df$value < 0, na.rm = TRUE)) {
-      n_neg <- sum(df$value < 0, na.rm = TRUE)
+    is_prop <- row_types == "proportion"
+    if (any(is_prop & (df$value < 0 | df$value > 1), na.rm = TRUE)) {
+      n_bad <- sum(is_prop & (df$value < 0 | df$value > 1), na.rm = TRUE)
+      error_list$value_neg <- paste0(
+        "The 'value' column contains ", n_bad, " value(s) outside 0-1. ",
+        "Forecasts must be a proportion between 0 and 1 to match the app's current Data Type setting."
+      )
+    } else if (any(!is_prop & df$value < 0, na.rm = TRUE)) {
+      n_neg <- sum(!is_prop & df$value < 0, na.rm = TRUE)
       error_list$value_neg <- paste0(
         "The 'value' column contains ", n_neg, " negative value(s). ",
         "Forecast counts must be zero or positive."
@@ -179,7 +216,9 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
     warning_list$extra_dates <- paste0(
       length(extra_dates), " forecast date(s) not present in other models will be ignored: ", shown, "."
     )
-    df <- dplyr::filter(df, as.character(target_end_date) %in% ref_dates)
+    keep <- as.character(df$target_end_date) %in% ref_dates
+    df <- df[keep, , drop = FALSE]
+    row_types <- row_types[keep]
   }
 
   # ── If no errors, clean and return data ───────────────────────────────────
@@ -193,10 +232,17 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
       target_end_date = as.Date(lubridate::parse_date_time(target_end_date, orders = c("ymd", "mdy"))),
       horizon         = as.numeric(horizon),
       output_type_id  = as.character(as.numeric(output_type_id)),
-      value           = finalize_forecast_value(as.numeric(value), data_type)
+      value           = ifelse(row_types == "proportion", finalize_forecast_value(as.numeric(value), "proportion"),
+                               finalize_forecast_value(as.numeric(value), "count"))
     ) |>
     dplyr::select(model, reference_date, horizon, target_end_date,
                   target_group, output_type, output_type_id, value)
+  if (by_dataset) {
+    # Unfold: the dataset back in its own column, the target group's own name.
+    datasets <- sub(" \u00b7 .*$", "", df_clean$target_group)
+    df_clean$target_group <- unname(plain_group[df_clean$target_group])
+    df_clean <- dplyr::mutate(df_clean, !!DATASET_COL := datasets, .before = 1)
+  }
 
   list(errors = error_list, warnings = warning_list, data = df_clean)
 }

@@ -28,7 +28,7 @@ output$download_outside_model_template <- downloadHandler(
     template <- combined_results() |>
       dplyr::filter(model == base_model) |>
       dplyr::mutate(model = "Outside Model", value = NA_real_) |>
-      dplyr::select(model, reference_date, horizon, target_end_date,
+      dplyr::select(dplyr::any_of(DATASET_COL), model, reference_date, horizon, target_end_date,
                     target_group, output_type, output_type_id, value)
 
     write.csv(template, file, row.names = FALSE)
@@ -42,7 +42,7 @@ observeEvent(input$outside_model_file, {
   result <- validate_outside_model(
     file         = input$outside_model_file$datapath,
     reference_df = combined_results() |> dplyr::filter(model != "Ensemble"),
-    data_type    = data_type()
+    data_type    = forecast_data_types()
   )
 
   rv$last_outside_model_validation <- result
@@ -224,7 +224,7 @@ run_and_render_ensemble <- function(members, method) {
       forecasts = combined_results(),
       members   = members,
       method    = method,
-      data_type = data_type()
+      data_type = forecast_data_types()
     )
 
     if (!is.null(ensemble_results) && nrow(ensemble_results) > 0) {

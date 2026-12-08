@@ -313,3 +313,18 @@ neighbor_graph_is_usable <- function(edges, levels) {
   W <- build_neighbor_matrix(edges, levels)
   any(W > 0)
 }
+
+# For a file of several datasets: the datasets whose target groups the
+# neighbor graph does not link at all, so a spatial INFLAenza fit would fall
+# back to "exchangeable" for them. One graph serves every dataset, which works
+# when the datasets share target group names (the same age groups in each
+# country). Empty when the graph covers every dataset or there are no
+# datasets.
+datasets_without_neighbor_graph <- function(edges, data, agg_group = "Overall") {
+  datasets <- dataset_values(data)
+  if (length(datasets) == 0 || is.null(edges) || nrow(edges) == 0) return(character())
+  datasets[!vapply(datasets, function(d) {
+    groups <- setdiff(unique(as.character(dataset_slice(data, d)$target_group)), agg_group)
+    length(groups) < 2 || neighbor_graph_is_usable(edges, groups)
+  }, logical(1))]
+}

@@ -286,11 +286,18 @@
 }
 
 # ---- main entry ------------------------------------------------------------
+# `report`: one report from build_forecast_report(), or a list of them (one
+# per dataset), each starting on a new page with its own banner.
 write_forecast_report_pdf <- function(report, file, width = 8.5, height = 11) {
-  if (is.null(report$groups) || length(report$groups) == 0) stop("No ensemble forecast is available to report.")
-  L <- report$L
-  blocks <- lapply(report$groups, .report_group_block, L = L, is_proportion = report$is_proportion)
-  pages <- split(blocks, ceiling(seq_along(blocks) / 2))
+  reports <- if (!is.null(report$groups) || !is.null(report$L)) list(report) else report
+  reports <- Filter(function(r) length(r$groups) > 0, reports)
+  if (length(reports) == 0) stop("No ensemble forecast is available to report.")
+  # Every report's pages, in order: list(report, blocks, first page?).
+  pages <- unlist(lapply(reports, function(r) {
+    blocks <- lapply(r$groups, .report_group_block, L = r$L, is_proportion = r$is_proportion)
+    chunks <- split(blocks, ceiling(seq_along(blocks) / 2))
+    lapply(seq_along(chunks), function(i) list(report = r, blocks = chunks[[i]], first = i == 1))
+  }), recursive = FALSE)
   total <- length(pages)
   grDevices::pdf(file = file, width = width, height = height, onefile = TRUE)
   # close only OUR device on exit (never a Shiny/render device that might be current)
@@ -298,19 +305,21 @@ write_forecast_report_pdf <- function(report, file, width = 8.5, height = 11) {
   on.exit(if (dev_num %in% grDevices::dev.list()) grDevices::dev.off(dev_num), add = TRUE)
 
   for (i in seq_along(pages)) {
-    page_blocks <- pages[[i]]
+    page <- pages[[i]]
+    r <- page$report
+    page_blocks <- page$blocks
     if (length(page_blocks) == 1) page_blocks <- c(page_blocks, list(NULL))
     groups <- cowplot::plot_grid(plotlist = page_blocks, ncol = 1, rel_heights = c(1, 1))
-    body <- if (i == 1) {
+    body <- if (page$first) {
       cowplot::plot_grid(
-        .report_banner_grob(sprintf("%s - %s", L$title, report$country), report$subtitle),
-        .report_text(report$intro, size = 9, width = 125),
+        .report_banner_grob(sprintf("%s - %s", r$L$title, r$country), r$subtitle),
+        .report_text(r$intro, size = 9, width = 125),
         groups,
         ncol = 1, rel_heights = c(0.085, 0.06, 0.855))
     } else {
       groups
     }
-    print(.report_page(body, i, total, report))
+    print(.report_page(body, i, total, r))
   }
   invisible(file)
 }

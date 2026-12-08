@@ -24,6 +24,53 @@ parse_microhub_dates <- function(date) {
   parse_date_time(date_chr, orders = c("ymd", ambiguous_order)) |> as.Date()
 }
 
+# Datasets ------------------------------------------------------------------
+# A weekly data file can hold several datasets (for example one per country),
+# named in an optional `dataset` column. Each dataset is forecast on its own,
+# with its own country (seasonal zone) and data type; its target groups (age
+# groups, states) are fit together as usual. Files from MicroHub 2.1 named
+# the column `retrospective_group`, which is still read.
+DATASET_COL <- "dataset"
+LEGACY_DATASET_COL <- "retrospective_group"
+
+# The data with the dataset column under its current name, trimmed so
+# "Argentina" and "Argentina " (a stray space from a spreadsheet) are one
+# dataset.
+normalize_dataset_column <- function(df) {
+  if (is.null(df)) return(df)
+  if (LEGACY_DATASET_COL %in% names(df) && !DATASET_COL %in% names(df)) {
+    names(df)[names(df) == LEGACY_DATASET_COL] <- DATASET_COL
+  }
+  if (DATASET_COL %in% names(df)) df[[DATASET_COL]] <- trimws(as.character(df[[DATASET_COL]]))
+  df
+}
+
+# The datasets in `df`, sorted; empty when it has no dataset column.
+dataset_values <- function(df) {
+  if (is.null(df) || !DATASET_COL %in% names(df)) return(character())
+  v <- as.character(df[[DATASET_COL]])
+  sort(unique(v[!is.na(v) & nzchar(v)]))
+}
+
+# One dataset's rows, without the dataset column; `df` itself when `dataset`
+# is NULL or there is no dataset column.
+dataset_slice <- function(df, dataset) {
+  if (is.null(df) || is.null(dataset) || !DATASET_COL %in% names(df)) return(df)
+  out <- df[as.character(df[[DATASET_COL]]) == dataset, , drop = FALSE]
+  out[[DATASET_COL]] <- NULL
+  out
+}
+
+# For checks that look at each target group's series on its own: the
+# dataset folded into the target group's name, so the same age group in two
+# countries is two series.
+fold_dataset_into_group <- function(df) {
+  if (is.null(df) || !DATASET_COL %in% names(df)) return(df)
+  df$target_group <- paste0(df[[DATASET_COL]], " \u00b7 ", df$target_group)
+  df[[DATASET_COL]] <- NULL
+  df
+}
+
 read_raw_data <- function(file_path){
   ## Reads in the raw data and makes sure the date is nicely formatted
   data <- read_csv(
@@ -41,14 +88,7 @@ read_raw_data <- function(file_path){
     data <- data |> mutate(population = as.numeric(population))
   }
 
-  # Trim the optional retrospective_group column so "Argentina" and
-  # "Argentina " (a stray trailing space from a spreadsheet export) are
-  # treated as the same group rather than silently splitting into two.
-  if ("retrospective_group" %in% names(data)) {
-    data <- data |> mutate(retrospective_group = trimws(as.character(retrospective_group)))
-  }
-
-  data
+  normalize_dataset_column(data)
 }
 
 normalize_country_match_text <- function(value) {
@@ -348,8 +388,8 @@ detect_data_type <- function(values, default = "count") {
   "proportion"
 }
 
-## Detect a type per group, for the retrospective tab's multi-group upload
-## where each retrospective_group carries its own Data Type. Returns a named
+## Detect a type per dataset, for a file of several datasets, where each
+## dataset has its own Data Type. Returns a named
 ## list keyed by group value.
 detect_data_type_by_group <- function(values, groups, default = "count") {
   groups <- as.character(groups)
@@ -396,8 +436,8 @@ data_type_errors <- function(data, data_type, group_col = NULL) {
 # Checks an uploaded weekly data file, for either workflow. The data type is
 # taken from the scale of the values (per dataset when `group_col` is in the
 # file), and the file is checked against it. Returns the data when it passes.
-check_weekly_upload <- function(datapath, fallback_type = "count", group_col = NULL) {
-  peek <- tryCatch(readr::read_csv(datapath, show_col_types = FALSE), error = function(e) NULL)
+check_weekly_upload <- function(datapath, fallback_type = "count", group_col = DATASET_COL) {
+  peek <- normalize_dataset_column(tryCatch(readr::read_csv(datapath, show_col_types = FALSE), error = function(e) NULL))
   has_values <- !is.null(peek) && "value" %in% names(peek)
   has_groups <- !is.null(group_col) && !is.null(peek) && group_col %in% names(peek)
   detected <- if (has_values) tryCatch(detect_data_type(peek$value), error = function(e) fallback_type) else fallback_type
@@ -414,6 +454,9 @@ check_weekly_upload <- function(datapath, fallback_type = "count", group_col = N
 validate_data <- function(file, data_type = "count") {
   error_list <- list()
   df <- read_csv(file, show_col_types = FALSE)
+  if (LEGACY_DATASET_COL %in% names(df) && !DATASET_COL %in% names(df)) {
+    names(df)[names(df) == LEGACY_DATASET_COL] <- DATASET_COL
+  }
 
   # Check 1: Does the csv have the required columns?
   curr_cols <- colnames(df)
@@ -465,34 +508,30 @@ validate_data <- function(file, data_type = "count") {
     }
   }
 
-  # An optional `retrospective_group` column lets the retrospective tab run
-  # every model independently for each value (e.g. one per country), each
-  # using only that value's own rows. When present, the duplicate-row and
-  # gap checks below are scoped per group as well as per target_group, and
-  # an additional check requires every group to share identical week
-  # coverage (the retrospective UI applies a single reference-week range
-  # to all groups at once).
-  has_group_col <- "retrospective_group" %in% curr_cols
-  dup_key_cols <- if (has_group_col) c("retrospective_group", "date", "target_group") else c("date", "target_group")
-  gap_group_cols <- if (has_group_col) c("retrospective_group", "target_group") else "target_group"
+  # An optional `dataset` column holds several datasets (e.g. one per
+  # country), each forecast on its own. The duplicate-row and gap checks
+  # below are then per dataset as well as per target group, and every
+  # dataset must cover the same weeks (one forecast date, or one range of
+  # past forecast weeks, applies to all of them).
+  curr_cols <- colnames(df)
+  has_group_col <- DATASET_COL %in% curr_cols
+  dup_key_cols <- if (has_group_col) c(DATASET_COL, "date", "target_group") else c("date", "target_group")
+  gap_group_cols <- if (has_group_col) c(DATASET_COL, "target_group") else "target_group"
 
   if (has_group_col) {
-    # Trim before every check below, and before read_raw_data() loads this
-    # same file for the actual run -- so "Argentina" and "Argentina " (a
-    # stray trailing space) are validated, and later forecast, as the same
-    # group rather than silently splitting into two thin, separate ones.
-    df$retrospective_group <- trimws(as.character(df$retrospective_group))
+    # Trimmed as read_raw_data() will, so the checks see the same datasets.
+    df[[DATASET_COL]] <- trimws(as.character(df[[DATASET_COL]]))
 
-    blank_groups <- sum(is.na(df$retrospective_group) | !nzchar(df$retrospective_group))
+    blank_groups <- sum(is.na(df[[DATASET_COL]]) | !nzchar(df[[DATASET_COL]]))
     if (blank_groups > 0) {
       error_list$check_group <- paste0(
-        "The 'retrospective_group' column contains ", blank_groups,
-        " blank or missing value(s). Every row must specify a group when this column is used."
+        "The 'dataset' column contains ", blank_groups,
+        " blank or missing value(s). Every row must name its dataset when this column is used."
       )
     }
   }
 
-  # Check 4: No duplicate (date, target_group[, retrospective_group]) combinations
+  # Check 4: No duplicate (date, target_group[, dataset]) combinations
   dup_counts <- df |>
     dplyr::count(dplyr::across(dplyr::all_of(dup_key_cols))) |>
     dplyr::filter(n > 1)
@@ -511,7 +550,7 @@ validate_data <- function(file, data_type = "count") {
   }
 
   # Check 5: No gaps > 1 week in the date sequence (per target_group, and per
-  # retrospective_group when that column is present)
+  # dataset when that column is present)
   if (!is.null(parsed_dates) && sum(!is.na(parsed_dates)) > 1) {
     df_dates <- df |>
       dplyr::mutate(parsed_date = parsed_dates) |>
@@ -526,7 +565,7 @@ validate_data <- function(file, data_type = "count") {
       example_row <- df_dates[1, ]
       prev_date <- example_row$parsed_date - lubridate::days(round(example_row$gap_days))
       group_label <- if (has_group_col) {
-        paste0("group '", example_row$retrospective_group, "', target group '", example_row$target_group, "'")
+        paste0("dataset '", example_row[[DATASET_COL]], "', target group '", example_row$target_group, "'")
       } else {
         paste0("group '", example_row$target_group, "'")
       }
@@ -539,17 +578,15 @@ validate_data <- function(file, data_type = "count") {
     }
   }
 
-  # Check 6: When retrospective_group is used, every group must cover the
-  # exact same set of observed weeks, since the retrospective UI applies one
-  # shared reference-week range across all groups in a single run.
+  # Check 6: With datasets, every dataset must cover the same weeks.
   if (has_group_col && !is.null(parsed_dates) && sum(!is.na(parsed_dates)) > 0) {
     group_dates <- df |>
       dplyr::mutate(parsed_date = parsed_dates) |>
-      dplyr::filter(!is.na(parsed_date), !is.na(retrospective_group), nzchar(trimws(as.character(retrospective_group)))) |>
-      dplyr::distinct(retrospective_group, parsed_date)
+      dplyr::filter(!is.na(parsed_date), !is.na(.data[[DATASET_COL]]), nzchar(.data[[DATASET_COL]])) |>
+      dplyr::distinct(.data[[DATASET_COL]], parsed_date)
 
     if (nrow(group_dates) > 0) {
-      date_sets <- split(group_dates$parsed_date, group_dates$retrospective_group)
+      date_sets <- split(group_dates$parsed_date, group_dates[[DATASET_COL]])
       reference_group <- names(date_sets)[[1]]
       reference_dates_set <- sort(unique(date_sets[[reference_group]]))
       mismatched <- names(date_sets)[
@@ -558,8 +595,8 @@ validate_data <- function(file, data_type = "count") {
 
       if (length(mismatched) > 0) {
         error_list$check6 <- paste0(
-          "Every value of 'retrospective_group' must cover the same set of weeks. ",
-          "Group(s) with different week coverage than '", reference_group, "': ",
+          "Every dataset must cover the same weeks. ",
+          "Dataset(s) with different weeks than '", reference_group, "': ",
           paste(mismatched, collapse = ", "), "."
         )
       }

@@ -224,7 +224,7 @@ output$retrospective_run_summary_ui <- renderUI({
           if (length(result$ensemble_models) > 0) ensemble_method_label(result$ensemble_method %||% "median") else "—"
         ),
         tags$dt("Failures"),
-        tags$dd(style = "margin:0;", if (n_failures > 0) paste0(n_failures, " failed model-date-group run(s)") else "None")
+        tags$dd(style = "margin:0;", if (n_failures > 0) paste0(n_failures, " failed model-date-dataset run(s)") else "None")
       ),
       if (length(model_breakdown_rows) > 0) {
         tagList(
@@ -562,10 +562,10 @@ output$retrospective_overall_pooled_card_ui <- renderUI({
   scoring_reference_exceptions <- retrospective_scoring_reference_exceptions(result, scoring_reference_choice)
 
   card(
-    card_header("Overall Score Summary (All Groups)"),
+    card_header("Overall Score Summary (All Datasets)"),
     tags$p(
       class = "plot-helper-text",
-      "Every model's score pooled across every retrospective group -- weighted by how many forecast targets each group contributed, not averaged group-by-group. See each group's own breakdown in Individual Group Detail below."
+      "Every model's score pooled across every dataset -- weighted by how many forecast targets each dataset contributed, not averaged dataset-by-dataset. Choose a dataset above to see its own breakdown."
     ),
     if (length(scoring_reference_exceptions) > 0) {
       tags$p(
@@ -573,12 +573,12 @@ output$retrospective_overall_pooled_card_ui <- renderUI({
         style = "color:#8a6d3b;",
         tags$strong("Note: "),
         paste0(
-          "Relative WIS here uses '", scoring_reference_choice, "' as the reference for every group. ",
-          length(scoring_reference_exceptions), " group(s) (",
+          "Relative WIS here uses '", scoring_reference_choice, "' as the reference for every dataset. ",
+          length(scoring_reference_exceptions), " dataset(s) (",
           paste(names(scoring_reference_exceptions), collapse = ", "),
           ") actually scored against a different fallback baseline because '", scoring_reference_choice,
           "' didn't complete there -- Relative WIS for the same model can legitimately differ between this ",
-          "pooled table and that group's own Overall tab below."
+          "pooled table and that dataset's own table."
         )
       )
     },
@@ -632,7 +632,7 @@ output$retrospective_group_scoring_reference_note_ui <- renderUI({
     } else {
       paste0(
         "Scored against baseline: ", resolved,
-        " (the global choice, ", chosen, ", didn't complete in this group)"
+        " (the global choice, ", chosen, ", didn't complete in this dataset)"
       )
     }
   )

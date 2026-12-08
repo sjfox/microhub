@@ -98,28 +98,48 @@ reset_forecast_state <- function(rv, session) {
 }
 
 target_groups <- reactive({
-  ## Pulls the list of target groups that will be forecasted and plotted
+  ## The target groups in the data (across datasets, when there are several)
   req(rv$raw_data)
   rv$raw_data |> dplyr::distinct(target_group) |> dplyr::pull()
 })
 
-fcast_data <- reactive({
-  ## Removes the appropriate weeks of data; primary data input for every model
-  req(rv$raw_data, input$forecast_date, input$data_to_drop)
-  out <- get_fcast_data(df = rv$raw_data,
+# Each dataset with its settings (dataset_runs(), server/data_setup.R): one
+# entry, with the page's own country and data type, when the file has no
+# datasets. forecast_datasets is set up in server/data_upload.R.
+forecast_runs <- reactive({
+  req(rv$raw_data)
+  dataset_runs(rv$raw_data, forecast_datasets, input$country_select, input$seasonality, data_type())
+})
+
+# One dataset's training data: the weeks before the forecast date, minus the
+# recent weeks and seasons left out (under that dataset's seasonal zone).
+fcast_data_for <- function(run) {
+  req(run$data, input$forecast_date, input$data_to_drop)
+  out <- get_fcast_data(df = run$data,
                  forecast_date = input$forecast_date,
                  data_to_drop = input$data_to_drop,
                  excluded_seasons = as.integer(input$excluded_seasons),
-                 zone = input$seasonality)
+                 zone = run$zone)
+  where <- if (is.null(run$name)) "" else paste0(" (dataset ", run$name, ")")
   if (length(input$excluded_seasons) > 0) {
     validate(need(
-      dplyr::n_distinct(season_start_year(out$date, input$seasonality)) >= 2 &&
+      dplyr::n_distinct(season_start_year(out$date, run$zone)) >= 2 &&
         dplyr::n_distinct(out$date) >= 52,
-      "Too little data is left after leaving out the selected seasons: at least two seasons and 52 weeks are needed. Leave out fewer seasons."))
+      paste0("Too little data is left after leaving out the selected seasons", where,
+             ": at least two seasons and 52 weeks are needed. Leave out fewer seasons.")))
   }
   validate(need(dplyr::n_distinct(out$date) >= 52,
-    "At least 52 weeks of data before the forecast date are needed."))
+    paste0("At least 52 weeks of data before the forecast date are needed", where, ".")))
   out
+}
+
+# Every dataset's training data together, with the dataset column when there
+# are datasets: the primary data input for every model.
+fcast_data <- reactive({
+  dplyr::bind_rows(lapply(forecast_runs(), function(run) {
+    out <- fcast_data_for(run)
+    if (is.null(run$name)) out else dplyr::mutate(out, !!DATASET_COL := run$name, .before = 1)
+  }))
 })
 
 plot_data <- reactive({
@@ -145,9 +165,16 @@ overall_type <- reactive({
 })
 
 data_type <- reactive({
-  ## "count" (default, backward compatible) or "proportion" (value already
-  ## expressed as a 0-1 fraction). Threaded into every fit_process_*() call
-  ## and into format_forecasts()/build_ensemble() so output is clipped and
-  ## rounded appropriately for the selected scale.
+  ## "count" (default) or "proportion" (value already expressed as a 0-1
+  ## fraction), for data without datasets. Threaded into every
+  ## fit_process_*() call and into format_forecasts()/build_ensemble() so
+  ## output is clipped and rounded appropriately for the selected scale.
   input_or_default(input$data_type, "count")
+})
+
+# The data type of each dataset (a named list), or the page's one.
+forecast_data_types <- reactive({
+  runs <- forecast_runs()
+  if (is.null(runs[[1]]$name)) return(data_type())
+  stats::setNames(lapply(runs, `[[`, "data_type"), vapply(runs, `[[`, character(1), "name"))
 })

@@ -114,8 +114,8 @@ output$retrospective_ensemble_controls_ui <- renderUI({
         width = "100%"
       ),
       helpText(
-        "Applies to every group at once -- relative WIS everywhere is measured against this model. ",
-        "A group where it didn't complete falls back automatically (see the summary above for exceptions)."
+        "Applies to every dataset at once -- relative WIS everywhere is measured against this model. ",
+        "A dataset where it didn't complete falls back automatically (see the summary above for exceptions)."
       )
     )
   } else {
@@ -176,9 +176,9 @@ output$retrospective_ensemble_controls_ui <- renderUI({
       "Rebuild combined forecast"
     ),
     helpText(
-      "Rebuilds the combined forecast for every group at once from these members -- ",
-      "a group where one of them didn't complete just leaves it out of ",
-      "that group's combined forecast."
+      "Rebuilds the combined forecast for every dataset at once from these members -- ",
+      "a dataset where one of them didn't complete just leaves it out of ",
+      "that dataset's combined forecast."
     )
   )
 })
@@ -402,7 +402,7 @@ observeEvent(input$run_retrospective_ensemble, {
     showNotification(
       paste0(
         "The combined forecast was rebuilt, but ", sum(!group_produced_ensemble), " of ",
-        length(group_produced_ensemble), " group(s) had fewer than 2 of the selected members complete, ",
+        length(group_produced_ensemble), " dataset(s) had fewer than 2 of the selected members complete, ",
         "so those groups have no combined forecast."
       ),
       type = "warning",

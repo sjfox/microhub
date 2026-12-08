@@ -249,12 +249,18 @@ inla_file_status_ui <- function(kind, validation, data, name, use_hint = NULL) {
 
 # The data panel's target group card (data_group_picker() in
 # server/data_setup.R): previous/next buttons around a search box, and "n of N".
-data_group_picker_ui <- function(select_id) {
-  card(card_header("Target group"),
+# The dataset picker above it, for a file of several datasets; shown only
+# when the data have more than one (data_panel_selection()).
+data_dataset_picker_ui <- function(select_id) {
+  conditionalPanel(paste0("output.", select_id, "_shown"), data_group_picker_ui(select_id, "Dataset"))
+}
+
+data_group_picker_ui <- function(select_id, title = "Target group") {
+  card(card_header(title),
     layout_columns(col_widths = c(2, 8, 2),
       actionButton(paste0(select_id, "_previous"), NULL, icon = icon("chevron-left"), width = "100%", title = "Previous"),
       selectizeInput(select_id, label = NULL, choices = NULL, width = "100%",
-                     options = list(placeholder = "Choose target group...", maxOptions = 12L)),
+                     options = list(placeholder = paste0("Choose ", tolower(title), "..."), maxOptions = 12L)),
       actionButton(paste0(select_id, "_next"), NULL, icon = icon("chevron-right"), width = "100%", title = "Next")),
     uiOutput(paste0(select_id, "_position")))
 }

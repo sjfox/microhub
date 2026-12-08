@@ -1,3 +1,19 @@
+# Unreleased
+
+## Workflow
+- **Both workflows now run on the same code for their data**, so they behave the same way:
+  - A file that fails the checks is not loaded; its problems are listed and the data in use stay (Real-time forecast used to clear them).
+  - Changing the data type checks the data again on both pages (a comparison of one dataset did not).
+  - Uploading over results asks "Replace current data?" in the same words on both pages, and Test model performance now warns when the file name gives no country.
+  - New data clear INFLAenza's neighbor-graph and seasonal-groups files on both pages (a comparison kept them; Real-time kept them when no forecast had been made).
+  - A file of several datasets that are all proportions is accepted.
+- **Out-of-date results are detected the same way on both pages**: the settings a result was made with are kept and compared with the current ones. On Test model performance, changing a setting back makes the comparison current again, a changed data type or INFLAenza file now means comparing again from scratch, and opening a saved comparison no longer relies on a timing guard.
+- The INFLAenza file messages on both pages say how to use the file (Real-time offers a button; a comparison's spatial structure is set in Explore models).
+- The seasonal zone badge no longer shows garbled dashes when R runs without a UTF-8 locale.
+
+## For developers
+- Shared server code: `server/data_setup.R` (upload, status message, data-type checks, replace dialog, country and zone, data panel), `server/inla_files.R` (INFLAenza files), `R/workflow_state.R` (`new_workflow_state()`, the fields both pages' state shares), and `comparison_settings_snapshot()` in `R/retrospective.R`.
+
 # MicroHub 2.1.0
 
 ## Workflow

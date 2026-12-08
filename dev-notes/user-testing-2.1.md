@@ -39,6 +39,11 @@ Restart the app first so you are testing the current code.
 17c. Mirroring: put the two pages side by side. 1. Data & setup and 1. Data & run should have the same sections in the same order (1. Data, 2. Settings, 3. Models, 4. Advanced settings) and the run button at the bottom. The Results pages should end with **Run summary and model status** and **Customize combined forecast**; the forecast plots should share colours (navy line, light-blue bands, black dots) and key. Each Export page should have two equal cards and a **Model settings used (.json)** button. Change a setting after a comparison: a banner should appear above the steps, as on Real-time forecast. With two STArima versions and flexGBQR ticked, the automatic combined forecast should hold one STArima and flexGBQR on both pages.
 18. Unzip the comparison saved in step 17 and open the folder with **Choose folder** under 1. Data & setup (your browser may ask to confirm the upload). Results should match the zip. If you have a comparison saved by an earlier build, opening it should say it was saved by an older version.
 
+## After the shared data code (branch phase-2-shared-workflow)
+18b. On each page, upload a file with a missing column after loading good data. The problems should be listed and the good data should stay. Switch Data type to Proportion with count data: runs should be blocked with a message, and switching back should clear it.
+18c. On each page, with results shown, upload another file. Both should ask "Replace current data?" in the same words. On Test model performance, an upload whose name has no country should show the country message.
+18d. Open a saved comparison: no banner should appear. Change weeks ahead: "Settings changed" should appear; change it back: the banner should go.
+
 ## Builds (never tested)
 19. Docker: run `docker compose up --build`, then repeat steps 1–2 and 14. FourCAT should also be addable here.
 20. Mac and Windows desktop apps: on GitHub, go to Actions › Build Mac and Windows Desktop Apps › Run workflow, with "publish" left off. Download the run artifacts and repeat steps 1–2 and 14. On the Mac, saved comparisons should land in `~/Library/Application Support/org.R-project.R/R/MicroHub`.

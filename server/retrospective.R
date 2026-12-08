@@ -3,8 +3,12 @@
 retrospective <- reactiveValues(
   raw_data = NULL,
   valid_data = FALSE,
+  # The data in use and messages about the last upload (server/data_setup.R).
   upload_errors = NULL,
+  upload_errors_title = NULL,
   upload_name = NULL,
+  upload_datapath = NULL,
+  upload_note = NULL,
   result = NULL,
   # The settings snapshot the shown result was run with, and whether that
   # run was stopped early (adopt_comparison_result()). Shown results are out
@@ -382,45 +386,11 @@ observeEvent(retrospective_upload_group_col(), {
   }
 }, ignoreNULL = FALSE)
 
-# Re-validate the currently-loaded dataset whenever any group's Data Type
-# changes -- validate_data() at upload time can only apply one lenient,
-# universal check (see process_retrospective_upload()) since different
-# groups may end up assigned different types; this is the per-group
-# counterpart that actually enforces each group's own [0,1]/non-negative
-# bound once it's known, mirroring the live tab's re-validation-on-change
-# observer in server/data_upload.R.
-observeEvent(current_retrospective_group_data_type(), {
-  group_types <- current_retrospective_group_data_type()
-  group_col <- retrospective_upload_group_col()
-  req(group_types, group_col, retrospective$raw_data)
-
-  data <- retrospective$raw_data
-  bad_groups <- character()
-
-  for (group_value in names(group_types)) {
-    rows <- data[as.character(data[[group_col]]) == group_value, , drop = FALSE]
-    vals <- suppressWarnings(as.numeric(rows$value))
-    out_of_range <- if (identical(group_types[[group_value]], "proportion")) {
-      any(!is.na(vals) & (vals < 0 | vals > 1))
-    } else {
-      any(!is.na(vals) & vals < 0)
-    }
-    if (isTRUE(out_of_range)) {
-      bad_groups <- c(bad_groups, group_value)
-    }
-  }
-
-  if (length(bad_groups) > 0) {
-    retrospective$valid_data <- FALSE
-    retrospective$upload_errors <- paste0(
-      "Group \"", bad_groups, "\" has values outside the range allowed for its ",
-      "selected Data Type. Fix the data or change that group's Data Type before running."
-    )
-  } else {
-    retrospective$valid_data <- TRUE
-    retrospective$upload_errors <- NULL
-  }
-}, ignoreInit = TRUE)
+# Changing a data type (one, or one per dataset) checks the data again, as on
+# Real-time forecast (recheck_data_type() in server/data_setup.R).
+recheck_data_type(retrospective,
+  reactive(if (is.null(retrospective_upload_group_col())) retrospective_data_type() else current_retrospective_group_data_type()),
+  group_col = retrospective_upload_group_col)
 
 # A quick per-group health read (all succeeded / some failures / the whole
 # group's run failed) so trouble spots are visible right in the selector,
@@ -540,94 +510,26 @@ adopt_comparison_result <- function(result, settings, incomplete = FALSE) {
   retrospective$result_incomplete <- isTRUE(incomplete)
 }
 
-observeEvent(input$retrospective_country_select, {
-  req(input$retrospective_country_select)
-  zone <- epizone_data$epi_zone[epizone_data$COUNTRY == input$retrospective_country_select]
-  if (length(zone) == 1 && !is.na(zone)) {
-    updateRadioButtons(session, "retrospective_seasonality", selected = zone)
-  }
-}, ignoreInit = FALSE)
+link_country_to_zone("retrospective_country_select", "retrospective_seasonality", "retrospective_zone_badge_ui")
 
-output$retrospective_zone_badge_ui <- renderUI({
-  req(input$retrospective_seasonality)
-  zone_badge(input$retrospective_seasonality)
-})
-
-process_retrospective_upload <- function(upload_info) {
+# Loads a weekly data file the same way as Real-time forecast
+# (check_weekly_upload(), adopt_weekly_upload()); a file of several datasets
+# gets a data type per dataset. `country`: the country to set, when known.
+process_retrospective_upload <- function(upload_info, country = NULL, warn_country = TRUE) {
   comparison_job$message <- NULL
   comparison_job$cancelled <- FALSE
-  # A file with a `retrospective_group` column can assign different Data
-  # Types to different groups (set per-group after upload, once the group
-  # values are known -- see retrospective_group_seasonality_ui and the
-  # current_retrospective_group_data_type() re-validation observer further
-  # down). Upload-time validation can't yet know each group's type, so it
-  # applies only the lenient, universal "count" check (non-negative values)
-  # in that case -- "count" mode's check is a strict subset of "proportion"
-  # mode's (every valid proportion row is also non-negative), so this can
-  # never let through a row that would fail every possible per-group
-  # assignment. A file with no group column is unambiguous and keeps the
-  # exact original behavior: validated against the single selected type.
-  header <- tryCatch(
-    names(readr::read_csv(upload_info$datapath, n_max = 0, show_col_types = FALSE)),
-    error = function(e) character()
-  )
-  has_group_col <- retrospective_group_col_name %in% header
-
-  # Default the Data Type control(s) to the scale of the uploaded values, the
-  # same way the live Data tab does. With a group column each group gets its
-  # own detected type, seeded through pending_group_data_type -- the same
-  # channel "Load Previous Run" uses to restore saved per-group types.
-  peek <- tryCatch(
-    readr::read_csv(upload_info$datapath, show_col_types = FALSE),
-    error = function(e) NULL
-  )
-
-  if (!is.null(peek) && "value" %in% names(peek)) {
-    if (has_group_col) {
-      retrospective$pending_group_data_type <- detect_data_type_by_group(
-        peek$value, peek[[retrospective_group_col_name]]
-      )
-    } else {
-      detected_type <- detect_data_type(peek$value)
-      if (!identical(detected_type, isolate(retrospective_data_type()))) {
-        updateRadioButtons(session, "retrospective_data_type", selected = detected_type)
-      }
-    }
+  check <- check_weekly_upload(upload_info$datapath, fallback_type = isolate(retrospective_data_type()),
+                               group_col = retrospective_group_col_name)
+  reference_dates <- if (isTRUE(check$ok)) available_retrospective_reference_dates(check$data) else as.Date(character())
+  extra <- if (isTRUE(check$ok) && length(reference_dates) == 0) "The dataset must contain at least two observed weeks."
+  if (!adopt_weekly_upload(retrospective, check, upload_info, extra_errors = extra)) return(invisible(NULL))
+  if (check$has_groups) {
+    # Each dataset's type, seeded into its control when the controls appear.
+    retrospective$pending_group_data_type <- check$group_data_type
+  } else if (!identical(check$data_type, isolate(retrospective_data_type()))) {
+    updateRadioButtons(session, "retrospective_data_type", selected = check$data_type)
   }
 
-  # A grouped file still validates leniently as "count" at upload time, since
-  # different groups may end up with different types; the per-group observer
-  # enforces each group's own bound once known.
-  upload_validation_data_type <- if (has_group_col) {
-    "count"
-  } else if (exists("detected_type")) {
-    detected_type
-  } else {
-    retrospective_data_type()
-  }
-
-  validation_results <- tryCatch(
-    validate_data(upload_info$datapath, data_type = upload_validation_data_type),
-    error = function(e) list(error = paste("Error:", e$message))
-  )
-
-  if (length(validation_results) > 0) {
-    retrospective$upload_errors <- unlist(validation_results, recursive = TRUE)
-    return(invisible(NULL))
-  }
-
-  data <- read_raw_data(upload_info$datapath)
-  reference_dates <- available_retrospective_reference_dates(data)
-
-  if (length(reference_dates) == 0) {
-    retrospective$upload_errors <- "The dataset must contain at least two observed weeks."
-    return(invisible(NULL))
-  }
-
-  retrospective$raw_data <- NULL
-  retrospective$valid_data <- FALSE
-  retrospective$upload_errors <- NULL
-  retrospective$upload_name <- NULL
   retrospective$result <- NULL
   retrospective$result_settings <- NULL
   retrospective$result_incomplete <- FALSE
@@ -637,35 +539,11 @@ process_retrospective_upload <- function(upload_info) {
   # Files checked against the previous data's target groups no longer apply.
   clear_inla_files(retrospective)
   disable("download_retrospective_zip")
-  updateSelectInput(session, "retrospective_start_week", choices = NULL)
-  updateSelectInput(session, "retrospective_end_week", choices = NULL)
-  # A brand-new dataset is a brand-new run -- don't let a name typed for
-  # whatever was uploaded/run before linger and mislabel this one.
+  # A new dataset is a new comparison: a name typed for the last one would
+  # mislabel it.
   updateTextInput(session, "retrospective_run_name", value = "")
-
-  retrospective$raw_data <- data
-  retrospective$valid_data <- TRUE
-  retrospective$upload_name <- upload_info$name
-
-  # Mirror the main Data tab's country_select behavior (server/data_upload.R):
-  # guess the seasonality country from the uploaded FILENAME (e.g.
-  # "argentina_data.csv" -> "Argentina") rather than leaving it on whatever
-  # was previously selected. Only meaningful for an ungrouped upload -- a
-  # grouped file's country is set per-group instead (retrospective_group_
-  # seasonality_ui), and one filename can't sensibly guess for every group.
-  if (!has_group_col) {
-    upload_country <- country_from_upload_filename(
-      filename = upload_info$name,
-      epizone_data = epizone_data,
-      default = "Paraguay"
-    )
-    updateSelectizeInput(
-      session,
-      "retrospective_country_select",
-      choices = epizone_choices,
-      selected = upload_country
-    )
-  }
+  # A file of several datasets chooses a country per dataset instead.
+  if (!check$has_groups) set_upload_country("retrospective_country_select", upload_info$name, known = country, warn = warn_country)
 
   date_choices <- setNames(
     format(reference_dates, "%Y-%m-%d"),
@@ -783,6 +661,9 @@ process_retrospective_load <- function(source_dir) {
     } else {
       paste0("Loaded run: ", basename(source_dir))
     }
+    retrospective$upload_datapath <- loaded$source_data_path
+    retrospective$upload_note <- "The data saved with this comparison."
+    retrospective$upload_errors <- NULL
     retrospective$ensemble_members <- retrospective_null_coalesce(loaded$result$ensemble_models, character())
     # Restored so a loaded run can be re-run or extended with spatial configs
     # without the user having to find and re-upload the same graph file.
@@ -873,89 +754,37 @@ output$download_retrospective_template <- downloadHandler(
   }
 )
 
+# Replacing a comparison asks first, as on Real-time forecast.
+replace_comparison_text <- "This clears the comparison shown. Save it first under 3. Export if you need to keep it."
 observeEvent(input$retrospective_file, {
   req(input$retrospective_file)
-
-  upload_info <- input$retrospective_file
-  if (!is.null(retrospective$result)) {
-    retrospective$pending_upload <- upload_info
-    showModal(modalDialog(
-      title = "Load new retrospective data?",
-      tags$p(
-        "Uploading a new data file will clear the completed retrospective results currently shown."
-      ),
-      tags$p(
-        "Download the retrospective ZIP first if you want to keep those results."
-      ),
-      footer = tagList(
-        actionButton(
-          "cancel_retrospective_file_upload",
-          "Keep current results"
-        ),
-        actionButton(
-          "confirm_retrospective_file_upload",
-          "Load new file",
-          class = "btn-danger"
-        )
-      ),
-      easyClose = FALSE
-    ))
-    return(invisible(NULL))
+  upload <- list(kind = "file", name = input$retrospective_file$name, datapath = input$retrospective_file$datapath)
+  if (!ask_before_replacing(retrospective, upload, !is.null(retrospective$result),
+                            "confirm_retrospective_file_upload", replace_comparison_text)) {
+    process_retrospective_upload(upload)
   }
-
-  process_retrospective_upload(upload_info)
 })
-
-observeEvent(input$cancel_retrospective_file_upload, {
-  retrospective$pending_upload <- NULL
-  removeModal()
-}, ignoreInit = TRUE)
 
 observeEvent(input$confirm_retrospective_file_upload, {
   req(retrospective$pending_upload)
-  upload_info <- retrospective$pending_upload
+  upload <- retrospective$pending_upload
   retrospective$pending_upload <- NULL
   removeModal()
-  if (isTRUE(upload_info$from_forecast)) use_weekly_comparison_data()
-  else if (isTRUE(upload_info$example)) use_comparison_example()
-  else process_retrospective_upload(upload_info)
+  switch(upload$kind,
+    forecast = use_weekly_comparison_data(),
+    example = use_comparison_example(),
+    process_retrospective_upload(upload))
 }, ignoreInit = TRUE)
 
-output$retrospective_upload_status_ui <- renderUI({
-  if (!is.null(retrospective$upload_errors)) {
-    return(div(
-      class = "alert alert-danger",
-      style = "padding:8px 12px; margin-bottom:8px;",
-      tags$strong("Validation errors:"),
-      tags$ul(lapply(retrospective$upload_errors, tags$li))
-    ))
-  }
-
-  if (isTRUE(retrospective$valid_data) && identical(retrospective$upload_name, COMPARISON_EXAMPLE_NAME)) {
-    return(div(
-      class = "alert alert-secondary",
-      style = "padding:8px 12px; margin-bottom:8px;",
-      tags$strong("Example data: "),
-      "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
-      "February 2022 to July 2026 (finalized data, from the workshop exercises). ",
-      "The forecast weeks are set to the 2025\u201326 season from November to the end of March (22 weeks), ",
-      "and the country to the United States (Zone B, season usually September\u2013May). ",
-      "With all the standard models this takes several minutes; fewer weeks or models run faster."
-    ))
-  }
-
-  if (isTRUE(retrospective$valid_data)) {
-    return(div(
-      class = "alert alert-success",
-      style = "padding:8px 12px; margin-bottom:8px;",
-      icon("circle-check", style = "margin-right:2px"),
-      "Loaded ",
-      tags$strong(retrospective$upload_name)
-    ))
-  }
-
-  NULL
-})
+output$retrospective_upload_status_ui <- renderUI(data_upload_status_ui(retrospective, COMPARISON_EXAMPLE_NAME, div(
+  class = "alert alert-secondary",
+  style = "padding:8px 12px; margin-bottom:8px;",
+  tags$strong("Example data: "),
+  "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
+  "February 2022 to July 2026 (finalized data, from the workshop exercises). ",
+  "The forecast weeks are set to the 2025\u201326 season from November to the end of March (22 weeks), ",
+  "and the country to the United States (Zone B, season usually September\u2013May). ",
+  "With all the standard models this takes several minutes; fewer weeks or models run faster.")))
 
 output$retrospective_data_preview <- renderDT({
   req(retrospective$raw_data)

@@ -14,8 +14,12 @@ rv <- reactiveValues(
   raw_data = NULL,
   valid_data = NULL,
   pending_upload = NULL,
-  active_upload_name = NULL,
-  upload_status_message = NULL,
+  # The data in use and messages about the last upload (server/data_setup.R).
+  upload_name = NULL,
+  upload_datapath = NULL,
+  upload_note = NULL,
+  upload_errors = NULL,
+  upload_errors_title = NULL,
   quantiles_needed = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99),
   # Weekly forecasts, one entry per model configuration id (server/model_runs.R).
   model_results = list(),

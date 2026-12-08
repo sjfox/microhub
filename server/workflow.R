@@ -94,12 +94,7 @@ observeEvent(input$start_forecasting, {
 observeEvent(input$load_example_data, {
   # Same replacement guard as a regular upload.
   upload <- list(name = EXAMPLE_DATA_NAME, datapath = file.path(getwd(), "data", EXAMPLE_DATA_FILE))
-  if (has_forecasts_in_memory(rv)) {
-    rv$pending_upload <- upload
-    showModal(modalDialog(title = "Replace current data with the example?",
-      "Current forecasts will be cleared. Download them first if you need to keep them.",
-      footer = tagList(modalButton("Keep current data"), actionButton("confirm_replace_data", "Use example"))))
-  } else {
+  if (!ask_before_replacing(rv, upload, has_forecasts_in_memory(rv), "confirm_replace_data", replace_forecasts_text)) {
     process_uploaded_data(upload)
   }
 })
@@ -114,8 +109,8 @@ output$comparison_empty_ui <- renderUI({
 # A one-time copy: the Real-time forecast's data and settings are copied, and
 # later changes on either page do not affect the other.
 use_weekly_comparison_data <- function() {
-  req(isTRUE(rv$valid_data), rv$active_upload_datapath)
-  process_retrospective_upload(list(datapath = rv$active_upload_datapath, name = rv$active_upload_name))
+  req(isTRUE(rv$valid_data), rv$upload_datapath)
+  process_retrospective_upload(list(datapath = rv$upload_datapath, name = rv$upload_name), warn_country = FALSE)
   updateRadioButtons(session, "retrospective_data_type", selected = data_type())
   updateSelectizeInput(session, "retrospective_country_select", selected = input$country_select)
   # Same reporting delay as the weekly forecast, so the comparison neither
@@ -128,12 +123,10 @@ observeEvent(input$use_forecast_data, {
     showNotification("Upload data in Real-time forecast first, or upload a dataset here.", type = "message")
     return()
   }
-  if (!is.null(retrospective$result)) {
-    retrospective$pending_upload <- list(datapath = rv$active_upload_datapath, name = rv$active_upload_name, from_forecast = TRUE)
-    showModal(modalDialog(title = "Use the forecast dataset?",
-      "This replaces the comparison shown here. Save it first if you need to keep it.",
-      footer = tagList(modalButton("Keep comparison"), actionButton("confirm_retrospective_file_upload", "Use dataset"))))
-  } else use_weekly_comparison_data()
+  if (!ask_before_replacing(retrospective, list(kind = "forecast"), !is.null(retrospective$result),
+                            "confirm_retrospective_file_upload", replace_comparison_text)) {
+    use_weekly_comparison_data()
+  }
 })
 
 observe({
@@ -255,18 +248,7 @@ plot_training_series <- function(df, group) {
   }
   p
 }
-output$training_series_ui <- renderUI({
-  req(length(input$excluded_seasons) > 0)
-  training_series_card("season_join_warning_ui", "training_series_plot")
-})
-output$season_join_warning_ui <- renderUI({
-  req(length(input$excluded_seasons) > 0)
-  season_join_warning(attr(fcast_data(), "season_joins"), data_type())
-})
-output$training_series_plot <- renderPlot({
-  req(length(input$excluded_seasons) > 0)
-  plot_training_series(fcast_data(), selected_data_target_group())
-})
+render_training_series("", reactive(input$excluded_seasons), fcast_data, data_type, selected_data_target_group)
 
 # Recent incomplete weeks ------------------------------------------------------
 # A best guess at how many of the latest weeks are still being reported

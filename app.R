@@ -139,6 +139,7 @@ ui <- page_navbar(
 server <- function(input, output, session) {
   source("server/init.R",        local = TRUE)
   source("server/modals.R",      local = TRUE)
+  source("server/data_setup.R", local = TRUE)
   source("server/data_upload.R", local = TRUE)
   source("server/model_runs.R",  local = TRUE)
   source("server/model_configs.R", local = TRUE)

@@ -10,7 +10,6 @@ nav_panel(
         template_choices = c("Without population" = "microhub-template.csv",
                              "With population" = "microhub-template-population.csv"),
         template_choice_id = "template_choice", template_download_id = "download_template"),
-      div(id = "error_message"),
       tags$hr(),
       setup_section(2, "Settings"),
       setup_data_type_field(),
@@ -35,35 +34,7 @@ nav_panel(
     ), # end card
     tags$div(
       class = "data-tab-scroll-panel",
-      card(
-        card_header("Target group"),
-        layout_columns(
-          col_widths = c(2, 8, 2),
-          actionButton(
-            "previous_data_target_group",
-            NULL,
-            icon = icon("chevron-left"),
-            width = "100%"
-          ),
-          selectizeInput(
-            "data_target_group_select",
-            label = NULL,
-            choices = NULL,
-            width = "100%",
-            options = list(
-              placeholder = "Choose target group...",
-              maxOptions = 12L
-            )
-          ),
-          actionButton(
-            "next_data_target_group",
-            NULL,
-            icon = icon("chevron-right"),
-            width = "100%"
-          )
-        ),
-        uiOutput("data_target_group_position_ui")
-      ),
+      data_group_picker_ui("data_target_group_select"),
       card(
         card_header("Time series"),
         plotOutput("uploaded_time_series_plot", height = "380px")

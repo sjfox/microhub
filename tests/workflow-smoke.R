@@ -5,6 +5,25 @@ testServer(server, {
     country_select = "Paraguay", seasonality = "E", forecast_horizon = 4, data_type = "count",
     retrospective_data_type = "count", retrospective_seasonality = "E", retrospective_horizon = 4)
   process_uploaded_data(list(name = "Paraguay-example.csv", datapath = file.path(getwd(), "data/microhub-template.csv")))
+  # A file that fails is not loaded: its problems are listed and the data in
+  # use stay (server/data_setup.R, shared with Test model performance).
+  loaded_rows <- nrow(rv$raw_data)
+  bad_csv <- tempfile(fileext = ".csv")
+  utils::write.csv(data.frame(date = "2025-01-04", group = "A", amount = 1), bad_csv, row.names = FALSE)
+  process_uploaded_data(list(name = "bad.csv", datapath = bad_csv))
+  expect_equal(nrow(rv$raw_data), loaded_rows)
+  expect_true(rv$valid_data)
+  expect_match(rv$upload_errors, "Missing columns", all = FALSE)
+  session$flushReact()
+  expect_match(output$active_dataset_ui$html, "This file was not loaded", fixed = TRUE)
+  expect_match(output$active_dataset_ui$html, "Paraguay-example.csv", fixed = TRUE)
+  # Choosing a data type the data do not fit blocks runs until it changes back.
+  session$setInputs(data_type = "proportion")
+  expect_false(rv$valid_data)
+  expect_match(rv$upload_errors, "outside the 0-1 range")
+  session$setInputs(data_type = "count")
+  expect_true(rv$valid_data)
+  expect_null(rv$upload_errors)
   session$flushReact()
   expect_true(rv$valid_data)
   # The template's last week (21 Sep 2024) is half-reported: the best guess

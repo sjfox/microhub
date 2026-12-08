@@ -1,19 +1,8 @@
 # Data upload and settings ====================================================
 
-# Country selector → update hidden seasonality radio
-observeEvent(input$country_select, {
-  req(input$country_select)
-  zone <- epizone_data$epi_zone[epizone_data$COUNTRY == input$country_select]
-  if (length(zone) == 1 && !is.na(zone)) {
-    updateRadioButtons(session, "seasonality", selected = zone)
-  }
-}, ignoreInit = FALSE)
-
-# Zone badge rendered below the country selector (zone_badge() in R/utils.R)
-output$zone_badge_ui <- renderUI({
-  req(input$seasonality, input$country_select)
-  zone_badge(input$seasonality)
-})
+# The shared pieces are in server/data_setup.R; Test model performance uses
+# the same ones.
+link_country_to_zone("country_select", "seasonality", "zone_badge_ui")
 
 # Download template
 output$download_template <- downloadHandler(
@@ -27,102 +16,10 @@ output$download_template <- downloadHandler(
   }
 )
 
-selected_data_target_group <- reactiveVal(NULL)
+selected_data_target_group <- data_group_picker("data_target_group_select", target_groups)
 
-observeEvent(target_groups(), {
-  groups <- target_groups()
-  req(length(groups) > 0)
-
-  current_group <- isolate(selected_data_target_group())
-  selected_group <- if (!is.null(current_group) && current_group %in% groups) {
-    current_group
-  } else if ("Overall" %in% groups) {
-    "Overall"
-  } else {
-    groups[[1]]
-  }
-
-  selected_data_target_group(selected_group)
-  updateSelectizeInput(
-    session,
-    "data_target_group_select",
-    choices = groups,
-    selected = selected_group,
-    server = TRUE
-  )
-}, ignoreInit = FALSE)
-
-observeEvent(input$data_target_group_select, {
-  req(input$data_target_group_select)
-  selected_data_target_group(input$data_target_group_select)
-}, ignoreInit = TRUE)
-
-move_data_target_group <- function(step) {
-  groups <- target_groups()
-  req(length(groups) > 0)
-
-  current_group <- selected_data_target_group()
-  current_index <- match(current_group, groups)
-  if (is.na(current_index)) {
-    current_index <- 1L
-  }
-
-  next_index <- ((current_index - 1L + step) %% length(groups)) + 1L
-  next_group <- groups[[next_index]]
-
-  selected_data_target_group(next_group)
-  updateSelectizeInput(
-    session,
-    "data_target_group_select",
-    selected = next_group
-  )
-}
-
-observeEvent(input$previous_data_target_group, {
-  move_data_target_group(-1L)
-})
-
-observeEvent(input$next_data_target_group, {
-  move_data_target_group(1L)
-})
-
-output$data_target_group_position_ui <- renderUI({
-  groups <- target_groups()
-  current_group <- selected_data_target_group()
-  req(length(groups) > 0, current_group)
-
-  current_index <- match(current_group, groups)
-  if (is.na(current_index)) {
-    current_index <- 1L
-  }
-
-  tags$p(
-    class = "plot-helper-text",
-    style = "margin:0;",
-    paste0(current_index, " of ", length(groups), ": ", current_group)
-  )
-})
-
-clear_data_upload_messages <- function() {
-  removeUI(selector = "#error_message > *", immediate = TRUE)
-}
-
-clear_pending_upload <- function() {
-  rv$pending_upload <- NULL
-}
-
-set_upload_status <- function(message = NULL, type = "info") {
-  rv$upload_status_message <- if (is.null(message)) {
-    NULL
-  } else {
-    list(message = message, type = type)
-  }
-}
-
-# Neighbor graph upload =======================================================
-# Feedback is rendered from reactive state rather than injected with insertUI
-# (as the main data upload does), because the graph is re-validated whenever the
-# primary dataset changes and insertUI would accumulate stale alerts.
+# Neighbor graph template =====================================================
+# (The upload itself: server/inla_files.R.)
 
 output$neighbor_graph_template_ui <- renderUI({
   # Deliberately NOT gated on rv$raw_data: with no data loaded the handler
@@ -236,291 +133,55 @@ output$download_season_groups_template <- downloadHandler(
 # The neighbor graph and seasonal groups uploads themselves: server/inla_files.R.
 
 process_uploaded_data <- function(file_info) {
-  clear_data_upload_messages()
-
-  rv$raw_data <- NULL
-  rv$valid_data <- NULL
-  rv$active_upload_name <- NULL
   rv$run_all_results <- NULL
-  set_upload_status()
-
-  # Default the Data Type control to the scale of the file being uploaded.
-  # Done before validation because validate_data() enforces the 0-1 bound for
-  # "proportion": validating first would reject count data whenever the control
-  # happened to be left on "proportion", and never reach the detection.
-  detected_type <- tryCatch(
-    detect_data_type(
-      readr::read_csv(file_info$datapath, show_col_types = FALSE)$value
-    ),
-    error = function(e) isolate(data_type())
-  )
-
-  if (!identical(detected_type, isolate(data_type()))) {
-    updateRadioButtons(session, "data_type", selected = detected_type)
-  }
-
-  validation_results <- tryCatch(
-    validate_data(file_info$datapath, data_type = detected_type),
-    error = function(e) {
-      insertUI(
-        selector = "#error_message",
-        where = "beforeEnd",
-        ui = div(class = "alert alert-danger", paste("Error:", e$message))
-      )
-      return(NULL)
-    }
-  )
-
-  if (is.null(validation_results)) {
-    return(invisible(NULL))
-  }
-
-  if (length(validation_results) == 0) {
-    rv$valid_data <- TRUE
-
-    insertUI(
-      selector = "#error_message",
-      where = "beforeEnd",
-      ui = div(
-        class = "alert alert-success",
-        icon("circle-check", style = "margin-right:2px"),
-        paste0(
-          "All data validation checks passed! Data Type set to \"",
-          if (identical(detected_type, "proportion")) "Proportion (0-1)" else "Counts",
-          "\" from the scale of your values -- change it above if that's wrong."
-        )
-      )
-    )
-
-    rv$raw_data <- read_raw_data(file_info$datapath)
-    rv$active_upload_name <- file_info$name
-    rv$active_upload_datapath <- file_info$datapath
-
-    upload_country <- if (is_example_upload(file_info$name)) EXAMPLE_COUNTRY else country_from_upload_filename(
-      filename = file_info$name,
-      epizone_data = epizone_data,
-      default = NA_character_
-    )
-    if (is.na(upload_country)) {
-      upload_country <- "Paraguay"
-      showNotification(
-        paste(
-          "The file name doesn't include a country, so the seasonal pattern is set to Paraguay.",
-          "Please choose your country under \"Country / seasonal pattern\":",
-          "it tells the models when your respiratory season usually happens."
-        ),
-        type = "warning",
-        duration = NULL
-      )
-    }
-
-    updateSelectizeInput(
-      session,
-      "country_select",
-      choices = epizone_choices,
-      selected = upload_country
-    )
-
-    updateDateInput(
-      session,
-      "forecast_date",
-      value = if (is_example_upload(file_info$name)) max(rv$raw_data$date) + 4L else Sys.Date()
-    )
-    # The example's data are final, so no recent weeks need excluding.
-    if (is_example_upload(file_info$name)) {
-      updateSelectInput(session, "data_to_drop", selected = "0 weeks")
-    }
-  } else {
-    rv$valid_data <- FALSE
-
-    all_errors <- unlist(validation_results, recursive = TRUE)
-
-    insertUI(
-      selector = "#error_message",
-      where = "beforeEnd",
-      ui = div(
-        class = "alert alert-danger",
-        icon("circle-exclamation", style = "margin-right:2px"),
-        tags$strong("Please review the following errors, correct them in your data, and re-upload."),
-        tags$br(),
-        tags$br(),
-        tags$strong("Validation Errors:"),
-        tags$ul(lapply(all_errors, tags$li))
-      )
-    )
-  }
+  check <- check_weekly_upload(file_info$datapath, fallback_type = isolate(data_type()))
+  if (!adopt_weekly_upload(rv, check, file_info)) return(invisible(NULL))
+  clear_inla_files(rv)
+  if (!identical(check$data_type, isolate(data_type()))) updateRadioButtons(session, "data_type", selected = check$data_type)
+  example <- is_example_upload(file_info$name)
+  set_upload_country("country_select", file_info$name, known = if (example) EXAMPLE_COUNTRY)
+  updateDateInput(session, "forecast_date", value = if (example) max(rv$raw_data$date) + 4L else Sys.Date())
+  # The example's data are final, so no recent weeks need excluding.
+  if (example) updateSelectInput(session, "data_to_drop", selected = "0 weeks")
 }
 
-# Re-validate the currently-loaded dataset against a newly selected Data
-# Type. ignoreInit = TRUE: on session start data_type() first resolves to its
-# default with no data loaded yet, so there's nothing to re-check.
-observeEvent(data_type(), {
-  req(rv$raw_data, rv$active_upload_datapath)
+recheck_data_type(rv, data_type)
 
-  clear_data_upload_messages()
-
-  validation_results <- tryCatch(
-    validate_data(rv$active_upload_datapath, data_type = data_type()),
-    error = function(e) {
-      insertUI(
-        selector = "#error_message",
-        where = "beforeEnd",
-        ui = div(class = "alert alert-danger", paste("Error:", e$message))
-      )
-      return(NULL)
-    }
-  )
-
-  if (is.null(validation_results)) {
-    rv$valid_data <- FALSE
-    return(invisible(NULL))
-  }
-
-  if (length(validation_results) == 0) {
-    rv$valid_data <- TRUE
-  } else {
-    rv$valid_data <- FALSE
-    all_errors <- unlist(validation_results, recursive = TRUE)
-    type_label <- if (identical(data_type(), "proportion")) "Proportion (0-1)" else "Counts"
-
-    insertUI(
-      selector = "#error_message",
-      where = "beforeEnd",
-      ui = div(
-        class = "alert alert-danger",
-        icon("circle-exclamation", style = "margin-right:2px"),
-        tags$strong(sprintf(
-          "Your currently loaded data does not pass validation for Data Type \"%s\".",
-          type_label
-        )),
-        tags$br(),
-        "Switch Data Type back, or re-upload data matching the selected type, before running any models.",
-        tags$br(),
-        tags$br(),
-        tags$strong("Validation Errors:"),
-        tags$ul(lapply(all_errors, tags$li))
-      )
-    )
-  }
-}, ignoreInit = TRUE)
-
-# Read uploaded data
+# Uploading over forecasts asks first (ask_before_replacing()).
+replace_forecasts_text <- "This clears the forecasts shown. Download them first under 3. Export if you need to keep them."
 observeEvent(input$dataframe, {
   req(input$dataframe)
-
-  if (!is.null(rv$raw_data) && has_forecasts_in_memory(rv)) {
-    rv$pending_upload <- list(
-      name = input$dataframe$name,
-      datapath = input$dataframe$datapath,
-      size = input$dataframe$size,
-      type = input$dataframe$type
-    )
-
-    showModal(modalDialog(
-      title = "Replace Current Data?",
-      tags$p("Uploading this dataset will clear all forecasts currently in memory."),
-      tags$p("We recommend downloading your current forecasts before continuing."),
-      footer = tagList(
-        actionButton("cancel_replace_data", "Cancel", class = "btn btn-secondary"),
-        actionButton("confirm_replace_data", "Continue", class = "btn btn-danger")
-      ),
-      easyClose = FALSE
-    ))
-  } else {
-    clear_pending_upload()
-    process_uploaded_data(input$dataframe)
+  upload <- list(name = input$dataframe$name, datapath = input$dataframe$datapath)
+  if (!ask_before_replacing(rv, upload, !is.null(rv$raw_data) && has_forecasts_in_memory(rv),
+                            "confirm_replace_data", replace_forecasts_text)) {
+    process_uploaded_data(upload)
   }
 })
 
 observeEvent(input$confirm_replace_data, {
   req(rv$pending_upload)
-
   removeModal()
+  upload <- rv$pending_upload
+  rv$pending_upload <- NULL
   reset_forecast_state(rv, session)
-  process_uploaded_data(rv$pending_upload)
-  clear_pending_upload()
+  process_uploaded_data(upload)
 })
 
-observeEvent(input$cancel_replace_data, {
-  removeModal()
-  clear_pending_upload()
-  set_upload_status("Replacement canceled. The previously loaded dataset remains active.", "warning")
-})
+render_data_plots(
+  ids = list(time_series = "uploaded_time_series_plot", season = "uploaded_resp_season_plot", preview = "data_preview"),
+  data = reactive(rv$raw_data), forecast_date = reactive(input$forecast_date),
+  seasonality = reactive(input$seasonality), data_to_drop = reactive(input$data_to_drop),
+  group = selected_data_target_group)
 
-# Data preview
-output$data_preview <- renderDT({
-  req(rv$raw_data)
-  datatable(rv$raw_data |> arrange(desc(date)), rownames = FALSE, filter = "top", selection = "none")
-})
-
-output$uploaded_time_series_plot <- renderPlot({
-  req(rv$raw_data, input$forecast_date, input$data_to_drop, selected_data_target_group())
-  plot_uploaded_time_series(
-    raw_data = rv$raw_data,
-    forecast_date = input$forecast_date,
-    data_to_drop = input$data_to_drop,
-    target_group = selected_data_target_group()
-  )
-})
-
-output$uploaded_resp_season_plot <- renderPlot({
-  req(rv$raw_data, input$forecast_date, input$seasonality, input$data_to_drop, selected_data_target_group())
-  plot_uploaded_resp_season_series(
-    raw_data = rv$raw_data,
-    forecast_date = input$forecast_date,
-    seasonality = input$seasonality,
-    data_to_drop = input$data_to_drop,
-    target_group = selected_data_target_group()
-  )
-})
-
-output$active_dataset_ui <- renderUI({
-  if (is.null(rv$active_upload_name) && is.null(rv$upload_status_message)) {
-    return(NULL)
-  }
-
-  panels <- list()
-
-  if (!is.null(rv$active_upload_name)) {
-    panels[[length(panels) + 1]] <- if (is_example_upload(rv$active_upload_name)) {
-      div(
-        class = "alert alert-secondary",
-        style = "padding:8px 12px; margin-bottom:8px;",
-        tags$strong("Example data (workshop Exercise 1): "),
-        "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
-        "September 2023 to the week ending 3 Jan 2026, with state populations. ",
-        "The forecast date is set to 7 Jan 2026, so the forecast starts with the week ending 10 Jan 2026. ",
-        "The US influenza season usually runs September\u2013May (Zone B), so the country below is set to the United States. ",
-        "With your own data, choose your own country."
-      )
-    } else {
-      div(
-        class = "alert alert-secondary",
-        style = "padding:8px 12px; margin-bottom:8px;",
-        tags$strong("Current dataset: "),
-        rv$active_upload_name
-      )
-    }
-  }
-
-  if (!is.null(rv$upload_status_message)) {
-    status_class <- switch(
-      rv$upload_status_message$type,
-      "warning" = "alert alert-warning",
-      "success" = "alert alert-success",
-      "danger" = "alert alert-danger",
-      "alert alert-info"
-    )
-
-    panels[[length(panels) + 1]] <- div(
-      class = status_class,
-      style = "padding:8px 12px; margin-bottom:8px;",
-      rv$upload_status_message$message
-    )
-  }
-
-  tagList(panels)
-})
+output$active_dataset_ui <- renderUI(data_upload_status_ui(rv, EXAMPLE_DATA_NAME, div(
+  class = "alert alert-secondary",
+  style = "padding:8px 12px; margin-bottom:8px;",
+  tags$strong("Example data (workshop Exercise 1): "),
+  "weekly influenza hospital admissions for Delaware, Florida, Georgia, Maryland and North Carolina, ",
+  "September 2023 to the week ending 3 Jan 2026, with state populations. ",
+  "The forecast date is set to 7 Jan 2026, so the forecast starts with the week ending 10 Jan 2026. ",
+  "The US influenza season usually runs September\u2013May (Zone B), so the country below is set to the United States. ",
+  "With your own data, choose your own country.")))
 
 # Enable/disable run model buttons based on whether data is loaded and valid
 observe({

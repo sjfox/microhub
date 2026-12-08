@@ -15,28 +15,7 @@ comparison_data_groups <- reactive({
   req(retrospective$raw_data)
   sort(unique(as.character(retrospective$raw_data$target_group)))
 })
-
-observeEvent(comparison_data_groups(), {
-  groups <- comparison_data_groups()
-  current <- isolate(input$comparison_data_group)
-  updateSelectizeInput(session, "comparison_data_group", choices = groups,
-                       selected = if (!is.null(current) && current %in% groups) current else groups[[1]])
-})
-
-move_comparison_data_group <- function(step) {
-  groups <- comparison_data_groups()
-  at <- match(input$comparison_data_group, groups)
-  if (is.na(at)) at <- 1L
-  updateSelectizeInput(session, "comparison_data_group", selected = groups[[(at - 1L + step) %% length(groups) + 1L]])
-}
-observeEvent(input$previous_comparison_data_group, move_comparison_data_group(-1L))
-observeEvent(input$next_comparison_data_group, move_comparison_data_group(1L))
-
-comparison_selected_group <- reactive({
-  group <- input$comparison_data_group
-  req(group, group %in% comparison_data_groups())
-  group
-})
+comparison_selected_group <- data_group_picker("comparison_data_group", comparison_data_groups)
 
 comparison_last_data_date <- reactive({
   req(retrospective$raw_data)
@@ -49,31 +28,13 @@ comparison_evaluation_window <- reactive({
   range(as.Date(dates))
 })
 
-output$comparison_time_series_plot <- renderPlot({
-  plot_uploaded_time_series(
-    raw_data = retrospective$raw_data,
-    forecast_date = comparison_last_data_date(),
-    data_to_drop = input_or_default(input$retrospective_data_to_drop, "0 weeks"),
-    target_group = comparison_selected_group(),
-    evaluation_window = comparison_evaluation_window()
-  )
-})
-
-output$comparison_resp_season_plot <- renderPlot({
-  req(input$retrospective_seasonality)
-  plot_uploaded_resp_season_series(
-    raw_data = retrospective$raw_data,
-    forecast_date = comparison_last_data_date(),
-    seasonality = input$retrospective_seasonality,
-    data_to_drop = input_or_default(input$retrospective_data_to_drop, "0 weeks"),
-    target_group = comparison_selected_group()
-  )
-})
-
-output$comparison_data_preview <- renderDT({
-  req(retrospective$raw_data)
-  datatable(retrospective$raw_data |> dplyr::arrange(dplyr::desc(date)), rownames = FALSE, filter = "top", selection = "none")
-})
+render_data_plots(
+  ids = list(time_series = "comparison_time_series_plot", season = "comparison_resp_season_plot",
+             preview = "comparison_data_preview"),
+  data = reactive(retrospective$raw_data), forecast_date = comparison_last_data_date,
+  seasonality = reactive(input$retrospective_seasonality),
+  data_to_drop = reactive(input_or_default(input$retrospective_data_to_drop, "0 weeks")),
+  group = comparison_selected_group, evaluation_window = comparison_evaluation_window)
 
 # The comparison's training series with seasons left out, as on Data & run.
 comparison_training_data <- reactive({
@@ -82,35 +43,27 @@ comparison_training_data <- reactive({
   df$date <- as.Date(df$date)
   remove_seasons(df, comparison_safeguards()$excluded_seasons, input$retrospective_seasonality)
 })
-output$comparison_training_series_ui <- renderUI({
-  req(length(input$retrospective_excluded_seasons) > 0)
-  training_series_card("comparison_season_join_warning_ui", "comparison_training_series_plot")
-})
-output$comparison_season_join_warning_ui <- renderUI(
-  season_join_warning(attr(comparison_training_data(), "season_joins"), retrospective_data_type()))
-output$comparison_training_series_plot <- renderPlot(
-  plot_training_series(comparison_training_data(), comparison_selected_group()))
+render_training_series("comparison_", reactive(input$retrospective_excluded_seasons), comparison_training_data,
+                       retrospective_data_type, comparison_selected_group)
 
 # Example data ---------------------------------------------------------------
 
 use_comparison_example <- function() {
   process_retrospective_upload(list(name = COMPARISON_EXAMPLE_NAME,
-                                    datapath = file.path(getwd(), "data", COMPARISON_EXAMPLE_FILE)))
+                                    datapath = file.path(getwd(), "data", COMPARISON_EXAMPLE_FILE)),
+                               country = EXAMPLE_COUNTRY)
   req(isTRUE(retrospective$valid_data))
   updateRadioButtons(session, "retrospective_data_type", selected = "count")
-  updateSelectizeInput(session, "retrospective_country_select", selected = EXAMPLE_COUNTRY)
   updateSelectInput(session, "retrospective_start_week", selected = COMPARISON_EXAMPLE_WEEKS[[1]])
   updateSelectInput(session, "retrospective_end_week", selected = COMPARISON_EXAMPLE_WEEKS[[2]])
   updateSelectInput(session, "retrospective_data_to_drop", selected = "0 weeks")
   set_comparison_training_settings(character(), TRUE)
 }
 observeEvent(input$load_comparison_example, {
-  if (!is.null(retrospective$result)) {
-    retrospective$pending_upload <- list(example = TRUE)
-    showModal(modalDialog(title = "Use the example data?",
-      "This replaces the comparison shown here. Save it first under 3. Export if you need to keep it.",
-      footer = tagList(modalButton("Keep comparison"), actionButton("confirm_retrospective_file_upload", "Use example"))))
-  } else use_comparison_example()
+  if (!ask_before_replacing(retrospective, list(kind = "example"), !is.null(retrospective$result),
+                            "confirm_retrospective_file_upload", replace_comparison_text)) {
+    use_comparison_example()
+  }
 })
 
 # Running and finished comparisons ------------------------------------------

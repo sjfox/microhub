@@ -361,6 +361,56 @@ detect_data_type_by_group <- function(values, groups, default = "count") {
   )
 }
 
+# The message for values that do not fit `data_type`, or NULL.
+data_type_value_error <- function(values, data_type = "count") {
+  if (identical(data_type, "proportion")) {
+    if (any(values < 0 | values > 1, na.rm = TRUE)) {
+      return("The 'value' column contains values outside the 0-1 range. Proportions must be expressed as a fraction between 0 and 1 (e.g. 0.42, not 42 or 42%).")
+    }
+    return(NULL)
+  }
+  if (any(values < 0, na.rm = TRUE)) return("The 'value' column contains negative values. Counts must be zero or positive.")
+  # Counts models round forecasts to whole numbers, which would turn
+  # proportions like 0.04 into 0. Refuse rather than silently do that.
+  if (all(values <= 1, na.rm = TRUE) && any(abs(values - round(values)) > 1e-8, na.rm = TRUE)) {
+    return("Every value is between 0 and 1 and some are fractions, so this looks like proportion data. Choose \"Proportion (0-1)\" as the data type, or upload counts.")
+  }
+  NULL
+}
+
+# Messages for data that do not fit the chosen data type: one type, or for a
+# file of several datasets a named list with one type per dataset.
+data_type_errors <- function(data, data_type, group_col = NULL) {
+  values <- suppressWarnings(as.numeric(data$value))
+  if (is.list(data_type) && !is.null(group_col) && group_col %in% names(data)) {
+    groups <- as.character(data[[group_col]])
+    return(unlist(lapply(names(data_type), function(g) {
+      msg <- data_type_value_error(values[groups == g], data_type[[g]])
+      if (!is.null(msg)) paste0("Dataset \"", g, "\": ", msg)
+    })))
+  }
+  msg <- data_type_value_error(values, as.character(unlist(data_type))[1])
+  if (is.null(msg)) character() else msg
+}
+
+# Checks an uploaded weekly data file, for either workflow. The data type is
+# taken from the scale of the values (per dataset when `group_col` is in the
+# file), and the file is checked against it. Returns the data when it passes.
+check_weekly_upload <- function(datapath, fallback_type = "count", group_col = NULL) {
+  peek <- tryCatch(readr::read_csv(datapath, show_col_types = FALSE), error = function(e) NULL)
+  has_values <- !is.null(peek) && "value" %in% names(peek)
+  has_groups <- !is.null(group_col) && !is.null(peek) && group_col %in% names(peek)
+  detected <- if (has_values) tryCatch(detect_data_type(peek$value), error = function(e) fallback_type) else fallback_type
+  group_types <- if (has_groups && has_values) detect_data_type_by_group(peek$value, peek[[group_col]]) else NULL
+  errors <- tryCatch(unlist(validate_data(datapath, data_type = if (has_groups) NULL else detected), recursive = TRUE),
+                     error = function(e) paste("Error:", conditionMessage(e)))
+  data <- if (length(errors) == 0) read_raw_data(datapath) else NULL
+  if (!is.null(data) && has_groups) errors <- data_type_errors(data, group_types, group_col)
+  if (length(errors) > 0) data <- NULL
+  list(ok = length(errors) == 0, errors = unname(errors), data = data,
+       data_type = detected, group_data_type = group_types, has_groups = has_groups)
+}
+
 validate_data <- function(file, data_type = "count") {
   error_list <- list()
   df <- read_csv(file, show_col_types = FALSE)
@@ -401,23 +451,10 @@ validate_data <- function(file, data_type = "count") {
     )
   } else {
     # Check 3b: value must be within the valid range for the selected data type
-    if (identical(data_type, "proportion")) {
-      if (any(df$value < 0 | df$value > 1, na.rm = TRUE)) {
-        error_list$check3b <-
-          "The 'value' column contains values outside the 0-1 range. Proportions must be expressed as a fraction between 0 and 1 (e.g. 0.42, not 42 or 42%)."
-      }
-    } else {
-      if (any(df$value < 0, na.rm = TRUE)) {
-        error_list$check3b <-
-          "The 'value' column contains negative values. Counts must be zero or positive."
-      } else if (all(df$value <= 1, na.rm = TRUE) &&
-                 any(abs(df$value - round(df$value)) > 1e-8, na.rm = TRUE)) {
-        # Counts models round forecasts to whole numbers, which would turn
-        # proportions like 0.04 into 0. Refuse rather than silently do that.
-        error_list$check3b <-
-          "Every value is between 0 and 1 and some are fractions, so this looks like proportion data. Choose \"Proportion (0-1)\" as the data type, or upload counts."
-      }
-    }
+    # (skipped with data_type = NULL: a file of several datasets is checked
+    # per dataset by data_type_errors()).
+    range_error <- if (is.null(data_type)) NULL else data_type_value_error(df$value, data_type)
+    if (!is.null(range_error)) error_list$check3b <- range_error
 
     # Check 3c: No missing values
     n_na <- sum(is.na(df$value))

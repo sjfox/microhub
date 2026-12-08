@@ -1,6 +1,6 @@
 # Plan: two parallel workflows (Real-time forecast and Compare past performance)
 
-Status: proposed, awaiting approval (7 December 2026).
+Status: implemented on `phase-2-shared-workflow` (Phase 1 on main, Phase 2 on the branch; December 2026).
 
 ## Goal
 

@@ -27,6 +27,6 @@ tests/
 src-tauri/
 desktop-ui/
 node_modules/
-"old INLA/"
-"Claude outputs/"
+old INLA/
+Claude outputs/
 .github/

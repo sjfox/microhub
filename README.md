@@ -284,7 +284,7 @@ FourCAT still requires its optional Python environment for source installations;
 -   **Tests:** `Rscript run_tests.R` runs the unit tests and `Rscript tests/workflow-smoke.R` runs the app's main workflow headlessly. Both run on every pull request (`.github/workflows/tests.yml`), and the Docker image is only published when they pass.
 -   **Model validation suite:** `validation/` scores every model on real data before a release. `Rscript validation/fetch_data.R` downloads US hospital admissions for influenza, COVID-19 and RSV (national, states and territories, with the weekly data snapshots published by the CDC forecast hubs) and WHO FluNet/FluID series for 12 countries with different seasonal patterns. `Rscript validation/run_suite.R --workers 28` runs weekly retrospective forecasts for two seasons in parallel (about 1–2 hours on a 32-core machine; rerunning resumes), and `Rscript validation/summarize.R` writes `validation/results/full/report.html` with relative WIS, coverage and pass/fail release checks. See `validation/data/README.md` for sources and caveats.
 -   **Version:** `R/version.R` is the single source of the app version. `tools/check-version.sh` checks that `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` match, and that a release tag equals `v` + that version.
--   Planning notes and reviews from development are in `dev-notes/`.
+-   Planning notes and reviews from development are in `dev-notes/`; finished plans are in `dev-notes/archive/`.
 
 ---
 

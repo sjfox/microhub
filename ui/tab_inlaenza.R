@@ -3,15 +3,7 @@ nav_panel(
   model_tab_shell(
     summary_text = ui_summary("inlaenza"),
     methodology_link_id = "modal_inla_methodology",
-    controls = tagList(
-      control_section(
-        "Run Model",
-        actionButton(
-          "run_inla",
-          "Run INFLAenza"
-        )
-      ),
-      control_section("Model Settings", uiOutput("research_config_ui_inla")),
+    controls = explore_variant_controls("inla", "INFLAenza", extra =
       tags$details(tags$summary("Spatial and seasonal data"),
       tags$hr(),
       strong("Neighbor Graph (optional)"),
@@ -54,7 +46,8 @@ nav_panel(
       uiOutput("inla_season_action_ui")
       )
     ),
-    plot_output = plotOutput("inla_plots", height = "720px"),
+    plot_output = explore_plot_output("inla"),
+    plot_help = EXPLORE_PLOT_HELP,
     download_button = downloadButton(
       "inla_plot_download",
       "Download INFLAenza Plot (.png)"

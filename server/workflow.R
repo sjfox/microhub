@@ -35,10 +35,16 @@ prepare_forecast_run <- function(config_id) {
     rv$outside_model_validations <- list()
     rv$last_outside_model_validation <- NULL
   }
-  # A member rerun invalidates the derived ensemble even if its settings match.
-  clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
-  rv$ensemble_members <- NULL
-  rv$ensemble_method <- NULL
+  # Rerunning a member of the combined forecast invalidates it even if its
+  # settings match; another configuration (a variant run in Explore models)
+  # leaves it as it is.
+  label <- model_configs()$label[model_configs()$id == config_id]
+  members <- rv$ensemble_members
+  if (is.null(members) || length(label) == 0 || label %in% members) {
+    clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
+    rv$ensemble_members <- NULL
+    rv$ensemble_method <- NULL
+  }
   rv$model_results[[config_id]] <- NULL
   rv$forecast_signature <- current_forecast_signature()
 }

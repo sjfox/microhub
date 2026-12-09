@@ -105,6 +105,27 @@ model_tab_shell <- function(
   )
 }
 
+# Explore models: each model's page runs one variant at a time from a form of
+# its settings (left) and plots the forecast of the variant picked under
+# Forecast shown (right). See server/explore_models.R.
+explore_variant_controls <- function(model_id, model_label, extra = NULL) {
+  tagList(
+    control_section("Run a variant",
+      uiOutput(paste0("explore_form_ui_", model_id)),
+      actionButton(paste0("run_", model_id), paste("Run", model_label), class = "btn-primary mt-2")),
+    extra
+  )
+}
+
+explore_plot_output <- function(model_id) {
+  tagList(
+    uiOutput(paste0("explore_shown_ui_", model_id)),
+    plotOutput(paste0(model_id, "_plots"), height = "720px")
+  )
+}
+
+EXPLORE_PLOT_HELP <- "Every variant of this model that has a forecast is listed under Forecast shown, whether it ran here or with Generate forecast."
+
 # Shared setup panel pieces ----------------------------------------------------
 # Real-time forecast > 1. Data & run and Test model performance > 1. Data &
 # setup are built from these, so the two panels have the same sections,

@@ -106,21 +106,9 @@ clear_model_run_output <- function(rv_key, plot_output_id, download_button_id) {
   disable(download_button_id)
 }
 
-# Every model has an Explore models plot (FourCAT's lives under Development).
-research_plot_model_ids <- names(model_catalog())
-
-clear_research_plots <- function() {
-  rv$research_plot_label <- list()
-  for (model_id in research_plot_model_ids) {
-    output[[paste0(model_id, "_plots")]] <- renderPlot(NULL)
-    disable(paste0(model_id, "_plot_download"))
-  }
-}
-
 clear_default_model_suite_outputs <- function() {
   rv$model_results <- list()
   rv$last_generate_ids <- NULL
-  clear_research_plots()
   clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
   rv$ensemble_members <- NULL
   rv$ensemble_method <- NULL
@@ -147,24 +135,6 @@ model_results_in_order <- function() {
   if (length(results) == 0) return(list())
   order_ids <- intersect(model_configs()$id, names(results))
   results[c(order_ids, setdiff(names(results), order_ids))]
-}
-
-show_research_plot <- function(config, formatted) {
-  model_id <- config$model_id
-  rv$research_plot_label[[model_id]] <- config$label
-  plot_grid_obj <- build_model_plot(formatted, config$label)
-  plot_path <- file.path(session_plot_dir, paste0(
-    "plot-", gsub("[^a-z0-9]+", "_", tolower(config$label)), "_", get_reference_date_label(formatted), ".png"
-  ))
-  output[[paste0(model_id, "_plots")]] <- renderPlot({
-    save_model_plot_png(plot_path, plot_grid_obj)
-    enable(paste0(model_id, "_plot_download"))
-    plot_grid_obj
-  }, res = FORECAST_PLOT_SCREEN_RES)
-  output[[paste0(model_id, "_plot_download")]] <- downloadHandler(
-    filename = function() basename(plot_path),
-    content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }
-  )
 }
 
 # INFLAenza falls back when a spatial or seasonal-group fit was asked for but
@@ -249,30 +219,10 @@ run_model_config <- function(config, show_progress = TRUE) {
     # used (.json), even if the configuration is edited afterwards.
     attr(formatted, "microhub_config") <- config
     rv$model_results[[config$id]] <- formatted
-    model_progress(0.8, "Plotting results...", show_progress)
-    show_research_plot(config, formatted)
     model_progress(1, "Done", show_progress)
     invisible(formatted)
   })
 }
-
-# Research tabs: run the configuration picked on that model's tab. Errors are
-# shown rather than ending the Shiny observer.
-run_research_model <- function(model_id) {
-  config <- research_selected_config(model_id)
-  if (is.null(config)) {
-    showNotification(paste("Add a", model_plain_label(model_id), "configuration first."), type = "warning")
-    return(invisible(NULL))
-  }
-  tryCatch(run_model_config(config), error = function(e) {
-    if (inherits(e, "shiny.silent.error")) return(invisible(NULL))
-    showNotification(paste0(config$label, " failed: ", conditionMessage(e)), type = "error", duration = NULL)
-    invisible(NULL)
-  })
-}
-
-# Kept for scripts and tests: run a model's Research-tab configuration.
-run_baseline_regular_model <- function(show_progress = TRUE) run_model_config(research_selected_config("baseline_regular"), show_progress)
 
 run_default_model_suite <- function() {
   req(rv$raw_data, isTRUE(rv$valid_data))

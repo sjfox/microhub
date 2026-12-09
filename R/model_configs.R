@@ -336,6 +336,39 @@ add_model_configs <- function(configs, new_rows) {
   list(configs = configs, added = added, duplicates = unique(duplicates))
 }
 
+# Explore models runs one variant at a time from a form of settings and an
+# optional name. Settings already in the list reuse that configuration (and
+# its name); new settings are added to the list. A variant is ticked for
+# Generate forecast or comparisons only when asked (`forecast`, `compare`),
+# and an existing configuration's ticks are only ever turned on here.
+# `reserved` are other names in use (uploaded outside models). Returns
+# list(configs, config = the configuration to run, added = TRUE/FALSE,
+# renamed_from = the name typed when the settings already existed under
+# another name, else NULL).
+explore_variant_config <- function(configs, model_id, params, label = "", forecast = FALSE, compare = FALSE,
+                                   reserved = character()) {
+  label <- trimws(label %||% "")
+  row <- new_model_config(model_id, params, label = label, forecast = forecast, compare = compare)
+  if (row$id %in% configs$id) {
+    at <- which(configs$id == row$id)
+    if (isTRUE(forecast)) configs$forecast[[at]] <- TRUE
+    if (isTRUE(compare)) configs$compare[[at]] <- TRUE
+    existing <- configs$label[[at]]
+    renamed_from <- if (nzchar(label) && !identical(tolower(label), tolower(existing))) label
+    return(list(configs = configs, config = configs[at, , drop = FALSE], added = FALSE, renamed_from = renamed_from))
+  }
+  if (nzchar(label)) {
+    problem <- model_config_label_problem(label, model_id, configs)
+    if (!is.null(problem)) stop(problem, call. = FALSE)
+  }
+  added <- add_model_configs(configs, row)
+  config <- added$configs[added$configs$id == row$id, , drop = FALSE]
+  if (tolower(config$label) %in% tolower(reserved)) {
+    stop("\"", config$label, "\" is the name of an uploaded outside model. Give this variant another name.", call. = FALSE)
+  }
+  list(configs = added$configs, config = config, added = TRUE, renamed_from = NULL)
+}
+
 # Replaces configuration `id` with new settings and/or label, keeping its
 # position and ticks. Errors (with a user-facing message) on a duplicate of
 # another configuration or an unacceptable label.

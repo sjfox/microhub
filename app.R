@@ -117,7 +117,7 @@ ui <- page_navbar(
       source("ui/tab_ensemble.R", local = TRUE)$value,
       source("ui/tab_download.R", local = TRUE)$value,
       nav_panel("4. Explore models", value = "explore",
-        tags$p(class = "workflow-intro", "Try one model configuration at a time on your real-time data and see its forecast. Each forecast you run here is added to Results and Export. Settings are shared with Generate forecast and Test model performance."),
+        tags$p(class = "workflow-intro", "Try one variant of a model at a time on your real-time data: set its settings on the left, select Run, and see its forecast on the right. Each variant you run is added to your model list (unticked unless you ask) and its forecast to Results and Export; the combined forecast is unchanged."),
         navset_card_underline(id = "explore_nav",
           source("ui/tab_inlaenza.R", local = TRUE)$value,
           source("ui/tab_calcopycat.R", local = TRUE)$value,
@@ -144,7 +144,7 @@ server <- function(input, output, session) {
   source("server/data_upload.R", local = TRUE)
   source("server/model_runs.R",  local = TRUE)
   source("server/model_configs.R", local = TRUE)
-  source("server/research_runs.R", local = TRUE)  # 4. Explore models
+  source("server/explore_models.R", local = TRUE)  # 4. Explore models
   source("server/download.R",    local = TRUE)
   source("server/ensemble.R",    local = TRUE)
   source("server/retrospective.R", local = TRUE)

@@ -373,3 +373,37 @@ test_that("INFLAenza's spatial structure is offered only from Research, unless a
   other <- model_catalog()$inla$params$seasonal
   expect_identical(editor_param_spec("seasonal", other, "shared"), other)
 })
+
+test_that("Explore models variants reuse matching settings or join the list unticked", {
+  configs <- default_model_configs()
+  # New settings: added after the model's other configurations, unticked.
+  out <- explore_variant_config(configs, "starima", list(fourier_k = "1"))
+  expect_true(out$added)
+  expect_identical(out$config$label, "STArima (K: 1)")
+  expect_false(out$config$forecast)
+  expect_false(out$config$compare)
+  expect_equal(nrow(out$configs), nrow(configs) + 1)
+  expect_identical(out$configs$id[which(out$configs$id == out$config$id) - 1], new_model_config("starima")$id)
+  # Ticks only when asked; a typed name is used.
+  out2 <- explore_variant_config(out$configs, "starima", list(fourier_k = "2"), label = "Two waves",
+                                 forecast = TRUE, compare = TRUE)
+  expect_identical(out2$config$label, "Two waves")
+  expect_true(out2$config$forecast)
+  expect_true(out2$config$compare)
+  # Settings already in the list rerun that configuration under its name.
+  again <- explore_variant_config(out2$configs, "starima", list(fourier_k = "1"), label = "Another name")
+  expect_false(again$added)
+  expect_identical(again$config$label, "STArima (K: 1)")
+  expect_identical(again$renamed_from, "Another name")
+  expect_identical(again$configs, out2$configs)
+  expect_null(explore_variant_config(out2$configs, "starima", list(fourier_k = "1"), label = "stArima (k: 1)")$renamed_from)
+  # Asking for ticks turns them on for an existing configuration, never off.
+  ticked <- explore_variant_config(out2$configs, "starima", list(fourier_k = "1"), compare = TRUE)
+  expect_true(ticked$config$compare)
+  expect_true(explore_variant_config(configs, "starima", list())$config$forecast)
+  # Names: taken by another configuration, or by an outside model.
+  expect_error(explore_variant_config(out2$configs, "starima", list(fourier_k = "4"), label = "Two waves"),
+               "already called")
+  expect_error(explore_variant_config(configs, "starima", list(fourier_k = "4"), label = "Hub model",
+                                      reserved = "Hub model"), "outside model")
+})

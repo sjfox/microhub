@@ -12,6 +12,7 @@
   - A file of several datasets that are all proportions is accepted.
 - **Out-of-date results are detected the same way on both pages**: the settings a result was made with are kept and compared with the current ones. On Test model performance, changing a setting back makes the comparison current again, a changed data type or INFLAenza file now means comparing again from scratch, and opening a saved comparison no longer relies on a timing guard.
 - The INFLAenza file messages on both pages say how to use the file (Real-time offers a button; a comparison's spatial structure is set in Explore models).
+- **Explore models runs one variant at a time from its settings.** Each model's page shows all of its settings, an optional name and two ticks (**Also use in Generate forecast**, **Also include in comparisons**); **Run** fits exactly those settings. New settings join the model list unticked unless ticked here; settings already in the list rerun that configuration. **Forecast shown** lists the model's variants with a current forecast and the plot follows it (it used to show whichever variant ran last, whatever the picker said), with **Copy these settings to the form**. Running a variant that is not in the combined forecast no longer discards the combined forecast.
 - **The PDF report is no longer offered** on Real-time forecast's Export page: it mostly repeated the plots PDF. Its code is kept (`R/report.R`, `output$download_report_pdf`) so it can be brought back.
 - Real-time forecast's plots on screen (Results and Explore models) have larger text, points and lines, in proportion with the downloaded plots.
 - **Forecast plots have the model's name as their title and a legend** under the plot in place of the written key (Reported data, Same weeks last year, Omitted; Most likely value, 50% and 95% likely ranges), on Results, the plots PDF and Explore models. The dataset and page number, when there are any, are in a line under the title. Test model performance's past-forecasts plot has the same legend.
@@ -23,6 +24,7 @@
 - Model lists everywhere (run buttons, comparison choices, plot downloads) come from `model_catalog()`; the old GBQR entry points `fit_process_newgbqr()` and `fit_process_pargbqr()` are gone (use `fit_process_flexgbqr()`), and `%||%` is the one null-default helper.
 - The comparison server code is split by job: `server/retrospective.R` (state, data, running), `server/comparison_ensemble.R` (scoring reference, combined forecast) and `server/comparison_results.R` (summary, plots, tables, download).
 - `fit_process_inla()` is broken into named steps (`inla_ar_hyper()`, `resolve_inla_seasonal()`, `resolve_inla_interaction()`, `fit_inla_model()`) with identical forecasts, and ~570 lines of commented-out INLA code are removed.
+- Explore models: `server/explore_models.R` (form, run and Forecast shown) and `explore_variant_config()` (R/model_configs.R) replace `server/research_runs.R`, the Research pickers and `show_research_plot()`.
 - `.dockerignore` now excludes `old INLA/` and `Claude outputs/` (the quoted patterns matched nothing). Finished planning notes are in `dev-notes/archive/`.
 
 # MicroHub 2.1.0

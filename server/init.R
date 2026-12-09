@@ -14,8 +14,6 @@ rv <- new_workflow_state(
   quantiles_needed = c(0.01, 0.025, seq(0.05, 0.95, by = 0.05), 0.975, 0.99),
   # Weekly forecasts, one entry per model configuration id (server/model_runs.R).
   model_results = list(),
-  # Which configuration each Research model plot shows (model id -> name).
-  research_plot_label = list(),
   # Configuration ids the last Generate forecast ran.
   last_generate_ids = NULL,
   ensemble = NULL,
@@ -72,7 +70,6 @@ reset_forecast_state <- function(rv, session) {
   rv$forecast_signature <- NULL
   if (exists("download_models_seen", inherits = TRUE)) download_models_seen <<- NULL
   rv$model_results <- list()
-  rv$research_plot_label <- list()
   rv$last_generate_ids <- NULL
   rv$ensemble <- NULL
   rv$ensemble_members <- NULL
@@ -85,7 +82,6 @@ reset_forecast_state <- function(rv, session) {
   clear_inla_files(rv)
   rv$run_all_results <- NULL
 
-  clear_research_plots()
   output$ensemble_plots <- renderPlot(NULL)
 
   disable("run_all_default_models")

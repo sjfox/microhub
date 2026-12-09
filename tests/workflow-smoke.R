@@ -244,26 +244,72 @@ testServer(server, {
   session$setInputs(confirm_replace_model_configs = 2)
   expect_identical(model_configs(), default_model_configs())
 
-  # Explore models tabs run the picked configuration; models without settings
-  # get their only configuration on first use.
-  model_configs(add_model_configs(default_model_configs(), new_model_config("starima", list(fourier_k = "1"), forecast = FALSE))$configs)
-  k1 <- model_configs()$id[model_configs()$label == "STArima (K: 1)"]
+  # Explore models: Run fits exactly the form's settings, one variant at a
+  # time; new settings join the model list unticked; Forecast shown lists the
+  # model's variants with a forecast, and the plot follows it. A variant that
+  # is not a member leaves the combined forecast alone.
+  model_configs(default_model_configs())
+  run_default_model_suite()
+  expect_true(has_forecast_rows(rv$ensemble))
+  ensemble_before <- rv$ensemble
+  default_st <- new_model_config("starima")$id
   session$flushReact()
-  session$setInputs(research_config_starima = k1)
-  expect_identical(research_selected_config("starima")$id, k1)
-  session$flushReact()
-  # The details and Edit button follow the picked configuration.
-  expect_match(output$research_config_detail_starima$html, "Not used in Generate forecast")
-  expect_match(output$research_config_edit_starima$html, k1, fixed = TRUE)
-  run_research_model("starima")
+  expect_identical(unname(explore_shown_choices("starima")), default_st)
+  expect_match(output$explore_form_ui_starima$html, "Also use in Generate forecast", fixed = TRUE)
+  session$setInputs(explore_starima_p_fourier_k = "1", explore_starima_name = "",
+                    explore_starima_forecast = FALSE, explore_starima_compare = FALSE)
+  n_configs <- nrow(model_configs())
+  run_explore_variant("starima")
+  k1 <- new_model_config("starima", list(fourier_k = "1"))$id
+  k1_row <- model_configs()[model_configs()$id == k1, ]
+  expect_identical(k1_row$label, "STArima (K: 1)")
+  expect_false(k1_row$forecast)
+  expect_false(k1_row$compare)
+  expect_equal(nrow(model_configs()), n_configs + 1)
   expect_gt(nrow(rv$model_results[[k1]]), 0)
+  expect_true(forecasts_current())
+  expect_identical(rv$ensemble, ensemble_before)
+  expect_true("STArima (K: 1)" %in% combined_results()$model)
   session$flushReact()
-  expect_match(output$research_config_detail_starima$html, "The plot shows:\\s*<strong>STArima \\(K: 1\\)</strong>")
-  default_st <- model_configs()$id[model_configs()$label == "STArima"]
-  session$setInputs(research_config_starima = default_st)
-  session$flushReact()
-  expect_match(output$research_config_detail_starima$html, "Select Run to see STArima.", fixed = TRUE)
-  expect_identical(research_selected_config("fourcat")$model_id, "fourcat")
+  expect_identical(explore_shown_config("starima")$id, k1)
+  expect_match(output$explore_shown_ui_starima$html, "Forecast shown", fixed = TRUE)
+  expect_match(output$explore_shown_detail_starima$html, "Not used in Generate forecast")
+  png_path <- output$starima_plot_download
+  expect_match(basename(png_path), "starima_k_1")
+  expect_identical(readBin(png_path, "raw", 4), as.raw(c(0x89, 0x50, 0x4e, 0x47)))
+  # The plot follows Forecast shown.
+  session$setInputs(explore_starima_shown = default_st)
+  expect_identical(explore_shown_config("starima")$id, default_st)
+  expect_match(basename(output$starima_plot_download), "plot-starima_")
+  # The same settings under a new name rerun the existing configuration.
+  session$setInputs(explore_starima_name = "My K1")
+  run_explore_variant("starima")
+  expect_equal(nrow(model_configs()), n_configs + 1)
+  expect_identical(model_configs()$label[model_configs()$id == k1], "STArima (K: 1)")
+  expect_identical(explore_shown_config("starima")$id, k1)
+  # A name already used by another configuration is refused.
+  session$setInputs(explore_starima_p_fourier_k = "2", explore_starima_name = "STArima (K: 1)")
+  run_explore_variant("starima")
+  expect_equal(nrow(model_configs()), n_configs + 1)
+  # Asked for, the new variant is ticked for Generate forecast.
+  session$setInputs(explore_starima_name = "", explore_starima_forecast = TRUE)
+  run_explore_variant("starima")
+  k2 <- new_model_config("starima", list(fourier_k = "2"))$id
+  expect_true(model_configs()$forecast[model_configs()$id == k2])
+  expect_false(model_configs()$compare[model_configs()$id == k2])
+  expect_true(k2 %in% rv$last_generate_ids)
+  expect_identical(rv$ensemble, ensemble_before)
+  # Copy the recommended variant's settings to the form; rerunning it (a
+  # member) clears the combined forecast.
+  session$setInputs(explore_starima_shown = default_st)
+  session$setInputs(explore_starima_copy = 1)
+  expect_identical(explore_form_base$starima, new_model_config("starima")$params[[1]])
+  session$setInputs(explore_starima_p_fourier_k = "3", explore_starima_forecast = FALSE)
+  run_explore_variant("starima")
+  expect_null(rv$ensemble)
+  expect_identical(explore_shown_config("starima")$id, default_st)
+  # Models without settings (FourCAT) get their only configuration on first use.
+  expect_identical(explore_add_variant("fourcat", list())$model_id, "fourcat")
   expect_true("fourcat" %in% model_configs()$model_id)
   model_configs(default_model_configs())
   session$setInputs(forecast_horizon = 4)

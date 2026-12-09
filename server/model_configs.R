@@ -16,11 +16,6 @@ comparison_locked_ids <- function() {
 
 model_config_editor <- reactiveValues(mode = NULL, id = NULL, model_id = NULL, context = "forecast", base = NULL)
 
-# Configuration each Research picker should show after the next re-render
-# (set when a configuration is added or edited from that tab; editing changes
-# its id, so the picker's previous value no longer exists).
-research_picker_next <- reactiveValues()
-
 # Table ------------------------------------------------------------------------
 
 model_config_row_button <- function(action, id, icon_name, title, disabled = FALSE) {
@@ -106,8 +101,8 @@ model_config_editor_choices <- function() {
 
 model_param_input_id <- function(param_name) paste0("mc_p_", param_name)
 
-model_param_widget <- function(param_name, spec, value, multi = FALSE, research = FALSE) {
-  id <- model_param_input_id(param_name)
+model_param_widget <- function(param_name, spec, value, multi = FALSE, research = FALSE,
+                               id = model_param_input_id(param_name)) {
   spec <- editor_param_spec(param_name, spec, value, research)
   widget <- if (!multi) {
     retrospective_parameter_input_widget(id, utils::modifyList(spec, list(default = value)))
@@ -257,11 +252,6 @@ observeEvent(input$mc_save, {
       # generated it (update_model_config() keeps names the user typed).
       if (identical(label, configs$label[configs$id == model_config_editor$id])) label <- ""
       updated <- update_model_config(configs, model_config_editor$id, candidates[[1]], label)
-      # Edited settings give the configuration a new id; keep the Research
-      # picker on it rather than letting it fall back to another one.
-      if (identical(model_config_editor$context, "research")) {
-        research_picker_next[[model_id]] <- model_config_key(model_id, candidates[[1]])
-      }
       list(configs = updated,
            message = "Configuration updated. Generate the forecast or run the comparison again to use it.")
     } else {
@@ -275,7 +265,6 @@ observeEvent(input$mc_save, {
         forecast = identical(context, "forecast"), compare = TRUE)))
       added <- add_model_configs(configs, rows)
       if (length(added$added) == 0) stop("These settings already exist as: ", paste(added$duplicates, collapse = ", "), call. = FALSE)
-      if (identical(context, "research")) research_picker_next[[model_id]] <- added$added[[1]]
       list(configs = added$configs,
            message = sprintf("Added %d configuration%s%s.", length(added$added), if (length(added$added) == 1) "" else "s",
                              switch(context, forecast = ", ticked for Forecast and Compare", compare = ", ticked for Compare",
@@ -399,71 +388,7 @@ apply_pending_model_configs <- function(mode) {
 observeEvent(input$confirm_replace_model_configs, apply_pending_model_configs("replace"))
 observeEvent(input$confirm_add_model_configs, apply_pending_model_configs("add"))
 
-# Research tabs ----------------------------------------------------------------
-
-research_selected_config <- function(model_id) {
-  configs <- model_configs()
-  mine <- configs[configs$model_id == model_id, , drop = FALSE]
-  if (nrow(mine) == 0) {
-    # Models without settings (FourCAT) need no editing: create their only
-    # configuration on first use.
-    if (length(model_catalog()[[model_id]]$params) > 0) return(NULL)
-    row <- new_model_config(model_id, forecast = FALSE, compare = FALSE)
-    model_configs(dplyr::bind_rows(configs, row))
-    return(row)
-  }
-  picked <- input[[paste0("research_config_", model_id)]]
-  if (!is.null(picked) && picked %in% mine$id) return(mine[mine$id == picked, , drop = FALSE])
-  if (any(mine$forecast)) return(mine[which(mine$forecast)[[1]], , drop = FALSE])
-  mine[1, , drop = FALSE]
-}
-
-lapply(c("baseline_seasonal", "inla", "calcopycat", "newgbqr", "starima"), function(model_id) {
-  select_id <- paste0("research_config_", model_id)
-  # The picker re-renders only when the configurations change, keeping the
-  # user's choice; the details below follow the choice.
-  output[[paste0("research_config_ui_", model_id)]] <- renderUI({
-    configs <- model_configs()
-    mine <- configs[configs$model_id == model_id, , drop = FALSE]
-    add_button <- tags$button(type = "button", class = "btn btn-sm btn-outline-primary", `data-config-action` = "add-model",
-                              `data-config-model` = model_id, `data-config-context` = "research", icon("plus"), " Add a variant")
-    if (nrow(mine) == 0) {
-      return(tagList(tags$p(class = "plot-helper-text", "No configurations of this model. Add one to run it."), add_button))
-    }
-    current <- isolate(input[[select_id]])
-    next_id <- isolate(research_picker_next[[model_id]])
-    selected <- if (!is.null(next_id) && next_id %in% mine$id) next_id else
-      if (!is.null(current) && current %in% mine$id) current else isolate(research_selected_config(model_id))$id
-    research_picker_next[[model_id]] <- NULL
-    tagList(
-      selectInput(select_id, "Configuration", choices = stats::setNames(mine$id, mine$label), selected = selected),
-      uiOutput(paste0("research_config_detail_", model_id)),
-      tags$div(class = "d-flex gap-2 flex-wrap", uiOutput(paste0("research_config_edit_", model_id), inline = TRUE), add_button),
-      tags$p(class = "plot-helper-text mt-2", "Settings are shared: changes here apply to Generate forecast and Test model performance.")
-    )
-  })
-  output[[paste0("research_config_detail_", model_id)]] <- renderUI({
-    cfg <- research_selected_config(model_id)
-    req(cfg)
-    shown <- rv$research_plot_label[[model_id]]
-    tags$div(
-      tags$p(class = "model-config-summary", model_config_summary(model_id, cfg$params[[1]]), tags$br(),
-             if (isTRUE(cfg$forecast)) "Used in Generate forecast." else "Not used in Generate forecast.",
-             if (isTRUE(cfg$compare)) " Included in comparisons." else " Not in comparisons."),
-      if (!is.null(shown)) tags$p(class = if (identical(shown, cfg$label)) "plot-helper-text" else "text-warning-emphasis small",
-        "The plot shows: ", tags$strong(shown),
-        if (!identical(shown, cfg$label)) paste0(". Select Run to see ", cfg$label, "."))
-    )
-  })
-  output[[paste0("research_config_edit_", model_id)]] <- renderUI({
-    cfg <- research_selected_config(model_id)
-    req(cfg)
-    tags$button(type = "button", class = "btn btn-sm btn-outline-secondary", `data-config-action` = "edit",
-                `data-config-id` = cfg$id, `data-config-context` = "research", icon("pen"), " Edit settings")
-  })
-})
-
-# Research > INFLAenza files: offer to use them ---------------------------------
+# Explore models > INFLAenza files: offer to use them ---------------------------
 
 inla_forecast_configs <- function() {
   configs <- model_configs()

@@ -146,7 +146,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": the uploaded seasonal grouping does not distinguish these target groups, so '",
       params$seasonal, "' was replaced by '", seasonal_used,
-      "'. Upload a seasonal grouping in Real-time forecast › Explore models › INFLAenza to fit separate curves."
+      "'. Upload a seasonal grouping in Real-time forecast › Explore models › INFLAenza › Advanced settings to fit separate curves."
     ), type = "warning", duration = 12)
   }
   interaction_used <- attr(results, "interaction_used")
@@ -154,7 +154,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": no usable neighbor graph for these target groups, so the '", params$interaction,
       "' structure was replaced by '", interaction_used,
-      "'. Upload a neighbor graph in Real-time forecast › Explore models › INFLAenza to fit the spatial model."
+      "'. Upload a neighbor graph in Real-time forecast › Explore models › INFLAenza › Advanced settings to fit the spatial model."
     ), type = "warning", duration = 12)
   }
 }

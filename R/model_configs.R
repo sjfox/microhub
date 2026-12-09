@@ -57,7 +57,7 @@ model_catalog <- function() {
           label = "Seasonality", short = "Seasonality", type = "choice", default = "shared",
           choices = c("Shared across all groups (default)" = "shared", "One curve per seasonal group" = "season_group",
                       "One curve per target group" = "target_group"),
-          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Real-time forecast › Explore models › INFLAenza).",
+          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Real-time forecast › Explore models › INFLAenza › Advanced settings).",
           advanced = TRUE
         ),
         interaction = list(
@@ -65,7 +65,7 @@ model_catalog <- function() {
           choices = c("Exchangeable (default)" = "exchangeable", "Independent (iid)" = "iid", "None (shared trend)" = "none",
                       "Exchangeable + main trend" = "exchangeable_main", "Independent + main trend" = "iid_main",
                       "Spatial (neighbor graph)" = "besagproper"),
-          help = "How target groups' trends relate. Spatial (Real-time forecast › Explore models › INFLAenza only) needs a neighbor graph; without one it falls back to Exchangeable.",
+          help = "How target groups' trends relate. Spatial (set in Real-time forecast › Explore models › INFLAenza) needs a neighbor graph, uploaded under its Advanced settings; without one it falls back to Exchangeable.",
           advanced = TRUE
         )
       )

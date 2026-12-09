@@ -104,8 +104,8 @@ model_tab_shell <- function(
 
 # Explore models: each model's page runs one variant at a time from a form of
 # its settings (left) and plots the forecast of the variant picked under
-# Forecast shown (right). See server/explore_models.R. `extra` goes under the
-# Run button (INFLAenza's files).
+# Forecast shown (right). See server/explore_models.R. `extra` goes in an
+# Advanced settings section under the Run button (INFLAenza's files).
 explore_model_page <- function(model_id, model_label, summary_name, methodology_link_id, extra = NULL) {
   model_tab_shell(
     summary_text = ui_summary(summary_name),
@@ -114,7 +114,9 @@ explore_model_page <- function(model_id, model_label, summary_name, methodology_
     controls = tagList(
       uiOutput(paste0("explore_form_ui_", model_id)),
       actionButton(paste0("run_", model_id), paste("Run", model_label), class = "btn-primary w-100 mt-2"),
-      extra
+      tags$p(class = "plot-helper-text mt-2",
+        "Each variant you run is added to 3. Models, unticked for Generate forecast and comparisons."),
+      if (!is.null(extra)) tags$details(class = "model-config-advanced mt-2", tags$summary("Advanced settings"), extra)
     ),
     plot_output = tagList(
       uiOutput(paste0("explore_shown_ui_", model_id)),

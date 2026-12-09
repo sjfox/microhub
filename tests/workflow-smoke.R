@@ -255,9 +255,12 @@ testServer(server, {
   default_st <- new_model_config("starima")$id
   session$flushReact()
   expect_identical(unname(explore_shown_choices("starima")), default_st)
-  expect_match(output$explore_form_ui_starima$html, "Also use in Generate forecast", fixed = TRUE)
-  session$setInputs(explore_starima_p_fourier_k = "1", explore_starima_name = "",
-                    explore_starima_forecast = FALSE, explore_starima_compare = FALSE)
+  expect_match(output$explore_form_ui_starima$html, "Variant name (optional)", fixed = TRUE)
+  expect_match(output$explore_form_ui_starima$html, "Reset to default", fixed = TRUE)
+  expect_no_match(output$explore_form_ui_starima$html, "Also use in", fixed = TRUE)
+  expect_no_match(output$explore_form_ui_newgbqr$html, "More settings", fixed = TRUE)
+  expect_match(output$explore_form_ui_newgbqr$html, "explore_newgbqr_p_num_leaves", fixed = TRUE)
+  session$setInputs(explore_starima_p_fourier_k = "1", explore_starima_name = "")
   n_configs <- nrow(model_configs())
   run_explore_variant("starima")
   k1 <- new_model_config("starima", list(fourier_k = "1"))$id
@@ -291,20 +294,19 @@ testServer(server, {
   session$setInputs(explore_starima_p_fourier_k = "2", explore_starima_name = "STArima (K: 1)")
   run_explore_variant("starima")
   expect_equal(nrow(model_configs()), n_configs + 1)
-  # Asked for, the new variant is ticked for Generate forecast.
-  session$setInputs(explore_starima_name = "", explore_starima_forecast = TRUE)
+  # Another new variant also joins the list unticked.
+  session$setInputs(explore_starima_name = "")
   run_explore_variant("starima")
   k2 <- new_model_config("starima", list(fourier_k = "2"))$id
-  expect_true(model_configs()$forecast[model_configs()$id == k2])
+  expect_false(model_configs()$forecast[model_configs()$id == k2])
   expect_false(model_configs()$compare[model_configs()$id == k2])
-  expect_true(k2 %in% rv$last_generate_ids)
   expect_identical(rv$ensemble, ensemble_before)
   # Copy the recommended variant's settings to the form; rerunning it (a
   # member) clears the combined forecast.
   session$setInputs(explore_starima_shown = default_st)
   session$setInputs(explore_starima_copy = 1)
   expect_identical(explore_form_base$starima, new_model_config("starima")$params[[1]])
-  session$setInputs(explore_starima_p_fourier_k = "3", explore_starima_forecast = FALSE)
+  session$setInputs(explore_starima_p_fourier_k = "3")
   run_explore_variant("starima")
   expect_null(rv$ensemble)
   expect_identical(explore_shown_config("starima")$id, default_st)

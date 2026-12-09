@@ -1,8 +1,8 @@
 nav_panel(
   title = "INFLAenza",
   explore_model_page("inla", "INFLAenza", "inlaenza", "modal_inla_methodology", extra =
-      tags$details(class = "mt-3", tags$summary("Spatial and seasonal data files"),
-      strong("Neighbor Graph (optional)"),
+      tagList(
+      tags$div(class = "fw-bold mt-2", "Neighbor graph (optional)"),
       helpText(
         HTML(
           "A two-column CSV naming which target groups border each other. ",
@@ -21,7 +21,7 @@ nav_panel(
       uiOutput("neighbor_graph_status_ui"),
       uiOutput("inla_graph_action_ui"),
       tags$hr(),
-      strong("Seasonal Groups (optional)"),
+      tags$div(class = "fw-bold", "Seasonal groups (optional)"),
       helpText(
         HTML(
           "A two-column CSV assigning target groups to seasonal groups, for ",

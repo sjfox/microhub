@@ -1,11 +1,11 @@
 # Real-time forecast > 4. Explore models =======================================
 #
 # Each model's page (ui/tab_*.R) runs one variant at a time. The left side is
-# a form of the model's settings, an optional name and two ticks; Run fits
-# exactly what the form shows. The variant is looked up in the shared model
-# list by its settings: settings already there rerun that configuration,
-# new settings are added, ticked for Generate forecast or comparisons only if
-# asked (explore_variant_config(), R/model_configs.R). The right side plots
+# a form of all the model's settings and an optional name; Run fits exactly
+# what the form shows. The variant is looked up in the shared model list by
+# its settings: settings already there rerun that configuration, new
+# settings are added unticked for Generate forecast and comparisons
+# (explore_variant_config(), R/model_configs.R). The right side plots
 # the variant picked under "Forecast shown": every variant of the model with
 # a current forecast, whether it ran here or with Generate forecast.
 
@@ -37,15 +37,14 @@ lapply(explore_model_ids, function(model_id) {
       model_param_widget(nm, specs[[nm]], base[[nm]] %||% specs[[nm]]$default, research = TRUE,
                          id = explore_input_id(model_id, paste0("p_", nm)), help_tooltip = TRUE)
     })
-    advanced <- vapply(specs, function(sp) isTRUE(sp$advanced), logical(1))
     tagList(
+      tags$div(class = "control-section-title", "Settings"),
       if (length(specs) == 0) tags$p(class = "plot-helper-text", "This model has no settings.") else tagList(
-        widgets[!advanced],
-        if (any(advanced)) tags$details(class = "model-config-advanced", tags$summary("More settings"), widgets[advanced]),
-        actionLink(explore_input_id(model_id, "reset"), "Reset to recommended", class = "small d-block mb-3"),
-        textInput(explore_input_id(model_id, "name"), "Name (optional)", placeholder = "Named after its settings")),
-      checkboxInput(explore_input_id(model_id, "forecast"), "Also use in Generate forecast", FALSE),
-      checkboxInput(explore_input_id(model_id, "compare"), "Also include in comparisons", FALSE)
+        widgets,
+        if (identical(model_id, "inla")) tags$p(class = "plot-helper-text",
+          "One curve per seasonal group, and the spatial group structures, need a file under Advanced settings below."),
+        actionLink(explore_input_id(model_id, "reset"), "Reset to default", class = "small d-block mb-3"),
+        textInput(explore_input_id(model_id, "name"), "Variant name (optional)", placeholder = "Named after its settings"))
     )
   })
   observeEvent(input[[explore_input_id(model_id, "reset")]], redraw_explore_form(model_id, model_param_defaults(model_id)))
@@ -66,14 +65,9 @@ explore_form_params <- function(model_id) {
 
 # Adds (or finds) the variant in the shared list and returns its
 # configuration; errors with a message for the user.
-explore_add_variant <- function(model_id, params, label = "", forecast = FALSE, compare = FALSE) {
-  if (isTRUE(compare) && isTRUE(comparison_job$busy)) {
-    showNotification("A comparison is running, so the variant is not ticked for comparisons. Tick it under 3. Models afterwards.",
-                     type = "warning")
-    compare <- FALSE
-  }
-  result <- explore_variant_config(model_configs(), model_id, params, label = label, forecast = forecast,
-                                   compare = compare, reserved = names(rv$outside_models))
+explore_add_variant <- function(model_id, params, label = "") {
+  result <- explore_variant_config(model_configs(), model_id, params, label = label,
+                                   reserved = names(rv$outside_models))
   model_configs(result$configs)
   if (!is.null(result$renamed_from)) {
     showNotification(paste0("These settings are already in your model list as \"", result$config$label,
@@ -85,9 +79,7 @@ explore_add_variant <- function(model_id, params, label = "", forecast = FALSE, 
 run_explore_variant <- function(model_id) {
   config <- tryCatch(
     explore_add_variant(model_id, explore_form_params(model_id),
-                        label = input[[explore_input_id(model_id, "name")]] %||% "",
-                        forecast = isTRUE(input[[explore_input_id(model_id, "forecast")]]),
-                        compare = isTRUE(input[[explore_input_id(model_id, "compare")]])),
+                        label = input[[explore_input_id(model_id, "name")]] %||% ""),
     error = function(e) e)
   if (inherits(config, "error")) {
     showNotification(conditionMessage(config), type = "error")
@@ -100,11 +92,6 @@ run_explore_variant <- function(model_id) {
     NULL
   })
   if (is.null(ran)) return(invisible(NULL))
-  # A variant ticked for Generate forecast now has its forecast, so Results
-  # need not say it is missing from the last Generate run.
-  if (isTRUE(config$forecast) && !is.null(rv$last_generate_ids)) {
-    rv$last_generate_ids <- union(rv$last_generate_ids, config$id)
-  }
   explore_shown_selected[[model_id]] <- config$id
   updateSelectInput(session, explore_input_id(model_id, "shown"), selected = config$id)
   invisible(ran)

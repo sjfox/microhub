@@ -357,7 +357,9 @@ output$download_plots_pdf <- downloadHandler(
   }
 )
 
-# Enable the report button once an Ensemble has been generated
+# The PDF report. Its controls are hidden for now (see ui/tab_download.R);
+# this code is kept, and still exercised by tests/workflow-smoke.R, so it can
+# be brought back. Enable the report button once an Ensemble has been generated
 observe({
   if (forecasts_current() && has_forecast_rows(rv$ensemble)) {
     enable("download_report_pdf")

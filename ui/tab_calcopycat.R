@@ -13,7 +13,7 @@ nav_panel(
       ),
       control_section("Model Settings", uiOutput("research_config_ui_calcopycat"))
     ),
-    plot_output = plotOutput("calcopycat_plots", height = "600px"),
+    plot_output = plotOutput("calcopycat_plots", height = "720px"),
     download_button = downloadButton(
       "calcopycat_plot_download",
       "Download Copycat Plot (.png)"

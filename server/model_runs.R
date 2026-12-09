@@ -160,7 +160,7 @@ show_research_plot <- function(config, formatted) {
     save_model_plot_png(plot_path, plot_grid_obj)
     enable(paste0(model_id, "_plot_download"))
     plot_grid_obj
-  })
+  }, res = FORECAST_PLOT_SCREEN_RES)
   output[[paste0(model_id, "_plot_download")]] <- downloadHandler(
     filename = function() basename(plot_path),
     content = function(file) { req(forecasts_current()); file.copy(plot_path, file, overwrite = TRUE) }

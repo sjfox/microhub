@@ -13,7 +13,7 @@ nav_panel(
       ),
       control_section("Model Settings", uiOutput("research_config_ui_starima"))
     ),
-    plot_output = plotOutput("starima_plots", height = "600px"),
+    plot_output = plotOutput("starima_plots", height = "720px"),
     download_button = downloadButton(
       "starima_plot_download",
       "Download STArima Plot (.png)"

@@ -13,7 +13,7 @@ nav_panel(
       ),
       control_section("Model Settings", uiOutput("research_config_ui_newgbqr"))
     ),
-    plot_output = plotOutput("newgbqr_plots", height = "600px"),
+    plot_output = plotOutput("newgbqr_plots", height = "720px"),
     download_button = downloadButton(
       "newgbqr_plot_download",
       "Download flexGBQR Plot (.png)"

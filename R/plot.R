@@ -279,11 +279,19 @@ chunk_target_groups <- function(groups, per_page = MAX_GROUPS_PER_PLOT) {
   unname(split(groups, ceiling(seq_along(groups) / per_page)))
 }
 
-# Screen height for a faceted forecast plot of `n_groups` groups.
-forecast_plot_height <- function(n_groups) {
-  if (n_groups <= 1) return(460)
-  rows <- ceiling(n_groups / choose_forecast_facet_cols(n_groups))
-  max(460, 120 + 240 * rows)
+# Real-time forecast's on-screen plots are drawn at this resolution (Shiny's
+# default is 72), so their text, points and lines are as large relative to
+# the plot as in the downloaded PNG and PDF.
+FORECAST_PLOT_SCREEN_RES <- 110
+
+# Screen height for a faceted forecast plot of `n_groups` groups. `scale`
+# makes it taller for plots drawn at FORECAST_PLOT_SCREEN_RES.
+forecast_plot_height <- function(n_groups, scale = 1) {
+  height <- if (n_groups <= 1) 460 else {
+    rows <- ceiling(n_groups / choose_forecast_facet_cols(n_groups))
+    max(460, 120 + 240 * rows)
+  }
+  round(height * scale)
 }
 
 # `evaluation_window` (Test model performance): c(first, last) forecast week.

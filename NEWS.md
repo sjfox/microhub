@@ -1,7 +1,7 @@
 # Unreleased
 
 ## Workflow
-- **Several datasets in one file on both pages.** A `dataset` column (formerly `retrospective_group`, still read) now works on Real-time forecast as well as Test model performance, the same way on both: each dataset is forecast on its own with its own country and data type, chosen under 2. Settings; the data panel and Results show one dataset at a time; the combined forecast is built per dataset; exports carry a `dataset` column, hub files go in a folder per dataset, and the report has a section per dataset. Outside model files need the `dataset` column too. Previously Real-time forecast accepted such a file without warning and mixed the datasets together.
+- **Several datasets in one file on both pages.** A `dataset` column (formerly `retrospective_group`, still read) now works on Real-time forecast as well as Test model performance, the same way on both: each dataset is forecast on its own with its own country and data type, chosen under 2. Settings; the data panel and Results show one dataset at a time; the combined forecast is built per dataset; exports carry a `dataset` column and hub files go in a folder per dataset. Outside model files need the `dataset` column too. Previously Real-time forecast accepted such a file without warning and mixed the datasets together.
 - The data panel on Test model performance shows one dataset at a time (it mixed datasets that share target group names), and the comparison's text says "dataset" where it said "group".
 - A spatial INFLAenza configuration can now be compared across datasets when one neighbour graph links each dataset's target groups (the same age groups in each country, say); it was always refused.
 - **Both workflows now run on the same code for their data**, so they behave the same way:
@@ -12,6 +12,8 @@
   - A file of several datasets that are all proportions is accepted.
 - **Out-of-date results are detected the same way on both pages**: the settings a result was made with are kept and compared with the current ones. On Test model performance, changing a setting back makes the comparison current again, a changed data type or INFLAenza file now means comparing again from scratch, and opening a saved comparison no longer relies on a timing guard.
 - The INFLAenza file messages on both pages say how to use the file (Real-time offers a button; a comparison's spatial structure is set in Explore models).
+- **The PDF report is no longer offered** on Real-time forecast's Export page: it mostly repeated the plots PDF. Its code is kept (`R/report.R`, `output$download_report_pdf`) so it can be brought back.
+- Real-time forecast's plots on screen (Results and Explore models) have larger text, points and lines, in proportion with the downloaded plots.
 - **Forecast plots have the model's name as their title and a legend** under the plot in place of the written key (Reported data, Same weeks last year, Omitted; Most likely value, 50% and 95% likely ranges), on Results, the plots PDF and Explore models. The dataset and page number, when there are any, are in a line under the title. Test model performance's past-forecasts plot has the same legend.
 - The seasonal zone badge no longer shows garbled dashes when R runs without a UTF-8 locale.
 

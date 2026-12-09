@@ -180,7 +180,8 @@ forecast_result_plot_obj <- reactive({
                    groups = if (length(groups) > 0) groups else NULL, dataset = forecast_result_dataset())
 })
 output$forecast_result_plot <- renderPlot(forecast_result_plot_obj(),
-  height = function() forecast_plot_height(max(1L, length(forecast_result_groups()))))
+  height = function() forecast_plot_height(max(1L, length(forecast_result_groups())), scale = 1.25),
+  res = FORECAST_PLOT_SCREEN_RES)
 # The PNG download follows whichever model is on screen (Ensemble by default).
 observe({
   toggleState("ensemble_plot_download",

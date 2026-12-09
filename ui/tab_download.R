@@ -2,7 +2,7 @@ nav_panel(
   title = "3. Export", value = "export",
   # Same layout as Test model performance's 3. Export: an intro line, then
   # the results themselves on the left and plots/settings on the right.
-  tags$p(class = "workflow-intro", "Download the forecasts, plots, report and the model settings used."),
+  tags$p(class = "workflow-intro", "Download the forecasts, plots and the model settings used."),
   layout_columns(
     col_widths = c(6, 6),
     card(
@@ -61,18 +61,16 @@ nav_panel(
     ),
     card(
       class = "app-card",
-      card_header("Plots, report and settings"),
+      card_header("Plots and settings"),
       tags$p("One PDF with every forecast plot from 2. Results: a page for each model, with up to 6 target groups on a page."),
       downloadButton("download_plots_pdf", "Download plots (.pdf)", class = "btn-primary"),
-      tags$hr(),
-      tags$p("A short report of the combined forecast: for each target group, the forecast plot and a table of the most likely values and ranges. Needs a combined forecast."),
-      selectInput(
-        "report_language",
-        "Report language:",
-        choices = c("English" = "en", "Español" = "es", "Português" = "pt"),
-        selected = "en"
-      ),
-      downloadButton("download_report_pdf", "Download report (.pdf)", class = "btn-primary"),
+      # The PDF report (R/report.R, output$download_report_pdf in
+      # server/download.R) is hidden for now: it mostly repeated the plots PDF.
+      # To bring it back, restore these controls:
+      #   tags$p("A short report of the combined forecast: for each target group, the forecast plot and a table of the most likely values and ranges. Needs a combined forecast."),
+      #   selectInput("report_language", "Report language:",
+      #               choices = c("English" = "en", "Español" = "es", "Português" = "pt"), selected = "en"),
+      #   downloadButton("download_report_pdf", "Download report (.pdf)", class = "btn-primary"),
       tags$hr(),
       tags$p("The settings of every model version in these forecasts. Load it later with Load settings, on either page, to run the same versions again."),
       downloadButton("download_model_settings_used", "Model settings used (.json)")

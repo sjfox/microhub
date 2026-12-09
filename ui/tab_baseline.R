@@ -13,7 +13,7 @@ nav_panel(
             "Run Regular Baseline"
           )
         ),
-        plot_output = plotOutput("baseline_regular_plots", height = "600px"),
+        plot_output = plotOutput("baseline_regular_plots", height = "720px"),
         download_button = downloadButton(
           "baseline_regular_plot_download",
           "Download Regular Baseline Plot (.png)"
@@ -35,7 +35,7 @@ nav_panel(
           ),
           control_section("Model Settings", uiOutput("research_config_ui_baseline_seasonal"))
         ),
-        plot_output = plotOutput("baseline_seasonal_plots", height = "600px"),
+        plot_output = plotOutput("baseline_seasonal_plots", height = "720px"),
         download_button = downloadButton(
           "baseline_seasonal_plot_download",
           "Download Seasonal Baseline Plot (.png)"
@@ -54,7 +54,7 @@ nav_panel(
             "Run Optimal Baseline"
           )
         ),
-        plot_output = plotOutput("baseline_opt_plots", height = "600px"),
+        plot_output = plotOutput("baseline_opt_plots", height = "720px"),
         download_button = downloadButton(
           "baseline_opt_plot_download",
           "Download Optimal Baseline Plot (.png)"

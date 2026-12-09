@@ -54,7 +54,7 @@ nav_panel(
       uiOutput("inla_season_action_ui")
       )
     ),
-    plot_output = plotOutput("inla_plots", height = "600px"),
+    plot_output = plotOutput("inla_plots", height = "720px"),
     download_button = downloadButton(
       "inla_plot_download",
       "Download INFLAenza Plot (.png)"

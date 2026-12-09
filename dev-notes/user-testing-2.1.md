@@ -61,4 +61,4 @@ Restart the app first so you are testing the current code.
 - Do you miss a numbers table on Results, rather than only in the PDF?
 - Is it clear what you are comparing on 1. Data & setup, and does switching to 2. Results while it runs feel right?
 - Do any INFLAenza "did not converge" errors show up on your own data?
-- Should this release be called 2.1.0 or 2.2.0?
+- Decided: this release is 2.1.0.

@@ -3710,6 +3710,12 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
     dplyr::filter(is_retrospective_baseline_model(.data$model)) |>
     dplyr::arrange(.data$mean_relative_wis)
   best_model_rel <- min(c(ensemble$mean_relative_wis, singles$mean_relative_wis))
+  if (best_model_rel >= 0.98) {
+    sentences <- c(sentences, paste0(
+      "No model clearly beat the ", reference_model, ", so these forecasts are not ready to share: ",
+      "report the recent trend instead, and test again when you have more data."
+    ))
+  }
   if (nrow(other_baselines) > 0 && other_baselines$mean_relative_wis[[1]] < best_model_rel) {
     sentences <- c(sentences, paste0(
       "The simple ", other_baselines$model[[1]], " did better than every model (",
@@ -3737,6 +3743,10 @@ retrospective_plain_summary <- function(score_tbl, reference_model = "Regular Ba
   if (is.finite(n_dates) && n_dates > 0 && n_dates < 10) {
     sentences <- c(sentences, paste0("With only ", n_dates, " forecast week", if (n_dates == 1) "" else "s",
       ", small differences are not reliable; compare over a longer period before changing settings."))
+  } else if (is.finite(n_dates) && n_dates < 40) {
+    sentences <- c(sentences, paste0(
+      "These scores come from about one season. Forecasts for nearby weeks make similar mistakes and one unusual ",
+      "peak can change the ranking, so treat small differences with care."))
   }
   sentences
 }

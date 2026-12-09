@@ -459,7 +459,8 @@ retrospective_score_summary_table <- function(score_tbl, highlight_best = TRUE, 
   display_tbl <- format_retrospective_score_summary(score_tbl |> dplyr::select(-is_best), data_type = data_type)
   if (!isTRUE(detailed)) {
     display_tbl <- display_tbl |> dplyr::select(any_of(c("Model", "Target group", "Forecast week", "Relative WIS",
-                                                         "95% coverage (target 95%)", "Forecasts scored")))
+                                                         "50% coverage (target 50%)", "95% coverage (target 95%)",
+                                                         "Forecasts scored")))
   }
   display_tbl$is_best <- score_tbl$is_best
   is_best_col_index <- which(names(display_tbl) == "is_best") - 1L

@@ -496,11 +496,55 @@ output$comparison_use_best_ui <- renderUI({
       paste0(vapply(same, function(x) paste(x, collapse = " and "), character(1)), " produced identical forecasts",
              collapse = "; "),
       ". The setting may not apply to data like yours (for example, STArima uses no seasonal pattern with under two years of data)."),
-    downloadButton("download_best_model_settings", "Download best versions as settings (.json)",
-                   class = "btn-outline-primary btn-sm"),
+    div(class = "d-flex flex-wrap gap-2",
+      actionButton("use_best_model_configs", "Use these versions in Real-time forecast", class = "btn-primary btn-sm"),
+      downloadButton("download_best_model_settings", "Download best versions as settings (.json)",
+                     class = "btn-outline-primary btn-sm")),
     tags$p(class = "plot-helper-text mt-1",
-      "The best-scoring version of each model in this comparison, ready for Real-time forecast. ",
-      "Load it under 1. Data & run \u203a Save, load or reset model settings; choose Replace to forecast with exactly these versions."))
+      "Ticks the best-scoring version of each compared model for Generate forecast and puts it first, so the combined forecast uses it. ",
+      "Other versions stay in the Models list, unticked. The settings file keeps them for later sessions."))
+})
+
+comparison_best_for_forecast <- function() {
+  result <- retrospective$result
+  if (is.null(result)) return(empty_model_configs())
+  best_configs_for_forecast(result$scores$overall, result$run_configs,
+                            has_population = retrospective_has_population())
+}
+
+observeEvent(input$use_best_model_configs, {
+  best <- comparison_best_for_forecast()
+  if (nrow(best) == 0) {
+    showNotification("This comparison has no scored versions to use.", type = "warning")
+    return()
+  }
+  showModal(modalDialog(title = "Use these versions in Real-time forecast?",
+    tags$p("Generate forecast will use the best version of each model in this comparison:"),
+    tags$ul(lapply(best$label, tags$li)),
+    tags$p("Each is put first among its model's versions, so the combined forecast uses it. Other versions of these models stay in the Models list, unticked. Forecasts already made may be marked out of date."),
+    footer = tagList(modalButton("Cancel"), actionButton("confirm_use_best_model_configs", "Use these versions", class = "btn-primary"))))
+})
+
+observeEvent(input$confirm_use_best_model_configs, {
+  removeModal()
+  if (isTRUE(comparison_job$busy)) {
+    showNotification("Wait for the comparison to finish before changing model settings.", type = "warning")
+    return()
+  }
+  best <- comparison_best_for_forecast()
+  req(nrow(best) > 0)
+  result <- use_best_model_configs(model_configs(), best)
+  model_configs(result$configs)
+  showModal(modalDialog(title = "Real-time forecast updated",
+    tags$p(paste0("Generate forecast now uses: ", paste(result$used, collapse = ", "), ".")),
+    tags$p("Upload your latest data on Real-time forecast and generate the forecast. To keep these versions for later sessions, download the settings file."),
+    footer = tagList(modalButton("Stay here"), actionButton("go_forecast_after_best", "Go to Real-time forecast", class = "btn-primary"))))
+})
+
+observeEvent(input$go_forecast_after_best, {
+  removeModal()
+  nav_select("main_nav", "forecast", session = session)
+  nav_select("forecast_nav", "setup", session = session)
 })
 
 output$download_best_model_settings <- downloadHandler(
@@ -511,8 +555,7 @@ output$download_best_model_settings <- downloadHandler(
   content = function(file) {
     result <- retrospective$result
     req(result)
-    configs <- best_configs_for_forecast(result$scores$overall, result$run_configs,
-                                         has_population = retrospective_has_population())
+    configs <- comparison_best_for_forecast()
     req(nrow(configs) > 0)
     writeLines(model_configs_to_json(configs), file)
   }

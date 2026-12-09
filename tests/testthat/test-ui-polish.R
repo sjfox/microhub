@@ -11,18 +11,21 @@ summary_scores <- function(ensemble = 0.9, best = 0.85, cov = 0.86, n = c(100, 1
 
 test_that("the comparison summary describes the ensemble, best model and coverage", {
   s <- retrospective_plain_summary(summary_scores(), n_dates = 26)
-  expect_length(s, 3)
+  expect_length(s, 4)
   expect_equal(s[[1]], "Over 26 past forecast weeks, the combined forecast had 10% lower WIS than the Regular Baseline.")
   expect_equal(s[[2]], "INFLAenza was the most accurate single model (15% lower WIS than the Regular Baseline), ahead of the combined forecast.")
   expect_match(s[[3]], "contained the true value 86% of the time, close to the 95%")
+  expect_match(s[[4]], "^These scores come from about one season")
+  expect_false(any(grepl("about one season|not ready to share", retrospective_plain_summary(summary_scores(), n_dates = 52))))
 })
 
 test_that("the comparison summary flags narrow ranges, ties, worse models and uneven counts", {
   s <- retrospective_plain_summary(summary_scores(ensemble = 1.01, best = 1.2, cov = 0.7, n = c(100, 100, 90, 100)))
   expect_match(s[[1]], "^The combined forecast was about as accurate as the Regular Baseline\\.$")
   expect_match(s[[2]], "Copycat was the most accurate single model \\(5% higher WIS")
-  expect_match(s[[3]], "so they were too narrow")
-  expect_match(s[[4]], "scored on fewer forecasts")
+  expect_match(s[[3]], "^No model clearly beat the Regular Baseline, so these forecasts are not ready to share")
+  expect_match(s[[4]], "so they were too narrow")
+  expect_match(s[[5]], "scored on fewer forecasts")
 })
 
 test_that("the comparison summary works without an ensemble and is empty without relative scores", {
@@ -63,7 +66,7 @@ test_that("the standard comparison table has plain columns and no filter boxes",
   )
   standard <- retrospective_score_summary_table(scores, detailed = FALSE)
   expect_equal(standard$x$filter, "none")
-  expect_true(all(c("95% coverage (target 95%)", "Forecasts scored") %in% names(standard$x$data)))
+  expect_true(all(c("50% coverage (target 50%)", "95% coverage (target 95%)", "Forecasts scored") %in% names(standard$x$data)))
   expect_equal(standard$x$data[["95% coverage (target 95%)"]], c(90, 93))
   expect_equal(retrospective_score_summary_table(scores, detailed = TRUE)$x$filter, "top")
 })

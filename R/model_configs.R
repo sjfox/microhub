@@ -621,6 +621,35 @@ best_configs_for_forecast <- function(overall_scores, run_configs, has_populatio
   model_configs_from_run_configs(chosen, forecast = TRUE, compare = TRUE, has_population = has_population)
 }
 
+# Comparison results -> Real-time forecast in one step. Each configuration in
+# `best` (from best_configs_for_forecast()) is ticked for Generate forecast
+# and moved first among its model's configurations, so the automatic combined
+# forecast (the first configuration of each model, default_ensemble_members())
+# uses it. Other versions of the same models stay in the list, unticked for
+# Generate forecast; models not in `best` are left as they are. A
+# configuration already in the list keeps its name. Returns list(configs,
+# used = the names now ticked, in order).
+use_best_model_configs <- function(configs, best) {
+  used <- character()
+  for (i in seq_len(nrow(best))) {
+    row <- best[i, ]
+    if (row$id %in% configs$id) {
+      row <- configs[configs$id == row$id, , drop = FALSE]
+      configs <- configs[configs$id != row$id, , drop = FALSE]
+    } else {
+      row$label <- model_config_unique_label(row$label, row$model_id, configs)
+    }
+    configs$forecast[configs$model_id == row$model_id] <- FALSE
+    row$forecast <- TRUE
+    same <- which(configs$model_id == row$model_id)
+    at <- if (length(same) > 0) min(same) - 1L else nrow(configs)
+    configs <- dplyr::bind_rows(configs[seq_len(at), , drop = FALSE], row,
+                                configs[setdiff(seq_len(nrow(configs)), seq_len(at)), , drop = FALSE])
+    used <- c(used, row$label)
+  }
+  list(configs = configs, used = used)
+}
+
 # Fitting --------------------------------------------------------------------
 
 # The one place a configuration is fitted. `params` may be partial; missing

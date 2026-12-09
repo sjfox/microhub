@@ -147,6 +147,58 @@ write_forecast_exports_by_model <- function(df, output_zip, format, reference_da
   invisible(output_zip)
 }
 
+# This week's forecast, kept together for scoring at the end of the season:
+# the data file used, every forecast (models and combined), the model
+# settings, and a note of the run's settings. `data_path` is the uploaded
+# file, copied as it was; when it is missing, `data` is written instead.
+write_weekly_archive_zip <- function(output_zip, label, forecasts, configs, data_path = NULL, data = NULL,
+                                     settings = character()) {
+  temp_dir <- tempfile("microhub-week_")
+  dir.create(temp_dir)
+  on.exit(unlink(temp_dir, recursive = TRUE), add = TRUE)
+  files <- c(data = paste0("data_", label, ".csv"), forecasts = paste0("forecasts_", label, ".csv"),
+             settings = paste0("model-settings_", label, ".json"), about = "about-this-forecast.txt")
+  if (!is.null(data_path) && file.exists(data_path)) {
+    file.copy(data_path, file.path(temp_dir, files[["data"]]))
+  } else {
+    readr::write_csv(data, file.path(temp_dir, files[["data"]]))
+  }
+  readr::write_csv(forecasts, file.path(temp_dir, files[["forecasts"]]))
+  writeLines(model_configs_to_json(configs), file.path(temp_dir, files[["settings"]]))
+  writeLines(c(paste("MicroHub", MICROHUB_VERSION, "forecast for the week ending", label),
+               paste("Saved", format(Sys.time(), "%Y-%m-%d %H:%M")), "", settings, "",
+               "Keep one of these files each week. At the end of the season, the forecasts can be scored",
+               "against the final data: the only true test of how they did in real time."),
+             file.path(temp_dir, files[["about"]]))
+  zip::zip(zipfile = output_zip, files = unname(files), root = temp_dir, mode = "mirror")
+  if (!file.exists(output_zip)) stop("Failed to create this week's forecast zip file.", call. = FALSE)
+  invisible(output_zip)
+}
+
+observe({
+  toggleState("download_weekly_archive",
+              condition = isTRUE(forecasts_current()) && length(model_results_in_order()) > 0)
+})
+
+output$download_weekly_archive <- downloadHandler(
+  filename = function() paste0("microhub-week_", get_reference_date_label(combined_results()), ".zip"),
+  content = function(file) {
+    forecasts <- combined_results()
+    label <- get_reference_date_label(forecasts)
+    country <- input$country_select
+    settings <- c(
+      paste("Data file:", rv$upload_name %||% "unknown"),
+      paste("Forecast date:", format(as.Date(input$forecast_date))),
+      paste("Weeks ahead:", input$forecast_horizon),
+      paste("Recent weeks excluded as incomplete:", input$data_to_drop %||% 0),
+      if (length(country) > 0) paste("Country:", paste(country, collapse = ", ")),
+      if (length(rv$ensemble_members) > 0) paste0("Combined forecast (", rv$ensemble_method %||% "median", "): ",
+                                                  paste(rv$ensemble_members, collapse = ", ")))
+    write_weekly_archive_zip(file, label, forecasts, forecast_model_configs_used(),
+                             data_path = rv$upload_datapath, data = rv$raw_data, settings = settings)
+  }
+)
+
 # Combine all model results into one data frame
 combined_results <- reactive({
   req(rv$raw_data, forecasts_current())

@@ -75,5 +75,12 @@ nav_panel(
       tags$p("The settings of every model version in these forecasts. Load it later with Load settings, on either page, to run the same versions again."),
       downloadButton("download_model_settings_used", "Model settings used (.json)")
     )
+  ),
+  card(
+    class = "app-card",
+    card_header("Keep this week's forecast"),
+    tags$p("One .zip with the data file you used, every forecast (each model and the combined forecast), the model settings and the run's settings. ",
+           "Keep one each week: at the end of the season you can score your real forecasts against the final data, the only true test of how they did in real time."),
+    downloadButton("download_weekly_archive", "Save this week's forecast (.zip)", class = "btn-primary")
   )
 ) # end nav_panel Download

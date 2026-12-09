@@ -691,8 +691,8 @@ retrospective_run_blockers <- reactive({
         if (count_dates("range") == 0)
           "the range from First to Last forecast week has no weeks that can be forecast"
         else if (count_dates("incomplete") == 0)
-          "every forecast week in the range is among the recent incomplete weeks excluded (2. Settings) -- choose an earlier Last forecast week"
-        else "every forecast week in the range falls in a season left out of training (4. Advanced settings)"
+          "every forecast week in the range is among the recent incomplete weeks excluded (Settings) -- choose an earlier Last forecast week"
+        else "every forecast week in the range falls in a season left out of training (Advanced settings)"
       )
     }
   }
@@ -716,7 +716,7 @@ retrospective_run_blockers <- reactive({
     blockers <- c(
       blockers,
       paste0(
-        "no model configurations besides Regular Baseline (always the reference) are ticked for Compare -- tick one under 3. Models"
+        "no model configurations besides Regular Baseline (always the reference) are ticked for Compare -- tick one in the Models list"
       )
     )
   }

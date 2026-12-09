@@ -65,6 +65,11 @@ testServer(server, {
   expect_equal(used$id, reg_id)
   expect_true(used$forecast)
   expect_true(file.info(output$download_plots_pdf)$size > 0)
+  # Export > Save this week's forecast: data, forecasts, settings and a note.
+  week_zip <- output$download_weekly_archive
+  week_files <- zip::zip_list(week_zip)$filename
+  expect_true(any(startsWith(week_files, "data_")) && any(startsWith(week_files, "forecasts_")))
+  expect_true("about-this-forecast.txt" %in% week_files)
   # Plots are written per session in the temp dir, never into the app folder.
   expect_true(startsWith(normalizePath(session_plot_dir), normalizePath(tempdir())))
   expect_false(dir.exists(file.path(getwd(), "figures", basename(session_plot_dir))))
@@ -244,6 +249,13 @@ testServer(server, {
   # Extending that comparison refits nothing it already scored.
   expect_identical(align_run_ids_with_result(comparison_run_configs(), comparison$run_configs)$run_id,
                    comparison$run_configs$run_id)
+  # Use these versions in Real-time forecast: the best STArima is ticked and
+  # first among STArima's versions, the others unticked.
+  session$setInputs(use_best_model_configs = 1)
+  session$setInputs(confirm_use_best_model_configs = 1)
+  starima_rows <- model_configs()[model_configs()$model_id == "starima", ]
+  expect_equal(starima_rows$label[[1]], best$run_label)
+  expect_equal(starima_rows$forecast, c(TRUE, rep(FALSE, nrow(starima_rows) - 1)))
   retrospective$result <- NULL
 
   # Settings file: save, then load it back through the confirmation.

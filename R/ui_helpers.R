@@ -115,7 +115,7 @@ explore_model_page <- function(model_id, model_label, summary_name, methodology_
       uiOutput(paste0("explore_form_ui_", model_id)),
       actionButton(paste0("run_", model_id), paste("Run", model_label), class = "btn-primary w-100 mt-2"),
       tags$p(class = "plot-helper-text mt-2",
-        "Each variant you run is added to 3. Models, unticked for Generate forecast and comparisons."),
+        "Each variant you run is added to the Models list, unticked for Generate forecast and comparisons."),
       if (!is.null(extra)) tags$details(class = "model-config-advanced mt-2", tags$summary("Advanced settings"), extra)
     ),
     plot_output = tagList(
@@ -134,8 +134,8 @@ explore_model_page <- function(model_id, model_label, summary_name, methodology_
 # prefix ("" or "retrospective_"); `help` is its help-link prefix ("" or
 # "compare_", see MODAL_LINK_PREFIXES).
 
-setup_section <- function(number, title) {
-  tags$div(class = "setup-section-title", tags$strong(paste0(number, ". ", title)))
+setup_section <- function(title) {
+  tags$div(class = "setup-section-title", tags$strong(title))
 }
 
 setup_data_block <- function(file_id, example_id, status_id, template_choices, template_choice_id,
@@ -202,7 +202,7 @@ setup_seasons_growth <- function(p = "") {
     helpText("Keeps each model's forecast range below the fastest week-to-week rises seen in the data (99th percentile). Baseline models are left unchanged."))
 }
 
-# 3. Models: save, load or reset the shared configuration list. `suffix`
+# Models: save, load or reset the shared configuration list. `suffix`
 # tells the two pages' buttons apart ("" or "_compare").
 setup_model_settings_files <- function(suffix = "") {
   tags$details(tags$summary("Save, load or reset model settings"),

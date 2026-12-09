@@ -25,11 +25,16 @@ adopt_weekly_upload <- function(state, check, file_info, extra_errors = characte
   state$upload_errors <- NULL
   state$upload_errors_title <- NULL
   state$upload_note <- if (isTRUE(check$has_groups)) {
-    "The data type of each dataset is set from the scale of its values; change it under 2. Settings if that's wrong."
+    "The data type of each dataset is set from the scale of its values; change it under Settings if that's wrong."
   } else {
     paste0("Data type set to \"", if (identical(check$data_type, "proportion")) "Proportion (0-1)" else "Counts",
-           "\" from the scale of your values; change it under 2. Settings if that's wrong.")
+           "\" from the scale of your values; change it under Settings if that's wrong.")
   }
+  date_note <- tryCatch(
+    date_order_note(readr::read_csv(file_info$datapath, col_types = readr::cols(.default = readr::col_character()),
+                                    col_select = "date", show_col_types = FALSE, progress = FALSE)$date),
+    error = function(e) NULL)
+  if (!is.null(date_note)) state$upload_note <- paste(state$upload_note, date_note)
   TRUE
 }
 

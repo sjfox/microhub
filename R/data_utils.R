@@ -24,6 +24,24 @@ parse_microhub_dates <- function(date) {
   parse_date_time(date_chr, orders = c("ymd", ambiguous_order)) |> as.Date()
 }
 
+# Plain note on how dates written with a day and month (04/10/2025) were
+# read, with an example, so a wrong guess is caught before fitting. NULL when
+# every date is written YYYY-MM-DD (unambiguous).
+date_order_note <- function(date) {
+  date_chr <- trimws(as.character(date))
+  parts <- regmatches(date_chr, regexec("^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{2,4})$", date_chr))
+  keep <- lengths(parts) == 4
+  if (!any(keep)) return(NULL)
+  parts <- parts[keep]
+  day_first <- any(suppressWarnings(as.integer(vapply(parts, `[[`, "", 2))) > 12, na.rm = TRUE)
+  example <- date_chr[keep][[1]]
+  read_as <- parse_microhub_dates(date_chr[keep])[[1]]
+  if (is.na(read_as)) return(NULL)
+  paste0("Dates were read as ", if (day_first) "day/month/year" else "month/day/year", ": ", example, " is ",
+         as.integer(format(read_as, "%d")), " ", month.name[as.integer(format(read_as, "%m"))], " ",
+         format(read_as, "%Y"), ". If that is wrong, write the dates as YYYY-MM-DD.")
+}
+
 # Datasets ------------------------------------------------------------------
 # A weekly data file can hold several datasets (for example one per country),
 # named in an optional `dataset` column. Each dataset is forecast on its own,

@@ -92,7 +92,7 @@ run_explore_variant <- function(model_id) {
     msg <- conditionMessage(e)
     if (!nzchar(msg)) msg <- "A required setting or input was missing."
     showNotification(paste0(config$label, " failed: ", msg,
-                            if (isTRUE(added$added)) " It was not added to 3. Models."),
+                            if (isTRUE(added$added)) " It was not added to the Models list."),
                      type = "error", duration = NULL)
     NULL
   })

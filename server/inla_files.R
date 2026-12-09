@@ -50,4 +50,4 @@ inla_file_upload("neighbor_graph", "retrospective_neighbor_graph_file", "retrosp
   use_hint = "To use it, give an INFLAenza configuration the spatial structure under Real-time forecast \u203a Explore models \u203a INFLAenza, then tick it for Compare under 3. Models.")
 inla_file_upload("season_groups", "retrospective_season_groups_file", "retrospective_season_groups_status_ui",
   retrospective, retrospective_target_groups,
-  use_hint = "To use them, set Seasonality to One curve per seasonal group in an INFLAenza configuration under 3. Models.")
+  use_hint = "To use them, set Seasonality to One curve per seasonal group in an INFLAenza configuration in the Models list.")

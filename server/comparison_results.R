@@ -316,7 +316,8 @@ output$retrospective_ensemble_forecast_plot <- renderPlot({
     forecast_stride = 3L,
     selected_model = input$retrospective_plot_model
   )
-}, height = function() forecast_plot_height(max(1L, length(comparison_plot_groups()))))
+}, height = function() forecast_plot_height(max(1L, length(comparison_plot_groups())), scale = 1.25),
+  res = FORECAST_PLOT_SCREEN_RES)
 
 observeEvent(input$comparison_go_export_plots, nav_select("compare_nav", "export"))
 
@@ -653,9 +654,9 @@ output$retrospective_score_target_group_plot <- renderPlot({
   )
 }, height = function() {
   score_tbl <- tryCatch(comparison_target_group_scores(), error = function(e) NULL)
-  if (is.null(score_tbl)) return(420)
-  retrospective_target_group_plot_height(dplyr::n_distinct(score_tbl$target_group), dplyr::n_distinct(score_tbl$model))
-})
+  if (is.null(score_tbl)) return(520)
+  round(1.25 * retrospective_target_group_plot_height(dplyr::n_distinct(score_tbl$target_group), dplyr::n_distinct(score_tbl$model)))
+}, res = FORECAST_PLOT_SCREEN_RES)
 
 output$retrospective_score_forecast_date_plot <- renderPlot({
   req(retrospective$result)
@@ -666,7 +667,7 @@ output$retrospective_score_forecast_date_plot <- renderPlot({
     score_tbl,
     reference_model = current_group_scoring_reference(retrospective$result)
   )
-})
+}, height = 500, res = FORECAST_PLOT_SCREEN_RES)
 
 output$download_retrospective_zip <- downloadHandler(
   filename = function() {

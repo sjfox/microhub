@@ -105,7 +105,7 @@ nav_panel(
             plotOutput("retrospective_ensemble_forecast_plot", height = "auto"),
             navset_underline(
               nav_panel("Target groups", plotOutput("retrospective_score_target_group_plot", height = "auto")),
-              nav_panel("Forecast weeks", plotOutput("retrospective_score_forecast_date_plot"))
+              nav_panel("Forecast weeks", plotOutput("retrospective_score_forecast_date_plot", height = "auto"))
             ))
         )
         ,

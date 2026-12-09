@@ -8,12 +8,9 @@
 # asked (explore_variant_config(), R/model_configs.R). The right side plots
 # the variant picked under "Forecast shown": every variant of the model with
 # a current forecast, whether it ran here or with Generate forecast.
-#
-# FourCAT's page (Experimental) has only a Run button and a plot; it uses
-# the same run and plot code.
 
-# Models with a settings form (every model but FourCAT).
-explore_model_ids <- setdiff(names(model_catalog()), "fourcat")
+# Every model has a page with a form (FourCAT's is under Experimental).
+explore_model_ids <- names(model_catalog())
 
 explore_input_id <- function(model_id, what) paste0("explore_", model_id, "_", what)
 
@@ -38,22 +35,17 @@ lapply(explore_model_ids, function(model_id) {
     base <- isolate(explore_form_base[[model_id]]) %||% model_param_defaults(model_id)
     widgets <- lapply(names(specs), function(nm) {
       model_param_widget(nm, specs[[nm]], base[[nm]] %||% specs[[nm]]$default, research = TRUE,
-                         id = explore_input_id(model_id, paste0("p_", nm)))
+                         id = explore_input_id(model_id, paste0("p_", nm)), help_tooltip = TRUE)
     })
     advanced <- vapply(specs, function(sp) isTRUE(sp$advanced), logical(1))
     tagList(
-      if (length(specs) == 0) tags$p(class = "plot-helper-text", "This model has no settings to change.") else tagList(
+      if (length(specs) == 0) tags$p(class = "plot-helper-text", "This model has no settings.") else tagList(
         widgets[!advanced],
         if (any(advanced)) tags$details(class = "model-config-advanced", tags$summary("More settings"), widgets[advanced]),
-        actionLink(explore_input_id(model_id, "reset"), "Reset to recommended settings", class = "small d-block mb-3"),
-        textInput(explore_input_id(model_id, "name"), "Name (optional)",
-                  placeholder = "Leave blank to name it after its settings")),
+        actionLink(explore_input_id(model_id, "reset"), "Reset to recommended", class = "small d-block mb-3"),
+        textInput(explore_input_id(model_id, "name"), "Name (optional)", placeholder = "Named after its settings")),
       checkboxInput(explore_input_id(model_id, "forecast"), "Also use in Generate forecast", FALSE),
-      checkboxInput(explore_input_id(model_id, "compare"), "Also include in comparisons", FALSE),
-      tags$p(class = "plot-helper-text",
-        if (length(specs) == 0) "Run fits this model. If it is not in your model list (3. Models, on 1. Data & run) it is added; " else
-          "Run fits exactly these settings. A new variant is added to your model list (3. Models, on 1. Data & run); ",
-        "its forecast appears here, in Results and in Export.")
+      checkboxInput(explore_input_id(model_id, "compare"), "Also include in comparisons", FALSE)
     )
   })
   observeEvent(input[[explore_input_id(model_id, "reset")]], redraw_explore_form(model_id, model_param_defaults(model_id)))

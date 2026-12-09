@@ -279,7 +279,7 @@ chunk_target_groups <- function(groups, per_page = MAX_GROUPS_PER_PLOT) {
   unname(split(groups, ceiling(seq_along(groups) / per_page)))
 }
 
-# Real-time forecast's on-screen plots are drawn at this resolution (Shiny's
+# On-screen forecast and score plots (both workflows) are drawn at this resolution (Shiny's
 # default is 72), so their text, points and lines are as large relative to
 # the plot as in the downloaded PNG and PDF.
 FORECAST_PLOT_SCREEN_RES <- 110

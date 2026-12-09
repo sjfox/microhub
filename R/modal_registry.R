@@ -27,7 +27,8 @@ modal_registry <- tibble::tribble(
   "modal_ensemble_methodology",          "Ensemble Methodology",            "ensemble",
   "modal_newgbqr_methodology",           "flexGBQR Methodology",             "newgbqr",
   "modal_starima_methodology",           "STArima Methodology",             "starima",
-  "modal_calcopycat_methodology",        "Copycat Methodology",          "copycat-cal"
+  "modal_calcopycat_methodology",        "Copycat Methodology",          "copycat-cal",
+  "modal_fourcat_methodology",           "FourCAT Methodology",             "fourcat"
 )
 
 # Each modal's DOM container id is derived from its (guaranteed-unique) input

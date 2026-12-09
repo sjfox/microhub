@@ -1,11 +1,7 @@
 nav_panel(
   title = "INFLAenza",
-  model_tab_shell(
-    summary_text = ui_summary("inlaenza"),
-    methodology_link_id = "modal_inla_methodology",
-    controls = explore_variant_controls("inla", "INFLAenza", extra =
-      tags$details(tags$summary("Spatial and seasonal data"),
-      tags$hr(),
+  explore_model_page("inla", "INFLAenza", "inlaenza", "modal_inla_methodology", extra =
+      tags$details(class = "mt-3", tags$summary("Spatial and seasonal data files"),
       strong("Neighbor Graph (optional)"),
       helpText(
         HTML(
@@ -45,12 +41,5 @@ nav_panel(
       uiOutput("season_groups_status_ui"),
       uiOutput("inla_season_action_ui")
       )
-    ),
-    plot_output = explore_plot_output("inla"),
-    plot_help = EXPLORE_PLOT_HELP,
-    download_button = downloadButton(
-      "inla_plot_download",
-      "Download INFLAenza Plot (.png)"
-    )
   )
 ) # end nav_panel INFLAenza

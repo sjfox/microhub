@@ -65,7 +65,7 @@ model_tab_shell <- function(
   plot_output,
   download_button,
   controls_title = "Run & Settings",
-  plot_help = "Run the model to generate forecast plots."
+  plot_help = NULL
 ) {
   tagList(
     tags$div(
@@ -92,11 +92,8 @@ model_tab_shell <- function(
         class = "model-results-scroll-panel",
         card(
           class = "app-card plot-card",
-          card_header("Forecast Plot"),
-          tags$p(
-            class = "plot-helper-text",
-            plot_help
-          ),
+          card_header("Forecast"),
+          if (!is.null(plot_help)) tags$p(class = "plot-helper-text", plot_help),
           plot_output,
           download_button
         )
@@ -107,24 +104,26 @@ model_tab_shell <- function(
 
 # Explore models: each model's page runs one variant at a time from a form of
 # its settings (left) and plots the forecast of the variant picked under
-# Forecast shown (right). See server/explore_models.R.
-explore_variant_controls <- function(model_id, model_label, extra = NULL) {
-  tagList(
-    control_section("Run a variant",
+# Forecast shown (right). See server/explore_models.R. `extra` goes under the
+# Run button (INFLAenza's files).
+explore_model_page <- function(model_id, model_label, summary_name, methodology_link_id, extra = NULL) {
+  model_tab_shell(
+    summary_text = ui_summary(summary_name),
+    methodology_link_id = methodology_link_id,
+    controls_title = "Run a variant",
+    controls = tagList(
       uiOutput(paste0("explore_form_ui_", model_id)),
-      actionButton(paste0("run_", model_id), paste("Run", model_label), class = "btn-primary mt-2")),
-    extra
+      actionButton(paste0("run_", model_id), paste("Run", model_label), class = "btn-primary w-100 mt-2"),
+      extra
+    ),
+    plot_output = tagList(
+      uiOutput(paste0("explore_shown_ui_", model_id)),
+      plotOutput(paste0(model_id, "_plots"), height = "720px")
+    ),
+    download_button = downloadButton(paste0(model_id, "_plot_download"), "Download this plot (.png)"),
+    plot_help = NULL
   )
 }
-
-explore_plot_output <- function(model_id) {
-  tagList(
-    uiOutput(paste0("explore_shown_ui_", model_id)),
-    plotOutput(paste0(model_id, "_plots"), height = "720px")
-  )
-}
-
-EXPLORE_PLOT_HELP <- "Every variant of this model that has a forecast is listed under Forecast shown, whether it ran here or with Generate forecast."
 
 # Shared setup panel pieces ----------------------------------------------------
 # Real-time forecast > 1. Data & run and Test model performance > 1. Data &

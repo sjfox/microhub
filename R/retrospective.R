@@ -1319,8 +1319,8 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
     ggplot2::labs(
       title = paste0(display_model_name(plot_data$model), ": past forecasts"),
       subtitle = paste0(
-        "Each line and its bands: one past forecast, made with the data available ",
-        if (forecast_stride > 1) paste0("every ", forecast_stride, " forecast weeks (always including the last).") else "each forecast week."
+        "Each line and its bands: one past forecast, made with the data available then.\n",
+        if (forecast_stride > 1) paste0("Shown every ", forecast_stride, " forecast weeks, always including the last.") else "Shown for each forecast week."
       ),
       x = NULL,
       y = "Value"

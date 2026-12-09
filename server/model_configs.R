@@ -101,9 +101,15 @@ model_config_editor_choices <- function() {
 
 model_param_input_id <- function(param_name) paste0("mc_p_", param_name)
 
+# `help_tooltip`: show the setting's help as an info icon beside its name
+# (Explore models' compact forms) instead of a line under it.
 model_param_widget <- function(param_name, spec, value, multi = FALSE, research = FALSE,
-                               id = model_param_input_id(param_name)) {
+                               id = model_param_input_id(param_name), help_tooltip = FALSE) {
   spec <- editor_param_spec(param_name, spec, value, research)
+  if (isTRUE(help_tooltip) && !is.null(spec$help)) {
+    spec$label <- tagList(spec$label, " ", bslib::tooltip(icon("circle-info", class = "text-muted"), spec$help))
+    spec$help <- NULL
+  }
   widget <- if (!multi) {
     retrospective_parameter_input_widget(id, utils::modifyList(spec, list(default = value)))
   } else if (identical(spec$type, "choice")) {

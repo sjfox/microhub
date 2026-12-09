@@ -117,7 +117,7 @@ ui <- page_navbar(
       source("ui/tab_ensemble.R", local = TRUE)$value,
       source("ui/tab_download.R", local = TRUE)$value,
       nav_panel("4. Explore models", value = "explore",
-        tags$p(class = "workflow-intro", "Try one variant of a model at a time on your real-time data: set its settings on the left, select Run, and see its forecast on the right. Each variant you run is added to your model list (unticked unless you ask) and its forecast to Results and Export; the combined forecast is unchanged."),
+        tags$p(class = "workflow-intro", "Try one model variant at a time: choose its settings and select Run. Each variant you run is added to your model list and to Results, unticked unless you ask."),
         navset_card_underline(id = "explore_nav",
           source("ui/tab_inlaenza.R", local = TRUE)$value,
           source("ui/tab_calcopycat.R", local = TRUE)$value,

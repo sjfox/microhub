@@ -1,0 +1,1 @@
+FourCAT is an experimental deep-learning model: a Transformer with Fourier-based week-of-year embeddings, trained over several random seeds whose quantile forecasts are averaged.

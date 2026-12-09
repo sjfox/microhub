@@ -110,7 +110,8 @@ ui <- page_navbar(
 
   id = "main_nav",
   nav_panel("Real-time forecast", value = "forecast",
-    tags$p(class = "workflow-intro", "Forecast the coming weeks from your latest data. Set up the data and models and generate the forecast, then review the results and export them."),
+    tags$p(class = "workflow-intro", "Forecast the coming weeks from your latest data. Set up the data and models and generate the forecast, then review the results and export them. ",
+      actionLink("help_how_forecast", "How this works", style = "color: #002454;")),
     uiOutput("forecast_freshness_ui"),
     navset_card_underline(id = "forecast_nav",
       source("ui/tab_data.R", local = TRUE)$value,
@@ -130,7 +131,7 @@ ui <- page_navbar(
     )
   ),
   source("ui/tab_retrospective.R", local = TRUE)$value,
-  source("ui/tab_home.R", local = TRUE)$value,
+  source("ui/tab_help.R", local = TRUE)$value,
   nav_spacer(),
   nav_item(tags$span(class = "app-version", title = "MicroHub version", paste0("v", MICROHUB_VERSION)))
 )
@@ -154,6 +155,7 @@ server <- function(input, output, session) {
   source("server/comparison_jobs.R", local = TRUE)
   source("server/comparison_data.R", local = TRUE)
   source("server/inla_files.R", local = TRUE)
+  source("server/help.R", local = TRUE)
 }
 
 shinyApp(ui, server)

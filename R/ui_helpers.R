@@ -56,7 +56,7 @@ modal_info_link <- function(
 # A help link may appear on both workflows' setup panels; the second copy
 # needs its own input id, so it carries this prefix (server/modals.R
 # observes both).
-MODAL_LINK_PREFIXES <- c("", "compare_")
+MODAL_LINK_PREFIXES <- c("", "compare_", "help_")
 
 model_tab_shell <- function(
   summary_text,

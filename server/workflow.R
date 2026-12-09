@@ -116,10 +116,6 @@ output$forecast_result_summary_ui <- renderUI({
 })
 observeEvent(input$view_forecast_results, nav_select("forecast_nav", "results", session = session))
 observeEvent(input$export_forecast_results, nav_select("forecast_nav", "export", session = session))
-observeEvent(input$start_forecasting, {
-  nav_select("main_nav", "forecast", session = session)
-  nav_select("forecast_nav", "setup", session = session)
-})
 observeEvent(input$load_example_data, {
   # Same replacement guard as a regular upload.
   upload <- list(name = EXAMPLE_DATA_NAME, datapath = file.path(getwd(), "data", EXAMPLE_DATA_FILE))

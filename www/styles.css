@@ -10,26 +10,7 @@ body {
   margin-bottom: 1.25rem;
 }
 
-/* Home Page */
 
-.banner-bg {
-  position: relative;
-  background: url('images/cdc-influenza.jpg') center center / cover no-repeat;
-  height: 300px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: white;
-}
-
-.banner-overlay {
-  position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background-color: rgba(5, 8, 8, 0.76);
-  z-index: 1;
-}
 
 .banner-content {
   position: relative;
@@ -144,29 +125,9 @@ body {
   margin-bottom: 0;
 }
 
-.home-feature-card .card-header {
-  background: linear-gradient(90deg, #173864, #0e2e5a);
-  color: #fff;
-}
 
-.home-highlight {
-  background: linear-gradient(135deg, #0f2d57, #234d82);
-  color: #fff;
-  padding: 1.75rem 2rem;
-  border-radius: 0;
-  box-shadow: 0 10px 30px rgba(7, 26, 63, 0.12);
-}
 
-.home-highlight h5 {
-  margin: 0;
-  line-height: 1.5;
-}
 
-.home-visualization {
-  background: #e9eef4;
-  padding: 1.5rem;
-  border: 1px solid #d7dde4;
-}
 
 .section-title {
   text-align: center;
@@ -175,19 +136,7 @@ body {
   font-weight: 700;
 }
 
-.home-visualization-image {
-  width: 100%;
-  height: auto;
-  padding: 0.5rem;
-  background: #fff;
-  border: 1px solid #d7dde4;
-}
 
-.home-visualization-copy {
-  padding: 0.75rem 0.75rem 0.75rem 1rem;
-  color: #243447;
-  line-height: 1.65;
-}
 
 .data-tab-scroll-panel,
 .model-results-scroll-panel {

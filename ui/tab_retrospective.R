@@ -1,6 +1,7 @@
 nav_panel(
   title = "Test model performance", value = "compare",
-  tags$p(class = "workflow-intro", "See how each model would have done on past weeks of your data, before relying on it for real-time forecasts. Set up the data and models and compare them, then review the results and export them."),
+  tags$p(class = "workflow-intro", "See how each model would have done on past weeks of your data, before relying on it for real-time forecasts. Set up the data and models and compare them, then review the results and export them. ",
+    actionLink("help_how_compare", "How this works", style = "color: #002454;")),
   uiOutput("comparison_freshness_ui"),
   navset_card_underline(id = "compare_nav",
 nav_panel(

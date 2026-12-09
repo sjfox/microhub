@@ -12,6 +12,7 @@
   - A file of several datasets that are all proportions is accepted.
 - **Out-of-date results are detected the same way on both pages**: the settings a result was made with are kept and compared with the current ones. On Test model performance, changing a setting back makes the comparison current again, a changed data type or INFLAenza file now means comparing again from scratch, and opening a saved comparison no longer relies on a timing guard.
 - The INFLAenza file messages on both pages say how to use the file (Real-time offers a button; a comparison's spatial structure is set in Explore models).
+- **Forecast plots have the model's name as their title and a legend** under the plot in place of the written key (Reported data, Same weeks last year, Omitted; Most likely value, 50% and 95% likely ranges), on Results, the plots PDF and Explore models. The dataset and page number, when there are any, are in a line under the title. Test model performance's past-forecasts plot has the same legend.
 - The seasonal zone badge no longer shows garbled dashes when R runs without a UTF-8 locale.
 
 ## For developers

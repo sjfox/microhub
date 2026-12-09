@@ -7,7 +7,9 @@ plot_forecasts <- function(
   data_df,
   seasonality,
   target_name = NULL,
-  recent_points = 8L
+  recent_points = 8L,
+  title = target_name,
+  subtitle = NULL
 ) {
   if (!is.null(target_name)) {
     forecast_df <- forecast_df |>
@@ -102,50 +104,51 @@ plot_forecasts <- function(
   ))
   facet_cols <- choose_forecast_facet_cols(n_target_groups)
 
+  has_dropped <- nrow(dropped_points) > 0
+  point_keys <- forecast_plot_point_keys(has_dropped)
+  all_point_keys <- forecast_plot_point_keys(has_dropped = TRUE)
+  band_keys <- forecast_plot_band_keys()
+
   ggplot() +
     geom_ribbon(
       data = processed_forecast_df,
-      aes(target_end_date, ymin = `0.025`, ymax = `0.975`),
-      fill = FORECAST_PLOT_COLORS$band95
+      aes(target_end_date, ymin = `0.025`, ymax = `0.975`, fill = band_keys[[3]])
     ) +
     geom_ribbon(
       data = processed_forecast_df,
-      aes(target_end_date, ymin = `0.25`, ymax = `0.75`),
-      fill = FORECAST_PLOT_COLORS$band50
+      aes(target_end_date, ymin = `0.25`, ymax = `0.75`, fill = band_keys[[2]])
     ) +
     geom_line(
       data = processed_forecast_df,
-      aes(target_end_date, `0.5`),
+      aes(target_end_date, `0.5`, linetype = band_keys[[1]]),
       colour = FORECAST_PLOT_COLORS$median,
       linewidth = 0.8
     ) +
     geom_point(
       data = past_df,
-      aes(date, value),
-      colour = FORECAST_PLOT_COLORS$last_year,
+      aes(date, value, colour = all_point_keys[["last_year"]], shape = all_point_keys[["last_year"]]),
       alpha = .7
     ) +
     geom_point(
       data = included_recent_df,
-      aes(date, value),
-      colour = FORECAST_PLOT_COLORS$data
+      aes(date, value, colour = all_point_keys[["data"]], shape = all_point_keys[["data"]])
     ) +
     geom_point(
       data = dropped_points,
-      aes(date, value),
-      colour = FORECAST_PLOT_COLORS$dropped,
-      shape = 4,
+      aes(date, value, colour = all_point_keys[["dropped"]], shape = all_point_keys[["dropped"]]),
       size = 2.4,
       stroke = 1.1
     ) +
+    forecast_plot_point_scales(point_keys) +
+    forecast_plot_band_scales() +
     facet_wrap(~ target_group, ncol = facet_cols, scales = "free_y") +
     labs(
-      title = target_name,
-      subtitle = forecast_plot_key(has_dropped = nrow(dropped_points) > 0),
+      title = title,
+      subtitle = subtitle,
       x = NULL,
       y = "Value"
     ) +
-    forecast_plot_theme()
+    forecast_plot_theme(legend = TRUE)
 }
 
 # Colours and theme shared by every forecast plot: Real-time forecast's
@@ -157,33 +160,65 @@ FORECAST_PLOT_COLORS <- list(
   median = "#1F4E8C", band50 = "#7FA3CC", band95 = "#C7D6E8"
 )
 
-forecast_plot_theme <- function() {
+forecast_plot_theme <- function(legend = FALSE) {
   list(
     cowplot::background_grid(major = "xy", minor = "y"),
     ggplot2::theme_minimal(),
     ggplot2::theme(
-      legend.position = "none",
+      legend.position = if (legend) "bottom" else "none",
+      legend.box = "vertical",
+      legend.spacing.y = grid::unit(2, "pt"),
+      legend.margin = ggplot2::margin(0, 0, 0, 0),
+      legend.key.width = grid::unit(16, "pt"),
+      legend.text = ggplot2::element_text(size = 10),
       title = ggplot2::element_text(face = "bold"),
-      plot.subtitle = ggplot2::element_text(face = "plain", size = 9, colour = "gray30"),
+      plot.title = ggplot2::element_text(size = 15),
+      plot.subtitle = ggplot2::element_text(face = "plain", size = 11, colour = "gray30"),
       strip.text = ggplot2::element_text(face = "bold"),
       axis.title.y = ggplot2::element_text(face = "plain", vjust = 2.5)
     )
   )
 }
 
-# Plain-language key for the forecast plot, so readers don't need to know
-# what quantiles or prediction intervals are.
-forecast_plot_key <- function(has_dropped = FALSE) {
-  paste0(
-    "Black dots: reported data.  ",
-    if (isTRUE(has_dropped)) "Red crosses: recent weeks left out as incomplete.  " else "",
-    "Orange dots: same weeks one year earlier.\n",
-    forecast_plot_band_key()
+# Legend --------------------------------------------------------------------
+# Forecast plots explain their marks with a legend, in plain words so readers
+# don't need to know what quantiles or prediction intervals are. The points
+# (data) take one row and the forecast line and bands another.
+
+# The point entries; "Omitted" only when some recent weeks were left out.
+forecast_plot_point_keys <- function(has_dropped = FALSE, last_year = TRUE) {
+  keys <- c(data = "Reported data", last_year = "Same weeks last year", dropped = "Omitted")
+  keys[c(TRUE, isTRUE(last_year), isTRUE(has_dropped))]
+}
+
+forecast_plot_point_scales <- function(keys) {
+  cols <- c(data = FORECAST_PLOT_COLORS$data, last_year = FORECAST_PLOT_COLORS$last_year,
+            dropped = FORECAST_PLOT_COLORS$dropped)[names(keys)]
+  shapes <- c(data = 16, last_year = 16, dropped = 4)[names(keys)]
+  list(
+    ggplot2::scale_colour_manual(NULL, values = stats::setNames(unname(cols), keys), breaks = unname(keys),
+                                 limits = unname(keys), na.translate = FALSE,
+                                 guide = ggplot2::guide_legend(order = 1)),
+    ggplot2::scale_shape_manual(NULL, values = stats::setNames(unname(shapes), keys), breaks = unname(keys),
+                                limits = unname(keys), na.translate = FALSE,
+                                guide = ggplot2::guide_legend(order = 1))
   )
 }
 
-forecast_plot_band_key <- function() {
-  "Line: most likely value.  Dark band: 50% likely range.  Light band: 95% likely range."
+forecast_plot_band_keys <- function() {
+  c("Most likely value", "50% likely range", "95% likely range")
+}
+
+# The line and both bands share one legend row: the line layer draws its key
+# only in the first entry and the band layers only in the other two.
+forecast_plot_band_scales <- function() {
+  keys <- forecast_plot_band_keys()
+  list(
+    ggplot2::scale_linetype_manual(NULL, values = stats::setNames(c("solid", "blank", "blank"), keys),
+                                   breaks = keys, limits = keys, guide = ggplot2::guide_legend(order = 2)),
+    ggplot2::scale_fill_manual(NULL, values = stats::setNames(c(NA, FORECAST_PLOT_COLORS$band50, FORECAST_PLOT_COLORS$band95), keys),
+                               breaks = keys, limits = keys, na.value = NA, guide = ggplot2::guide_legend(order = 2))
+  )
 }
 
 choose_forecast_facet_cols <- function(n_target_groups) {

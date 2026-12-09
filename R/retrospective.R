@@ -1261,8 +1261,10 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
     any(!is.na(plot_data$forecast$`q0.75`))
   has_median <- any(!is.na(plot_data$forecast$`q0.5`))
 
-  # Same colours, key and theme as Real-time forecast's plot (R/plot.R).
+  # Same colours, legend and theme as Real-time forecast's plot (R/plot.R).
   cols <- FORECAST_PLOT_COLORS
+  band_keys <- forecast_plot_band_keys()
+  point_keys <- forecast_plot_point_keys(last_year = FALSE)
   p <- ggplot2::ggplot() +
     ggplot2::geom_line(
       data = plot_data$actual,
@@ -1276,8 +1278,7 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
       ggplot2::geom_ribbon(
         data = plot_data$forecast,
         ggplot2::aes(target_end_date, ymin = `q0.025`, ymax = `q0.975`,
-                     group = interaction(reference_date, target_group)),
-        fill = cols$band95,
+                     group = interaction(reference_date, target_group), fill = band_keys[[3]]),
         alpha = 0.7
       )
   }
@@ -1287,8 +1288,7 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
       ggplot2::geom_ribbon(
         data = plot_data$forecast,
         ggplot2::aes(target_end_date, ymin = `q0.25`, ymax = `q0.75`,
-                     group = interaction(reference_date, target_group)),
-        fill = cols$band50,
+                     group = interaction(reference_date, target_group), fill = band_keys[[2]]),
         alpha = 0.7
       )
   }
@@ -1296,8 +1296,7 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
   p <- p +
     ggplot2::geom_point(
       data = plot_data$actual,
-      ggplot2::aes(date, value),
-      colour = cols$data,
+      ggplot2::aes(date, value, colour = point_keys[["data"]], shape = point_keys[["data"]]),
       size = 1.2
     )
 
@@ -1306,7 +1305,7 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
       ggplot2::geom_line(
         data = plot_data$forecast,
         ggplot2::aes(target_end_date, `q0.5`,
-                     group = interaction(reference_date, target_group)),
+                     group = interaction(reference_date, target_group), linetype = band_keys[[1]]),
         colour = cols$median,
         linewidth = 0.8
       )
@@ -1314,19 +1313,19 @@ plot_retrospective_ensemble_forecasts <- function(forecasts,
 
   n_groups <- dplyr::n_distinct(c(plot_data$forecast$target_group, plot_data$actual$target_group))
   p +
+    forecast_plot_point_scales(point_keys) +
+    forecast_plot_band_scales() +
     ggplot2::facet_wrap(~target_group, ncol = choose_forecast_facet_cols(n_groups), scales = "free_y") +
     ggplot2::labs(
       title = paste0(display_model_name(plot_data$model), ": past forecasts"),
       subtitle = paste0(
-        "Black dots: reported data.  Each line and its bands: one past forecast, ",
-        "made with the data available ",
-        if (forecast_stride > 1) paste0("every ", forecast_stride, " forecast weeks (always including the last).\n") else "each forecast week.\n",
-        forecast_plot_band_key()
+        "Each line and its bands: one past forecast, made with the data available ",
+        if (forecast_stride > 1) paste0("every ", forecast_stride, " forecast weeks (always including the last).") else "each forecast week."
       ),
       x = NULL,
       y = "Value"
     ) +
-    forecast_plot_theme()
+    forecast_plot_theme(legend = TRUE)
 }
 
 retrospective_score_metric <- function(score_tbl) {

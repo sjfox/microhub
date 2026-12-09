@@ -31,6 +31,38 @@ test_that("plot_forecasts returns a ggplot for current app-shaped data", {
   expect_s3_class(plot_obj, "ggplot")
 })
 
+test_that("plot_forecasts has the model name as title and a colour legend", {
+  weekly_dates <- seq.Date(as.Date("2024-01-06"), by = "1 week", length.out = 60)
+  data_df <- tibble(date = weekly_dates, target_group = "Overall", value = seq_along(weekly_dates),
+                    dropped_week = FALSE)
+  quantiles <- c("0.025", "0.25", "0.5", "0.75", "0.975")
+  forecast_df <- tidyr::expand_grid(target_group = "Overall", horizon = 0:1, output_type_id = quantiles) |>
+    mutate(target_end_date = max(weekly_dates) + lubridate::weeks(horizon + 1L), output_type = "quantile",
+           value = 50 + horizon + match(output_type_id, quantiles))
+
+  legend_labels <- function(p) {
+    b <- ggplot_build(p)$plot$scales
+    list(colour = b$get_scales("colour")$get_labels(), fill = b$get_scales("fill")$get_labels(),
+         linetype = b$get_scales("linetype")$get_labels())
+  }
+
+  p <- plot_forecasts(forecast_df, data_df, seasonality = "E", title = "Copycat", subtitle = "Dataset: A.")
+  expect_identical(p$labels$title, "Copycat")
+  expect_identical(p$labels$subtitle, "Dataset: A.")
+  expect_identical(p$theme$legend.position, "bottom")
+  labs <- legend_labels(p)
+  expect_identical(labs$colour, c("Reported data", "Same weeks last year"))
+  expect_identical(labs$fill, c("Most likely value", "50% likely range", "95% likely range"))
+  expect_identical(labs$linetype, labs$fill)
+
+  data_df$dropped_week[nrow(data_df)] <- TRUE
+  p <- plot_forecasts(forecast_df, data_df, seasonality = "E", title = "Copycat")
+  expect_identical(legend_labels(p)$colour, c("Reported data", "Same weeks last year", "Omitted"))
+  expect_null(p$labels$subtitle)
+  png(tempfile(fileext = ".png")); on.exit(dev.off())
+  expect_silent(print(p))
+})
+
 test_that("plot_forecasts facets target groups and limits recent comparison data", {
   groups <- paste("Group", 1:5)
   data_dates <- seq.Date(as.Date("2024-01-06"), by = "1 week", length.out = 130)

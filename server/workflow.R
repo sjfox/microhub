@@ -149,7 +149,7 @@ forecast_result_datasets <- reactive({
   dataset_values(combined_results())
 })
 # Shown only with two or more datasets, like the data panel's picker; a
-# single named dataset is still shown in the plot caption and exports.
+# single named dataset is still shown in the plot subtitle and exports.
 output$forecast_result_dataset_ui <- renderUI({
   ds <- forecast_result_datasets()
   if (length(ds) < 2) return(NULL)
@@ -176,7 +176,7 @@ forecast_result_groups <- target_group_picker("forecast_result_group", reactive(
 }))
 forecast_result_plot_obj <- reactive({
   groups <- forecast_result_groups()
-  build_model_plot(forecast_result_forecasts(), paste("Forecast:", display_model_name(input$forecast_result_model)),
+  build_model_plot(forecast_result_forecasts(), display_model_name(input$forecast_result_model),
                    groups = if (length(groups) > 0) groups else NULL, dataset = forecast_result_dataset())
 })
 output$forecast_result_plot <- renderPlot(forecast_result_plot_obj(),

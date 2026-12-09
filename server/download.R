@@ -213,12 +213,12 @@ available_model_plot_results <- reactive({
   if (!forecasts_current()) return(list())
   plot_results <- lapply(model_results_in_order(), function(forecast_df) {
     name <- if (NROW(forecast_df) > 0) as.character(forecast_df$model[[1]]) else ""
-    list(name = name, forecast_df = forecast_df, caption = paste0("Forecast with ", name, "."))
+    list(name = name, forecast_df = forecast_df, title = name)
   })
   plot_results <- c(unname(plot_results), list(list(
     name = "Ensemble",
     forecast_df = rv$ensemble,
-    caption = "Combined forecast (Ensemble)."
+    title = display_model_name("Ensemble")
   )))
 
   keep(plot_results, ~ has_forecast_rows(.x$forecast_df))
@@ -234,9 +234,10 @@ build_download_plot_specs <- function(plot_results) {
       groups <- unique(as.character(dataset_slice(plot_result$forecast_df, dataset)$target_group))
       pages <- chunk_target_groups(sort(groups))
       lapply(seq_along(pages), function(i) {
-        caption <- if (length(pages) > 1) paste0(plot_result$caption, " Page ", i, " of ", length(pages), ".") else plot_result$caption
+        note <- if (length(pages) > 1) paste0("Page ", i, " of ", length(pages), ".")
         list(name = plot_result$name,
-             plot = build_model_plot(plot_result$forecast_df, caption, groups = pages[[i]], dataset = dataset))
+             plot = build_model_plot(plot_result$forecast_df, plot_result$title, groups = pages[[i]],
+                                     dataset = dataset, note = note))
       })
     }), recursive = FALSE)
   }), recursive = FALSE)

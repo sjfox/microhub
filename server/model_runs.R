@@ -27,10 +27,12 @@ model_progress <- function(amount, detail, show_progress) {
   }
 }
 
-# `groups`: draw only these target groups (default: all of them). With
-# datasets, one dataset is drawn (`dataset`, default the first), under its own
-# seasonal zone.
-build_model_plot <- function(forecast_df, caption, groups = NULL, dataset = NULL) {
+# `title`: the model's name, at the top. `groups`: draw only these target
+# groups (default: all of them). With datasets, one dataset is drawn
+# (`dataset`, default the first), under its own seasonal zone, and named in
+# the subtitle with `note` (such as "Page 1 of 2.").
+build_model_plot <- function(forecast_df, title, groups = NULL, dataset = NULL, note = NULL) {
+  subtitle <- note
   data_df <- plot_data()
   zone <- input$seasonality
   datasets <- dataset_values(forecast_df)
@@ -39,26 +41,19 @@ build_model_plot <- function(forecast_df, caption, groups = NULL, dataset = NULL
     forecast_df <- dataset_slice(forecast_df, dataset)
     data_df <- dataset_slice(data_df, dataset)
     zone <- forecast_datasets$zones()[[dataset]] %||% zone
-    caption <- paste0(sub("\\.?$", ".", caption), " Dataset: ", dataset, ".")
+    subtitle <- paste(c(paste0("Dataset: ", dataset, "."), note), collapse = " ")
   }
   if (!is.null(groups)) {
     forecast_df <- forecast_df[as.character(forecast_df$target_group) %in% groups, , drop = FALSE]
     data_df <- data_df[as.character(data_df$target_group) %in% groups, , drop = FALSE]
   }
-  grid <- plot_forecasts(
+  plot_forecasts(
     forecast_df = forecast_df,
     data_df = data_df,
-    seasonality = zone
+    seasonality = zone,
+    title = title,
+    subtitle = subtitle
   )
-
-  ggdraw(add_sub(
-    grid,
-    caption,
-    x = 1,
-    hjust = 1,
-    size = 11,
-    color = "gray20"
-  ))
 }
 
 save_model_plot_png <- function(plot_path, plot_obj) {
@@ -157,7 +152,7 @@ model_results_in_order <- function() {
 show_research_plot <- function(config, formatted) {
   model_id <- config$model_id
   rv$research_plot_label[[model_id]] <- config$label
-  plot_grid_obj <- build_model_plot(formatted, paste0("Forecast with ", config$label, "."))
+  plot_grid_obj <- build_model_plot(formatted, config$label)
   plot_path <- file.path(session_plot_dir, paste0(
     "plot-", gsub("[^a-z0-9]+", "_", tolower(config$label)), "_", get_reference_date_label(formatted), ".png"
   ))

@@ -71,6 +71,42 @@ retrospective_upload_group_values <- comparison_datasets$values
 current_retrospective_group_seasonality <- comparison_datasets$zones
 current_retrospective_group_data_type <- comparison_datasets$data_types
 
+# The seasonal zone for the season choices: with datasets, the first
+# dataset's (as on Real-time forecast); otherwise the page's own.
+comparison_primary_zone <- reactive({
+  zones <- current_retrospective_group_seasonality()
+  if (!is.null(retrospective_upload_group_col()) && length(zones) > 0) return(as.character(zones[[1]]))
+  input_or_default(input$retrospective_seasonality, "E")
+})
+# Every zone the comparison's datasets use (one without datasets).
+comparison_zones <- reactive({
+  zones <- current_retrospective_group_seasonality()
+  if (!is.null(retrospective_upload_group_col()) && length(zones) > 0) return(unique(as.character(unlist(zones))))
+  input_or_default(input$retrospective_seasonality, "E")
+})
+
+# A setting the shown comparison was made with (its snapshot, so it does not
+# follow the controls after the run): `field` is "data_type" or
+# "seasonality"; with datasets, `dataset` picks one (the first by default).
+comparison_result_setting <- function(field, dataset = NULL, default = NULL) {
+  value <- retrospective$result_settings[[field]]
+  if (is.null(value)) {
+    live <- if (identical(field, "data_type")) {
+      if (is.null(retrospective_upload_group_col())) retrospective_data_type() else current_retrospective_group_data_type()
+    } else {
+      if (is.null(retrospective_upload_group_col())) input$retrospective_seasonality else current_retrospective_group_seasonality()
+    }
+    value <- live
+  }
+  if (is.list(value)) {
+    if (length(value) == 0) return(default)
+    value <- if (!is.null(dataset) && dataset %in% names(value)) value[[dataset]] else value[[1]]
+  }
+  if (length(value) == 0 || is.na(value[[1]])) default else as.character(value[[1]])
+}
+comparison_result_data_type <- function(dataset = NULL) comparison_result_setting("data_type", dataset, "count")
+comparison_result_zone <- function(dataset = NULL) comparison_result_setting("seasonality", dataset, "E")
+
 # Changing a data type (one, or one per dataset) checks the data again, as on
 # Real-time forecast (recheck_data_type() in server/data_setup.R).
 recheck_data_type(retrospective, page_data_types(comparison_datasets, retrospective_data_type),
@@ -189,11 +225,11 @@ retrospective_group_health_label <- function(result, group_col, group_value) {
   }
 
   if (n_successes == 0 && n_failures > 0) {
-    paste0("⛔ ", group_value, " (run failed)")
+    paste0("\u26d4 ", group_value, " (run failed)")
   } else if (n_failures > 0) {
-    paste0("⚠️ ", group_value, " (", n_failures, " failure", if (n_failures != 1) "s" else "", ")")
+    paste0("\u26a0\ufe0f ", group_value, " (", n_failures, " failure", if (n_failures != 1) "s" else "", ")")
   } else {
-    paste0("✅ ", group_value)
+    paste0("\u2705 ", group_value)
   }
 }
 
@@ -216,16 +252,6 @@ output$retrospective_group_select_ui <- renderUI({
   )
 })
 
-retrospective_empty_configs <- function() {
-  tibble::tibble(
-    run_id = character(),
-    model_id = character(),
-    model_label = character(),
-    run_label = character(),
-    params = list()
-  )
-}
-
 retrospective_has_population <- reactive({
   !is.null(retrospective$raw_data) && "population" %in% names(retrospective$raw_data)
 })
@@ -245,14 +271,6 @@ comparison_run_configs <- reactive({
   model_configs_as_run_configs(configs, use = "compare")
 })
 
-clear_retrospective_result <- function() {
-  retrospective$result <- NULL
-  retrospective$result_settings <- NULL
-  retrospective$result_incomplete <- FALSE
-  retrospective$ensemble_members <- character()
-  retrospective$scoring_reference_choice <- character()
-  disable("download_retrospective_zip")
-}
 
 # Out of date: see comparison_settings_snapshot() in R/retrospective.R.
 # The snapshot of the current setup, in the same form as the one kept with
@@ -563,15 +581,6 @@ output$retrospective_upload_status_ui <- renderUI(data_upload_status_ui(retrospe
   "and the country to the United States (Zone B, season usually September\u2013May). ",
   "With all the standard models this takes several minutes; fewer weeks or models run faster.")))
 
-output$retrospective_data_preview <- renderDT({
-  req(retrospective$raw_data)
-  datatable(
-    retrospective$raw_data |> arrange(desc(date)),
-    rownames = FALSE,
-    filter = "top",
-    selection = "none"
-  )
-})
 
 
 output$retrospective_run_size_ui <- renderUI({
@@ -592,6 +601,12 @@ output$retrospective_run_size_ui <- renderUI({
   n_runs <- n_dates * n_new_configs * n_groups
 
   if (extending && n_new_configs == 0) {
+    # Unticked or renamed configurations: comparing again only updates the
+    # results, with no new fits.
+    if (isTRUE(comparison_selection_changed())) {
+      return(div(class = "alert alert-light", style = "padding:8px 12px; margin:10px 0;",
+        "No new fits are needed: Compare models updates the results to drop unticked configurations and use new names."))
+    }
     return(div(class = "alert alert-light", style = "padding:8px 12px; margin:10px 0;",
       "Every ticked configuration is already in this comparison. Tick more to add them, or change the forecast weeks or settings to start a new comparison."))
   }
@@ -624,19 +639,23 @@ output$retrospective_run_size_ui <- renderUI({
   )
 })
 
+# The forecast weeks from First to Last forecast week that will be run:
+# without the weeks excluded as still incomplete (not forecast dates either)
+# and those inside a season left out. `stage` = "range" or "incomplete" stops
+# after that step, for the blocker messages.
+comparison_forecast_dates <- function(start_week, end_week, stage = "all") {
+  dates <- retrospective_reference_range(retrospective$raw_data, start_week, end_week)
+  if (identical(stage, "range")) return(dates)
+  kept <- retrospective_drop_incomplete_tail(retrospective$raw_data, comparison_safeguards()$data_to_drop)
+  dates <- if (nrow(kept) > 0) dates[dates <= max(as.Date(kept$date))] else dates[0]
+  if (identical(stage, "incomplete")) return(dates)
+  drop_excluded_season_dates(dates)
+}
+
 selected_retrospective_reference_dates <- reactive({
   req(retrospective$raw_data)
   req(input$retrospective_start_week, input$retrospective_end_week)
-
-  dates <- retrospective_reference_range(
-    retrospective$raw_data,
-    input$retrospective_start_week,
-    input$retrospective_end_week
-  )
-  # Weeks excluded as still incomplete are not forecast dates either.
-  kept <- retrospective_drop_incomplete_tail(retrospective$raw_data, comparison_safeguards()$data_to_drop)
-  if (nrow(kept) > 0) dates <- dates[dates <= max(as.Date(kept$date))]
-  drop_excluded_season_dates(dates)
+  comparison_forecast_dates(input$retrospective_start_week, input$retrospective_end_week)
 })
 
 #' Every reason "Compare models" is currently unavailable, as user-facing
@@ -661,22 +680,19 @@ retrospective_run_blockers <- reactive({
     have_weeks <- !is.null(start_week) && !is.null(end_week) &&
       nzchar(start_week) && nzchar(end_week)
 
-    n_dates <- if (!have_weeks) {
-      0L
-    } else {
-      dates <- tryCatch(
-        retrospective_reference_range(retrospective$raw_data, start_week, end_week),
-        error = function(e) character()
-      )
-      length(drop_excluded_season_dates(dates))
+    count_dates <- function(stage) {
+      if (!have_weeks) return(0L)
+      length(tryCatch(comparison_forecast_dates(start_week, end_week, stage), error = function(e) character()))
     }
 
-    if (n_dates == 0) {
+    if (count_dates("all") == 0) {
       blockers <- c(
         blockers,
-        if (length(comparison_safeguards()$excluded_seasons) == 0)
+        if (count_dates("range") == 0)
           "the range from First to Last forecast week has no weeks that can be forecast"
-        else "every forecast week in the range falls in a season left out of training (3. Advanced settings)"
+        else if (count_dates("incomplete") == 0)
+          "every forecast week in the range is among the recent incomplete weeks excluded (2. Settings) -- choose an earlier Last forecast week"
+        else "every forecast week in the range falls in a season left out of training (4. Advanced settings)"
       )
     }
   }
@@ -688,16 +704,19 @@ retrospective_run_blockers <- reactive({
   # One neighbor graph serves every dataset; it must link some target groups
   # of each for a spatial configuration (R/validate_neighbor_graph.R).
   spatial <- vapply(comparison_run_configs()$params, function(p) identical(p$interaction, "besagproper"), logical(1))
-  uncovered <- if (any(spatial)) datasets_without_neighbor_graph(retrospective$neighbor_graph, retrospective$raw_data) else character()
+  uncovered <- if (any(spatial)) datasets_without_neighbor_graph(retrospective$neighbor_graph, retrospective$raw_data, data_types = comparison_datasets$data_types()) else character()
   if (length(uncovered) > 0) blockers <- c(blockers, paste0("the neighbor graph links no target groups in dataset(s) ",
     paste(uncovered, collapse = ", "), " -- upload one that does, or untick the spatial INFLAenza configuration"))
 
-  n_configs <- nrow(comparison_run_configs())
+  # Regular Baseline is always added as the reference, so it alone is not a
+  # comparison.
+  configs <- model_configs()
+  n_configs <- sum(configs$compare & configs$id != new_model_config("baseline_regular")$id)
   if (n_configs == 0) {
     blockers <- c(
       blockers,
       paste0(
-        "no model configurations are ticked for Compare -- tick one under Models"
+        "no model configurations besides Regular Baseline (always the reference) are ticked for Compare -- tick one under 3. Models"
       )
     )
   }

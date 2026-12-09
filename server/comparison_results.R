@@ -156,15 +156,18 @@ output$retrospective_run_summary_ui <- renderUI({
           tags$dd(style = "margin:0;", tags$strong(retrospective$run_name))
         ),
         if (is_grouped) tagList(
-          tags$dt("Retrospective groups"),
+          tags$dt("Datasets"),
           tags$dd(style = "margin:0;", length(all_groups))
         ) else tagList(
           tags$dt("Country"),
           tags$dd(style = "margin:0;", paste0(result$safeguards$country %||% "Not recorded",
-            " (Zone ", input_or_default(input$retrospective_seasonality, "E"), ")"))
+            " (Zone ", comparison_result_zone(), ")"))
         ),
         tags$dt("Data type"),
-        tags$dd(style = "margin:0;", if (identical(retrospective_data_type(), "proportion")) "Proportion (0-1)" else "Counts"),
+        tags$dd(style = "margin:0;", {
+          types <- if (is_grouped) unique(vapply(all_groups, comparison_result_data_type, character(1))) else comparison_result_data_type()
+          paste(ifelse(types == "proportion", "Proportion (0-1)", "Counts"), collapse = ", ")
+        }),
         tags$dt("Weeks ahead"),
         tags$dd(style = "margin:0;", input_or_default(input$retrospective_horizon, "")),
         tags$dt("Recent incomplete weeks excluded"),
@@ -178,7 +181,7 @@ output$retrospective_run_summary_ui <- renderUI({
         tags$dd(style = "margin:0;", {
           sg <- result$safeguards
           if (length(sg$excluded_seasons) == 0) "None"
-          else paste(season_label(sg$excluded_seasons, input_or_default(input$retrospective_seasonality, "E")), collapse = ", ")
+          else paste(season_label(sg$excluded_seasons, comparison_result_zone()), collapse = ", ")
         }),
         tags$dt("Forecast weeks run"),
         tags$dd(style = "margin:0;", forecast_date_label),
@@ -221,7 +224,7 @@ output$retrospective_run_summary_ui <- renderUI({
         tags$dt("Combining method"),
         tags$dd(
           style = "margin:0;",
-          if (length(result$ensemble_models) > 0) ensemble_method_label(result$ensemble_method %||% "median") else "—"
+          if (length(result$ensemble_models) > 0) ensemble_method_label(result$ensemble_method %||% "median") else "\u2014"
         ),
         tags$dt("Failures"),
         tags$dd(style = "margin:0;", if (n_failures > 0) paste0(n_failures, " failed model-date-dataset run(s)") else "None")
@@ -339,7 +342,7 @@ comparison_plot_pdf_pages <- function() {
       by_target_group = scoped(result$scores$by_target_group),
       by_forecast_date = scoped(result$scores$by_forecast_date),
       reference_model = current_group_scoring_reference(result, dataset) %||% "Regular Baseline",
-      data_type = retrospective_data_type(),
+      data_type = comparison_result_data_type(dataset),
       dataset = dataset)
   }), recursive = FALSE)
 }
@@ -375,7 +378,9 @@ output$retrospective_forecast_plot_message_ui <- renderUI({
 
   req(!is.na(plot_data$model))
 
-  if (isTRUE(plot_data$is_ensemble)) {
+  # Only when there is no combined forecast to show; a model picked while
+  # one exists needs no note.
+  if (isTRUE(plot_data$is_ensemble) || "Ensemble" %in% retrospective_plot_model_choices()) {
     return(NULL)
   }
 
@@ -387,31 +392,6 @@ output$retrospective_forecast_plot_message_ui <- renderUI({
     tags$strong(plot_data$model),
     " instead. Select at least two completed model configurations in the summary panel to build a combined forecast."
   )
-})
-
-output$retrospective_status_table <- renderDT({
-  result <- retrospective$result
-  req(result)
-
-  successes <- group_scoped_drop(result$successes) |>
-    mutate(status = "Complete", message = "") |>
-    select(reference_date, model, status, rows, message)
-
-  failures <- group_scoped_drop(result$failures) |>
-    mutate(status = "Failed", rows = 0L) |>
-    select(reference_date, model, status, rows, message)
-
-  status <- bind_rows(successes, failures) |>
-    arrange(reference_date, model)
-
-  datatable(status, rownames = FALSE, filter = "top", selection = "none")
-})
-
-output$retrospective_files_table <- renderDT({
-  result <- retrospective$result
-  req(result)
-
-  datatable(group_scoped(result$files), rownames = FALSE, filter = "top", selection = "none")
 })
 
 format_retrospective_score_summary <- function(score_tbl, data_type = "count") {
@@ -522,7 +502,7 @@ output$retrospective_score_overall_table <- renderDT({
   score_tbl <- group_scoped_drop(retrospective$result$scores$overall)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = comparison_result_data_type(selected_retrospective_group()))
 })
 
 # Wraps the whole "Overall Score Summary (All Groups)" card -- hidden
@@ -610,7 +590,7 @@ output$retrospective_score_overall_pooled_table <- renderDT({
   score_tbl <- summarize_retrospective_scores_pooled_across_groups(result$scores$rows, reference_model)
   req(nrow(score_tbl) > 0)
 
-  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = retrospective_data_type())
+  retrospective_score_summary_table(detailed = isTRUE(input$comparison_all_metrics), score_tbl, data_type = { types <- unique(vapply(retrospective_result_groups(), comparison_result_data_type, character(1))); if (length(types) == 1) types else "proportion" })
 })
 
 # Small caption for the Individual Group section: the Scoring Reference is
@@ -650,7 +630,7 @@ output$retrospective_score_target_group_plot <- renderPlot({
   plot_retrospective_target_group_scores(
     comparison_target_group_scores(),
     reference_model = current_group_scoring_reference(retrospective$result),
-    data_type = retrospective_data_type()
+    data_type = comparison_result_data_type(selected_retrospective_group())
   )
 }, height = function() {
   score_tbl <- tryCatch(comparison_target_group_scores(), error = function(e) NULL)

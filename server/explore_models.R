@@ -63,8 +63,8 @@ explore_form_params <- function(model_id) {
   stats::setNames(values, names(specs))
 }
 
-# Adds (or finds) the variant in the shared list and returns its
-# configuration; errors with a message for the user.
+# Adds (or finds) the variant in the shared list and returns
+# explore_variant_config()'s result; errors with a message for the user.
 explore_add_variant <- function(model_id, params, label = "") {
   result <- explore_variant_config(model_configs(), model_id, params, label = label,
                                    reserved = names(rv$outside_models))
@@ -73,25 +73,31 @@ explore_add_variant <- function(model_id, params, label = "") {
     showNotification(paste0("These settings are already in your model list as \"", result$config$label,
                             "\", so that configuration was run under its name."), type = "message")
   }
-  result$config
+  result
 }
 
 run_explore_variant <- function(model_id) {
-  config <- tryCatch(
+  added <- tryCatch(
     explore_add_variant(model_id, explore_form_params(model_id),
                         label = input[[explore_input_id(model_id, "name")]] %||% ""),
     error = function(e) e)
-  if (inherits(config, "error")) {
-    showNotification(conditionMessage(config), type = "error")
+  if (inherits(added, "error")) {
+    showNotification(conditionMessage(added), type = "error")
     return(invisible(NULL))
   }
+  config <- added$config
   ran <- tryCatch(run_model_config(config), error = function(e) {
-    if (!inherits(e, "shiny.silent.error")) {
-      showNotification(paste0(config$label, " failed: ", conditionMessage(e)), type = "error", duration = NULL)
-    }
+    # A variant that never produced a forecast is not kept in the list.
+    if (isTRUE(added$added)) model_configs(remove_model_config(model_configs(), config$id))
+    msg <- conditionMessage(e)
+    if (!nzchar(msg)) msg <- "A required setting or input was missing."
+    showNotification(paste0(config$label, " failed: ", msg,
+                            if (isTRUE(added$added)) " It was not added to 3. Models."),
+                     type = "error", duration = NULL)
     NULL
   })
   if (is.null(ran)) return(invisible(NULL))
+  updateTextInput(session, explore_input_id(model_id, "name"), value = "")
   explore_shown_selected[[model_id]] <- config$id
   updateSelectInput(session, explore_input_id(model_id, "shown"), selected = config$id)
   invisible(ran)
@@ -103,7 +109,7 @@ lapply(names(model_catalog()), function(model_id) {
 
 # Kept for scripts and tests: run Regular Baseline's configuration.
 run_baseline_regular_model <- function(show_progress = TRUE) {
-  run_model_config(explore_add_variant("baseline_regular", list()), show_progress)
+  run_model_config(explore_add_variant("baseline_regular", list())$config, show_progress)
 }
 
 # Forecast shown ----------------------------------------------------------------

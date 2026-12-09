@@ -146,7 +146,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": the uploaded seasonal grouping does not distinguish these target groups, so '",
       params$seasonal, "' was replaced by '", seasonal_used,
-      "'. Upload a seasonal grouping in Real-time forecast › Explore models › INFLAenza › Advanced settings to fit separate curves."
+      "'. Upload a seasonal grouping in Real-time forecast \u203a Explore models \u203a INFLAenza \u203a Advanced settings to fit separate curves."
     ), type = "warning", duration = 12)
   }
   interaction_used <- attr(results, "interaction_used")
@@ -154,7 +154,7 @@ notify_inla_fallbacks <- function(results, params, label) {
     showNotification(paste0(
       label, ": no usable neighbor graph for these target groups, so the '", params$interaction,
       "' structure was replaced by '", interaction_used,
-      "'. Upload a neighbor graph in Real-time forecast › Explore models › INFLAenza › Advanced settings to fit the spatial model."
+      "'. Upload a neighbor graph in Real-time forecast \u203a Explore models \u203a INFLAenza \u203a Advanced settings to fit the spatial model."
     ), type = "warning", duration = 12)
   }
 }
@@ -170,10 +170,11 @@ run_model_config <- function(config, show_progress = TRUE) {
   params <- config$params[[1]]
   runs <- forecast_runs()
   if (identical(params$interaction, "besagproper")) {
-    uncovered <- datasets_without_neighbor_graph(rv$neighbor_graph, rv$raw_data)
+    uncovered <- datasets_without_neighbor_graph(rv$neighbor_graph, rv$raw_data, data_types = forecast_datasets$data_types())
     if (length(uncovered) > 0) stop(spatial_datasets_message(uncovered), call. = FALSE)
   }
-  prepare_forecast_run(config$id)
+  req(isTRUE(rv$valid_data))
+  # Fit first: a run that fails leaves the stored forecasts as they were.
   with_optional_model_progress(config$label, show_progress, {
     model_progress(0.2, "Fitting model...", show_progress)
     formatted <- dplyr::bind_rows(lapply(seq_along(runs), function(i) {
@@ -218,6 +219,7 @@ run_model_config <- function(config, show_progress = TRUE) {
     # The settings that produced this forecast, for Export > Model settings
     # used (.json), even if the configuration is edited afterwards.
     attr(formatted, "microhub_config") <- config
+    prepare_forecast_run(config$id)
     rv$model_results[[config$id]] <- formatted
     model_progress(1, "Done", show_progress)
     invisible(formatted)
@@ -312,7 +314,7 @@ run_default_model_suite <- function() {
         },
         error = function(e) {
           msg <- conditionMessage(e)
-          if (inherits(e, "shiny.silent.error") || !nzchar(msg)) {
+          if (!nzchar(msg)) {
             msg <- "A required setting or input was missing. Check the model's settings and try again."
           }
           list(status = "Failed", message = msg)

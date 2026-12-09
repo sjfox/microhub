@@ -139,7 +139,7 @@ validate_outside_model <- function(file, reference_df, data_type = "count") {
   if (!is.numeric(df$value)) {
     error_list$value_type <- paste0(
       "The 'value' column must be numeric. ",
-      "Found non-numeric entries — ensure all forecast values are numbers."
+      "Found non-numeric entries \u2014 ensure all forecast values are numbers."
     )
   } else {
     n_na <- sum(is.na(df$value))

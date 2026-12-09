@@ -126,11 +126,26 @@ testServer(server, {
   model_configs(set_model_config_flag(model_configs(), k1, "forecast", FALSE))
   model_configs(add_model_configs(model_configs(), new_model_config("starima", list(fourier_k = "6"), forecast = FALSE))$configs)
   expect_true(forecasts_current())
+  # Editing one that produced a forecast drops only that forecast (and the
+  # combined forecast it was in); the others stay current.
   model_configs(update_model_config(model_configs(), k1, list(fourier_k = "2")))
-  expect_false(forecasts_current())
   session$flushReact()
-  expect_match(output$forecast_freshness_ui$html, "Settings changed")
-  expect_null(output$run_all_status_ui)
+  expect_true(forecasts_current())
+  expect_false(k1 %in% names(rv$model_results))
+  expect_true(has_forecast_rows(rv$model_results[[variants$id[variants$label == "STArima"]]]))
+  expect_null(rv$ensemble_members)
+  expect_null(rv$ensemble)
+  # Renaming keeps the forecast under the new name.
+  st <- variants$id[variants$label == "STArima"]
+  model_configs(update_model_config(model_configs(), st, model_configs()$params[[which(model_configs()$id == st)]], label = "STArima main"))
+  session$flushReact()
+  expect_true(forecasts_current())
+  expect_identical(unique(as.character(rv$model_results[[st]]$model)), "STArima main")
+  # Removing it drops its forecast; Regular Baseline's stays.
+  model_configs(remove_model_config(model_configs(), st))
+  session$flushReact()
+  expect_true(forecasts_current())
+  expect_identical(names(rv$model_results), variants$id[variants$label == "Regular Baseline"])
 
   # The editor: test several values from the Compare tab.
   model_configs(default_model_configs())
@@ -311,7 +326,7 @@ testServer(server, {
   expect_null(rv$ensemble)
   expect_identical(explore_shown_config("starima")$id, default_st)
   # Models without settings (FourCAT) get their only configuration on first use.
-  expect_identical(explore_add_variant("fourcat", list())$model_id, "fourcat")
+  expect_identical(explore_add_variant("fourcat", list())$config$model_id, "fourcat")
   expect_true("fourcat" %in% model_configs()$model_id)
   model_configs(default_model_configs())
   session$setInputs(forecast_horizon = 4)

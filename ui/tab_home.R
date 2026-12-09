@@ -33,7 +33,7 @@ nav_panel(
         card(
           class = "app-card home-feature-card",
           card_header("Forecast"),
-          card_body("Produce weekly forecasts using a suite of complementary models — from simple baselines to machine learning approaches and ensembles — without needing to modify any code.")
+          card_body("Produce weekly forecasts using a suite of complementary models \u2014 from simple baselines to machine learning approaches and ensembles \u2014 without needing to modify any code.")
         ),
         card(
           class = "app-card home-feature-card",
@@ -50,7 +50,7 @@ nav_panel(
     # Goal Section
     tags$div(
       class = "page-section home-highlight",
-      h5("MicroHub Forecasting empowers public health officials worldwide with timely, actionable insights to support effective responses to respiratory illness outbreaks — wherever they occur.")
+      h5("MicroHub Forecasting empowers public health officials worldwide with timely, actionable insights to support effective responses to respiratory illness outbreaks \u2014 wherever they occur.")
     ),
     # Visualization Section
     tags$div(

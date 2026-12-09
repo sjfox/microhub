@@ -137,9 +137,14 @@ output$download_season_groups_template <- downloadHandler(
 
 # The neighbor graph and seasonal groups uploads themselves: server/inla_files.R.
 
-process_uploaded_data <- function(file_info) {
-  rv$run_all_results <- NULL
+# `replacing`: the user confirmed "Replace current data?", so the forecasts
+# are cleared, but only once the new file has passed its checks (a file that
+# fails leaves the data and forecasts as they were).
+process_uploaded_data <- function(file_info, replacing = FALSE) {
   check <- check_weekly_upload(file_info$datapath, fallback_type = isolate(data_type()))
+  if (!isTRUE(check$ok)) return(invisible(adopt_weekly_upload(rv, check, file_info)))
+  if (isTRUE(replacing)) reset_forecast_state(rv, session)
+  rv$run_all_results <- NULL
   if (!adopt_weekly_upload(rv, check, file_info)) return(invisible(NULL))
   clear_inla_files(rv)
   example <- is_example_upload(file_info$name)
@@ -174,8 +179,7 @@ observeEvent(input$confirm_replace_data, {
   removeModal()
   upload <- rv$pending_upload
   rv$pending_upload <- NULL
-  reset_forecast_state(rv, session)
-  process_uploaded_data(upload)
+  process_uploaded_data(upload, replacing = TRUE)
 })
 
 render_data_plots(

@@ -271,12 +271,24 @@ dataset_settings <- function(prefix, state) {
   data_types <- chosen("data_type", "count")
   zones <- reactive(if (is.null(countries())) NULL else lapply(countries(), zone_of_country))
 
+  # The datasets the controls were last drawn for. Control ids are by
+  # position, so what a control says is carried over by dataset name, never
+  # by position (a new file's first dataset may be a different country).
+  drawn_values <- character()
+  carried <- function(kind, old_vs) {
+    if (length(old_vs) == 0) return(list())
+    stats::setNames(lapply(old_vs, function(ov) isolate(input[[dataset_input_id(prefix, kind, ov, old_vs)]])), old_vs)
+  }
+
   output[[paste0(prefix, "dataset_settings_ui")]] <- renderUI({
     vs <- values()
+    previous_countries <- carried("country", drawn_values)
+    previous_types <- carried("data_type", drawn_values)
+    drawn_values <<- vs
     if (length(vs) == 0) return(NULL)
     # What to show, in order: values set by the upload, a copy or a saved
-    # comparison; then what the controls already say; then a country named
-    # in the dataset, Paraguay and Counts.
+    # comparison; then what the same dataset's controls said; then a country
+    # named in the dataset, Paraguay and Counts.
     pending_countries <- isolate(state$pending_dataset_countries)
     pending_types <- isolate(state$pending_dataset_types)
     state$pending_dataset_countries <- NULL
@@ -290,13 +302,13 @@ dataset_settings <- function(prefix, state) {
         type_id <- dataset_input_id(prefix, "data_type", v, vs)
         badge_id <- dataset_input_id(prefix, "zone_badge", v, vs)
         named <- country_from_dataset_name(v)
-        country <- pending_countries[[v]] %||% isolate(input[[country_id]]) %||% (if (!is.na(named)) named) %||% "Paraguay"
-        type <- pending_types[[v]] %||% isolate(input[[type_id]]) %||% "count"
+        country <- pending_countries[[v]] %||% previous_countries[[v]] %||% (if (!is.na(named)) named) %||% "Paraguay"
+        type <- pending_types[[v]] %||% previous_types[[v]] %||% "count"
         output[[badge_id]] <- renderUI(zone_badge(zone_of_country(input[[country_id]] %||% country)))
         tags$div(class = "dataset-settings mb-2",
           tags$strong(v),
           selectizeInput(country_id, "Country / seasonal pattern", choices = epizone_choices, selected = country,
-                         width = "100%", options = list(placeholder = "Type to search countries…",
+                         width = "100%", options = list(placeholder = "Type to search countries\u2026",
                                                         maxOptions = length(epizone_choices))),
           uiOutput(badge_id),
           radioButtons(type_id, tagList("Data type", modal_info_link("modal_data_type")),

@@ -43,7 +43,11 @@ comparison_safeguards <- reactive({
 drop_excluded_season_dates <- function(dates) {
   excluded <- comparison_safeguards()$excluded_seasons
   if (length(excluded) == 0 || length(dates) == 0) return(dates)
-  dates[!retrospective_reference_season(dates, input$retrospective_seasonality) %in% excluded]
+  # With datasets in different zones, a date is skipped only where every
+  # dataset skips it.
+  skipped <- Reduce(`&`, lapply(comparison_zones(), function(zone)
+    retrospective_reference_season(dates, zone) %in% excluded))
+  dates[!skipped]
 }
 # A comparison is never extended under different safeguards: they are part of
 # current_comparison_settings() (server/retrospective.R).
@@ -51,8 +55,8 @@ drop_excluded_season_dates <- function(dates) {
 # Seasons that can be left out of the comparison's training: every season in
 # its dataset, under the comparison's seasonal pattern.
 comparison_training_seasons <- reactive({
-  req(retrospective$raw_data, input$retrospective_seasonality)
-  list_data_seasons(retrospective$raw_data$date, input$retrospective_seasonality)
+  req(retrospective$raw_data)
+  list_data_seasons(retrospective$raw_data$date, comparison_primary_zone())
 })
 # Settings copied in (Use forecast dataset) or restored (a saved comparison)
 # are applied once the season choices for the new data are filled in.
@@ -203,7 +207,11 @@ observe({
   }
   adopt_comparison_result(finished$result, comparison_job$settings, incomplete = finished$cancelled)
   retrospective$run_name <- comparison_job$run_name
-  if (!comparison_job$incremental) {
+  # An extension keeps the chosen scoring reference while it is still in the
+  # comparison; one that was unticked or renamed falls back as scoring did.
+  choice <- retrospective$scoring_reference_choice %||% character()
+  if (!comparison_job$incremental || length(choice) == 0 ||
+      !all(choice %in% as.character(finished$result$successes$model))) {
     retrospective$scoring_reference_choice <- retrospective_initial_scoring_reference(finished$result)
   }
   retrospective$ensemble_members <- finished$result$ensemble_models %||% character()
@@ -275,7 +283,7 @@ open_saved_comparison <- function(extracted) {
 
 output$comparison_safeguards_ui <- renderUI({
   sg <- comparison_safeguards()
-  zone <- input_or_default(input$retrospective_seasonality, input$seasonality)
+  zone <- comparison_primary_zone()
   # One string per sentence: separate children are joined with a space.
   tags$p(class = "plot-helper-text",
     paste0("Training settings: ",

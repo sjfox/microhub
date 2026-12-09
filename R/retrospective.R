@@ -135,7 +135,8 @@ retrospective_validate_model_params <- function(model_id, params, has_population
         stop(param_name, " must be at most ", spec$max, ".", call. = FALSE)
       }
       if (identical(spec$default, as.integer(spec$default))) {
-        value <- as.integer(value)
+        if (abs(value - round(value)) > 1e-8) stop(param_name, " must be a whole number.", call. = FALSE)
+        value <- as.integer(round(value))
       }
     } else if (identical(spec$type, "optional_numeric")) {
       value <- as.numeric(value)
@@ -152,7 +153,8 @@ retrospective_validate_model_params <- function(model_id, params, has_population
           stop(param_name, " must be at most ", spec$max, ".", call. = FALSE)
         }
         if (!is.na(spec$default) && identical(spec$default, as.integer(spec$default))) {
-          value <- as.integer(value)
+          if (abs(value - round(value)) > 1e-8) stop(param_name, " must be a whole number.", call. = FALSE)
+          value <- as.integer(round(value))
         }
       }
     } else if (identical(spec$type, "choice")) {
@@ -2773,7 +2775,7 @@ run_retrospective_forecasts <- function(data,
       function(p) identical(p$interaction, "besagproper"),
       logical(1)
     )
-    uncovered <- if (any(wants_spatial)) datasets_without_neighbor_graph(neighbor_graph, data) else character()
+    uncovered <- if (any(wants_spatial)) datasets_without_neighbor_graph(neighbor_graph, data, data_types = group_data_type) else character()
     if (length(uncovered) > 0) stop(spatial_datasets_message(uncovered), call. = FALSE)
   }
 
@@ -3513,11 +3515,17 @@ add_retrospective_run_configs <- function(existing_result,
     !is.na(new_labels_by_run_id[kept_run_ids]) &
       new_labels_by_run_id[kept_run_ids] != old_labels_by_run_id[kept_run_ids]
   ]
+  old_to_new <- stats::setNames(
+    unname(new_labels_by_run_id[renamed_run_ids]),
+    unname(old_labels_by_run_id[renamed_run_ids])
+  )
+  relabel <- function(x) {
+    if (length(old_to_new) == 0 || is.null(x)) return(x)
+    hit <- !is.na(x) & as.character(x) %in% names(old_to_new)
+    x[hit] <- unname(old_to_new[as.character(x[hit])])
+    x
+  }
   if (length(renamed_run_ids) > 0 && nrow(kept_forecasts) > 0) {
-    old_to_new <- stats::setNames(
-      unname(new_labels_by_run_id[renamed_run_ids]),
-      unname(old_labels_by_run_id[renamed_run_ids])
-    )
     kept_forecasts <- kept_forecasts |>
       dplyr::mutate(
         model = dplyr::if_else(model %in% names(old_to_new), unname(old_to_new[model]), model)
@@ -3565,9 +3573,18 @@ add_retrospective_run_configs <- function(existing_result,
       )
   }
 
+  # The run summary, the combined forecast's members and the scoring
+  # reference name configurations by label too: they follow a rename.
+  if ("model" %in% names(kept_successes)) kept_successes$model <- relabel(kept_successes$model)
+  if ("model" %in% names(kept_failures)) kept_failures$model <- relabel(kept_failures$model)
+  merged_successes <- dplyr::bind_rows(kept_successes, new_successes)
   merged_failures <- dplyr::bind_rows(kept_failures, new_failures)
+  existing_result$ensemble_models <- relabel(existing_result$ensemble_models)
 
   existing_scoring_reference <- existing_result$scoring_reference
+  if (!is.null(existing_scoring_reference)) {
+    existing_scoring_reference[] <- relabel(existing_scoring_reference)
+  }
 
   if (has_groups) {
     group_values <- data |>

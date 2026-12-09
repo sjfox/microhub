@@ -57,7 +57,7 @@ model_catalog <- function() {
           label = "Seasonality", short = "Seasonality", type = "choice", default = "shared",
           choices = c("Shared across all groups (default)" = "shared", "One curve per seasonal group" = "season_group",
                       "One curve per target group" = "target_group"),
-          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Real-time forecast › Explore models › INFLAenza › Advanced settings).",
+          help = "Separate curves need enough seasons per group. One curve per seasonal group needs a seasonal groups file (Real-time forecast \u203a Explore models \u203a INFLAenza \u203a Advanced settings).",
           advanced = TRUE
         ),
         interaction = list(
@@ -65,7 +65,7 @@ model_catalog <- function() {
           choices = c("Exchangeable (default)" = "exchangeable", "Independent (iid)" = "iid", "None (shared trend)" = "none",
                       "Exchangeable + main trend" = "exchangeable_main", "Independent + main trend" = "iid_main",
                       "Spatial (neighbor graph)" = "besagproper"),
-          help = "How target groups' trends relate. Spatial (set in Real-time forecast › Explore models › INFLAenza) needs a neighbor graph, uploaded under its Advanced settings; without one it falls back to Exchangeable.",
+          help = "How target groups' trends relate. Spatial (set in Real-time forecast \u203a Explore models \u203a INFLAenza) needs a neighbor graph, uploaded under its Advanced settings; without one it falls back to Exchangeable.",
           advanced = TRUE
         )
       )
@@ -242,7 +242,7 @@ model_config_summary <- function(model_id, params, only_changed = FALSE) {
       paste0(spec$short, ": ", model_param_value_label(spec, value))
     }
   }, character(1))
-  paste(parts, collapse = " · ")
+  paste(parts, collapse = " \u00b7 ")
 }
 
 model_config_is_default <- function(model_id, params) {
@@ -360,6 +360,12 @@ explore_variant_config <- function(configs, model_id, params, label = "", foreca
   if (nzchar(label)) {
     problem <- model_config_label_problem(label, model_id, configs)
     if (!is.null(problem)) stop(problem, call. = FALSE)
+  }
+  if (!nzchar(label) && tolower(row$label) %in% tolower(reserved)) {
+    # A generated name that an outside model already uses: number it instead.
+    taken <- tibble::tibble(id = paste0(".reserved", seq_along(reserved)), model_id = "",
+                            label = as.character(reserved))
+    row$label <- model_config_unique_label(row$label, model_id, dplyr::bind_rows(configs[, c("id", "model_id", "label")], taken))
   }
   added <- add_model_configs(configs, row)
   config <- added$configs[added$configs$id == row$id, , drop = FALSE]
@@ -735,4 +741,45 @@ comparison_failure_notes <- function(failures, scored_labels, n_dates) {
            if (label %in% scored_labels) " and is only partly scored" else " and is not scored",
            ": ", reason, ".")
   }, character(1), USE.NAMES = FALSE)
+}
+
+# Keeps stored forecasts in step with the configuration list after it changes
+# (a configuration removed, renamed, edited or replaced by Load settings).
+# `results` is a named list (configuration id -> forecast table whose `model`
+# column is the label). A forecast whose id is gone is dropped; one whose
+# configuration was renamed takes the new name. `members` are the combined
+# forecast's member labels: renamed ones follow, and the combined forecast is
+# flagged invalid when one of its members lost its forecast.
+reconcile_model_results <- function(results, configs, members = NULL) {
+  dropped <- character()
+  renamed <- character()
+  members_valid <- TRUE
+  for (id in names(results)) {
+    df <- results[[id]]
+    old_label <- if (NROW(df) > 0 && "model" %in% names(df)) as.character(df$model[[1]]) else NA_character_
+    hit <- configs$label[configs$id == id]
+    if (length(hit) != 1) {
+      results[[id]] <- NULL
+      if (!is.na(old_label)) {
+        dropped <- c(dropped, old_label)
+        if (old_label %in% members) members_valid <- FALSE
+      }
+      next
+    }
+    if (!is.na(old_label) && !identical(old_label, hit)) {
+      kept_attrs <- attributes(df)[setdiff(names(attributes(df)), c("names", "row.names", "class"))]
+      df$model <- hit
+      for (nm in names(kept_attrs)) attr(df, nm) <- kept_attrs[[nm]]
+      cfg <- attr(df, "microhub_config")
+      if (!is.null(cfg) && NROW(cfg) == 1) {
+        cfg$label <- hit
+        attr(df, "microhub_config") <- cfg
+      }
+      results[[id]] <- df
+      if (!is.null(members)) members[members == old_label] <- hit
+      renamed <- c(renamed, setNames(hit, old_label))
+    }
+  }
+  list(results = results, members = members, members_valid = members_valid,
+       dropped = dropped, renamed = renamed)
 }

@@ -547,7 +547,7 @@ resolve_inla_interaction <- function(interaction, single_group, neighbor_graph, 
     warning(
       "INFLAenza: 'besagproper' was requested but no usable neighbor graph ",
       "covers the target groups being fit; falling back to 'exchangeable'. ",
-      "Upload a neighbor graph under Real-time forecast › Explore models › INFLAenza to use the spatial structure.",
+      "Upload a neighbor graph under Real-time forecast \u203a Explore models \u203a INFLAenza to use the spatial structure.",
       call. = FALSE
     )
     resolved$interaction <- "exchangeable"

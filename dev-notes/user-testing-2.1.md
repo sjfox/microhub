@@ -11,17 +11,18 @@ Restart the app first so you are testing the current code.
 ## Your own data
 5. Upload a real file from a different country (e.g. Paraguay, Australia) and check the zone and season months it picks.
 6. Upload a deliberately bad file (delete two weeks, blank a few values). Note how many rounds of fixing it takes, since only the first problem is reported.
-7. Set **Exclude recent incomplete weeks** to 1. The line under Forecast date should show that week as excluded, and the plot should mark it with a red cross and the key should add "Red crosses: recent weeks left out as incomplete".
+7. Set **Exclude recent incomplete weeks** to 1. The line under Forecast date should show that week as excluded, and the plot should mark it as "Omitted" in the legend.
 
 ## Model configurations
 8. On Generate forecast's model list, click the copy icon on STArima, set K to 5 and tick both. Generate. Both should run, labelled "STArima (K: 5)". Then choose them under **Customize combined forecast**.
 9. Open **Save, load or reset model settings**. Save to a file, reset, load the file, and check the list comes back.
 9b. On Test model performance › 1. Data & setup, open **Save, load or reset model settings** under "3. Models" and load the file from step 9 with **Add to my list**. Only versions not already in the list should be added, a message should name the ones skipped, and every version in the file should be ticked for Compare. Load it again with **Replace** and check the list matches the file.
 10. Real-time forecast › 4. Explore models › INFLAenza: upload a neighbour graph (template in `data/`) and click the "use this graph" button. INFLAenza should stay ticked on Data & run.
-10b. In Explore models, run STArima on its own. Its forecast should appear under 2. Results.
+10b. In Explore models › STArima, set K to 5 and select **Run STArima**. Its forecast should appear under **Forecast shown** and under 2. Results, the combined forecast should stay, and "STArima (K: 5)" should be in 3. Models, unticked. Type a variant name and run again: the name field should clear afterwards.
+10c. Remove that variant in 3. Models (trash icon). Only its forecast should go: the other results and the combined forecast stay, with no "out of date" banner. Rename a configuration that has a forecast: its forecast should keep showing under the new name.
 
 ## Export
-11. Download the report in English, Spanish and Portuguese. Check that the intro text fits and the tables match the plot.
+11. The PDF report is no longer offered on 3. Export: check only **Download plots (.pdf)** and **Model settings used (.json)** are there under "Plots and settings".
 12. Download the forecast data as a single CSV, as one file per model, and as hub files. Hub files come pre-filled with team "MicroHub" and target "wk inc": check the file names and the `location` column with those, then try a team name with spaces or punctuation and check how it is cleaned up in the file names.
 13. Download plots (.pdf): there should be one page per model, with at most 6 target groups on a page. Also click **Model settings used (.json)**, then load that file with **Load settings** and check it brings back the versions behind the forecast.
 13a. On 2. Results, the target-group picker should offer **All groups** (the five example states) and each state on its own; the arrows step through them. With your own file of more than 6 groups, there should be no All groups choice and the plot should stay readable.
@@ -43,6 +44,14 @@ Restart the app first so you are testing the current code.
 18b. On each page, upload a file with a missing column after loading good data. The problems should be listed and the good data should stay. Switch Data type to Proportion with count data: runs should be blocked with a message, and switching back should clear it.
 18c. On each page, with results shown, upload another file. Both should ask "Replace current data?" in the same words. On Test model performance, an upload whose name has no country should show the country message.
 18d. Open a saved comparison: no banner should appear. Change weeks ahead: "Settings changed" should appear; change it back: the banner should go.
+
+## After the pre-release review (December 2026)
+18e. Upload a file whose dataset names have accents, saved from Excel on Windows (CSV, not CSV UTF-8): it should load, with the names shown correctly.
+18f. Upload a file with datasets Argentina and Brazil, then one with Brazil and Chile: Brazil should keep its country and Chile should get its own, not the previous file's.
+18g. Upload a file with a value like "1,234": it should be refused, with a message about thousands separators.
+18h. With forecasts shown, upload another file and confirm Replace, but use a bad file: the old data and forecasts should stay.
+18i. On Test model performance, run a comparison with proportion data, then **Rebuild combined forecast**: its values should be proportions, not 0.
+18j. Rename a configuration after a comparison and compare again: the run summary, the combined forecast's members and "Scored against" should use the new name.
 
 ## Builds (never tested)
 19. Docker: run `docker compose up --build`, then repeat steps 1–2 and 14. FourCAT should also be addable here.

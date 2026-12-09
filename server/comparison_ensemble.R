@@ -306,7 +306,8 @@ rebuild_comparison_ensemble <- function(members, method) {
     ensemble_result <- build_retrospective_ensemble(
       individual_forecasts,
       ensemble_members = members,
-      method = method
+      method = method,
+      data_type = comparison_result_data_type(group_value)
     )
     has_ensemble <- !is.null(ensemble_result) && nrow(ensemble_result) > 0
     group_produced_ensemble <- c(group_produced_ensemble, has_ensemble)

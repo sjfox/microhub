@@ -57,7 +57,7 @@ model_config_table_ui <- function(configs, context) {
           if (identical(kind, "development")) tags$span(class = "badge text-bg-warning ms-1", "experimental")),
         tags$div(class = "model-config-summary", model_config_table_summary(cfg),
           if (!isTRUE(other) && !is_reference) tags$span(class = "model-config-other",
-            if (identical(context, "compare")) " · not in forecast" else " · not in comparison"))),
+            if (identical(context, "compare")) " \u00b7 not in forecast" else " \u00b7 not in comparison"))),
       tags$td(class = "model-config-actions",
         if (has_params) model_config_row_button("edit", cfg$id, "pen", paste("Edit", cfg$label), row_locked),
         if (has_params) model_config_row_button("duplicate", cfg$id, "clone", paste("Add a variant of", cfg$label)),

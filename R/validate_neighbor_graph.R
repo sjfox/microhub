@@ -320,11 +320,15 @@ neighbor_graph_is_usable <- function(edges, levels) {
 # when the datasets share target group names (the same age groups in each
 # country). Empty when the graph covers every dataset or there are no
 # datasets.
-datasets_without_neighbor_graph <- function(edges, data, agg_group = "Overall") {
+# `data_types`: each dataset's data type (a named list); INFLAenza fits the
+# "Overall" group as a group of its own for proportion data, so it counts
+# then.
+datasets_without_neighbor_graph <- function(edges, data, agg_group = "Overall", data_types = NULL) {
   datasets <- dataset_values(data)
   if (length(datasets) == 0 || is.null(edges) || nrow(edges) == 0) return(character())
   datasets[!vapply(datasets, function(d) {
-    groups <- setdiff(unique(as.character(dataset_slice(data, d)$target_group)), agg_group)
+    groups <- unique(as.character(dataset_slice(data, d)$target_group))
+    if (!identical(as.character(data_types[[d]] %||% "count"), "proportion")) groups <- setdiff(groups, agg_group)
     length(groups) < 2 || neighbor_graph_is_usable(edges, groups)
   }, logical(1))]
 }

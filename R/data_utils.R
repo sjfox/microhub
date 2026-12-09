@@ -437,6 +437,28 @@ data_type_errors <- function(data, data_type, group_col = NULL) {
 # taken from the scale of the values (per dataset when `group_col` is in the
 # file), and the file is checked against it. Returns the data when it passes.
 check_weekly_upload <- function(datapath, fallback_type = "count", group_col = DATASET_COL) {
+  tryCatch(check_weekly_upload_inner(utf8_csv_path(datapath), fallback_type, group_col),
+           error = function(e) list(ok = FALSE, errors = paste("The file could not be read:", conditionMessage(e)),
+                                    data = NULL, data_type = fallback_type, group_data_type = NULL, has_groups = FALSE))
+}
+
+# A CSV that is not valid UTF-8 (one saved from Excel on Windows, with names
+# like "S\u00e3o Paulo" in Windows-1252) is converted to a UTF-8 copy, whose
+# path is returned; otherwise `datapath` itself.
+utf8_csv_path <- function(datapath) {
+  bytes <- readBin(datapath, "raw", file.info(datapath)$size)
+  text <- rawToChar(bytes[bytes != as.raw(0)])
+  if (validUTF8(text)) return(datapath)
+  converted <- iconv(text, from = "windows-1252", to = "UTF-8")
+  if (is.na(converted)) converted <- iconv(text, from = "latin1", to = "UTF-8")
+  out <- tempfile(fileext = ".csv")
+  con <- file(out, open = "wb")
+  on.exit(close(con))
+  writeBin(charToRaw(enc2utf8(converted)), con)
+  out
+}
+
+check_weekly_upload_inner <- function(datapath, fallback_type, group_col) {
   peek <- normalize_dataset_column(tryCatch(readr::read_csv(datapath, show_col_types = FALSE), error = function(e) NULL))
   has_values <- !is.null(peek) && "value" %in% names(peek)
   has_groups <- !is.null(group_col) && !is.null(peek) && group_col %in% names(peek)
@@ -485,8 +507,21 @@ validate_data <- function(file, data_type = "count") {
     )
   }
 
-  # Check 3: Is value numeric and non-negative?
-  if (!is.numeric(df$value)) {
+  # Check 3: Is value numeric and non-negative? The values are checked as
+  # written: read_csv() would guess "1,234" as a number here, but the data are
+  # read with value = col_double(), which would make it missing.
+  raw_values <- trimws(readr::read_csv(file, col_types = readr::cols(.default = readr::col_character()),
+                                       show_col_types = FALSE)$value)
+  written <- !is.na(raw_values) & nzchar(raw_values) & raw_values != "NA"
+  unreadable <- written & is.na(suppressWarnings(as.numeric(raw_values)))
+  if (any(unreadable)) {
+    example <- head(unique(raw_values[unreadable]), 3) |> paste(collapse = ", ")
+    error_list$check3 <- paste0(
+      "The 'value' column must contain numbers only. Non-numeric values found: ", example, ". ",
+      if (any(grepl(",", raw_values[unreadable], fixed = TRUE)))
+        "Remove thousands separators and use a point for decimals (1234.5, not 1,234 or 1234,5)." else ""
+    )
+  } else if (!is.numeric(df$value) && !all(is.na(df$value))) {
     non_numeric <- unique(df$value[suppressWarnings(is.na(as.numeric(df$value)))])
     example <- head(non_numeric, 3) |> paste(collapse = ", ")
     error_list$check3 <- paste0(
@@ -911,9 +946,9 @@ describe_forecast_weeks <- function(raw_data, forecast_date, weeks_to_drop = 0, 
   day <- function(d) format(d, "%d %b %Y")
   span <- if (horizon == 1) day(reference) else
     paste0(format(reference, if (format(reference, "%Y") == format(last_target, "%Y")) "%d %b" else "%d %b %Y"),
-           " – ", day(last_target))
+           " \u2013 ", day(last_target))
   excluded <- if (n_drop == 0) "" else if (n_drop == 1) paste0(" (week ending ", day(dropped), " excluded)") else
-    paste0(" (", n_drop, " weeks ending ", day(min(dropped)), " – ", day(max(dropped)), " excluded)")
+    paste0(" (", n_drop, " weeks ending ", day(min(dropped)), " \u2013 ", day(max(dropped)), " excluded)")
   # Stale data: normally the latest data are from the week just before week
   # 0. Two or more weeks earlier (not counting weeks excluded on purpose)
   # means every forecast has to bridge a gap.

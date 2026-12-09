@@ -26,9 +26,30 @@ forecasts_current <- reactive({
     isTRUE(stored_results_match_configs())
 })
 
+# Removing, renaming or editing a configuration changes only its own forecast:
+# a removed or edited one's forecast is dropped, a renamed one's follows the
+# new name, and the others stay current.
+reconcile_forecasts_with_configs <- function() {
+  results <- isolate(rv$model_results)
+  if (length(results) == 0) return(invisible())
+  fixed <- reconcile_model_results(results, isolate(model_configs()), isolate(rv$ensemble_members))
+  if (length(fixed$dropped) == 0 && length(fixed$renamed) == 0) return(invisible())
+  rv$model_results <- fixed$results
+  if (!fixed$members_valid) {
+    clear_model_run_output("ensemble", "ensemble_plots", "ensemble_plot_download")
+    rv$ensemble_members <- NULL
+    rv$ensemble_method <- NULL
+  } else {
+    rv$ensemble_members <- fixed$members
+  }
+  invisible()
+}
+observeEvent(model_configs(), reconcile_forecasts_with_configs(), ignoreInit = TRUE)
+
 prepare_forecast_run <- function(config_id) {
   if (!isTRUE(rv$batch_running)) rv$run_all_results <- NULL
   req(isTRUE(rv$valid_data))
+  reconcile_forecasts_with_configs()
   if (!isTRUE(forecasts_current())) {
     clear_default_model_suite_outputs()
     rv$outside_models <- list()
